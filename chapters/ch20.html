@@ -1,0 +1,53 @@
+<div class="chapter" data-chapter="20">
+<h1 id="ch20" data-chapter="20" class="chapter-heading">20. Idle Speed Control (IDLE Module)</h1>
+<p>The IDLE module in MG1 manages engine speed at idle conditions, including base idle speed control, load compensation (AC, alternator, power steering), anti-stall, deceleration fuel cut (DFCO), and gear engagement compensation. MG1 uses a model-based idle speed controller that replaces the PI + feed-forward structure of MED17.</p>
+<h2>20.1 Idle Speed Target Structure</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th></tr>
+<tr><td>NMOT_IDL_BASE</td><td>Base idle target speed [RPM]. 2D map (coolant temp, gear: P/N vs D).</td><td>600-1400 RPM depending on temperature and gear state</td></tr>
+<tr><td>NMOT_IDL_AC</td><td>Additional idle speed for AC compressor load [RPM].</td><td>+50-150 RPM</td></tr>
+<tr><td>NMOT_IDL_ALT</td><td>Additional idle speed for alternator load (battery SOC dependent) [RPM].</td><td>+0-80 RPM</td></tr>
+<tr><td>NMOT_IDL_PS</td><td>Additional idle speed for power steering load [RPM].</td><td>+30-100 RPM</td></tr>
+<tr><td>NMOT_IDL_FAN</td><td>Additional idle speed for cooling fan operation [RPM].</td><td>+0-50 RPM</td></tr>
+<tr><td>NMOT_IDL_HOT</td><td>Target idle speed at hot conditions (coolant &gt; 100C) [RPM].</td><td>+50-100 RPM above base for thermal management</td></tr>
+<tr><td>NMOT_IDL_CAT</td><td>Idle speed during catalyst heating phase [RPM].</td><td>1000-1400 RPM for faster light-off</td></tr></table></div>
+<h2>20.2 Idle Speed Controller Architecture</h2>
+<div class="code-block"><pre><code>  MG1 idle speed controller:
+  Desired torque = f_pid(NMOT_error) + f_feedforward(loads)
+    where f_pid = proportional + integral + derivative paths
+          f_feedforward = sum of known load torques (AC + ALT + PS + FAN)
+  Desired torque -&gt; KFMIRL -&gt; target charge -&gt; throttle + boost + spark
+  MG1 idle control paths:
+    Path 1: Throttle (primary): adjusts air charge for base torque
+    Path 2: Spark (fast path): adjusts torque within 1 cycle
+    Path 3: Fuel (cut/recovery): for DFCO and stall recovery</code></pre></div>
+<h2>20.3 Idle Calibration Parameters</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Guidance</th></tr>
+<tr><td>KFPID_IDL_P</td><td>Idle speed PID proportional gain [Nm/RPM]</td><td>Higher gain = faster response but risk of oscillation. Typical: 0.05-0.15 Nm/RPM. Start at 0.05 and increase until 2-3 RPM overshoot seen, then reduce 20%. <span class="cal-note"><strong>IDLE PID:</strong> Tune feed-forward torques (AC, alternator, PS) before PID gains. If feed-forward is accurate, the PID only needs to compensate residuals — reducing gain requirements and oscillation risk.</span></td></tr>
+<tr><td>KFPID_IDL_I</td><td>Idle speed PID integral gain [Nm/(RPM*s)]</td><td>Eliminates steady-state error. Typical: 0.02-0.08 Nm/(RPM*s). Higher = faster convergence but wind-up risk at speed transitions.</td></tr>
+<tr><td>KFPID_IDL_D</td><td>Idle speed PID derivative gain [Nm/(RPM/s)]</td><td>Dampens response. Usually 0 or very small (0.001-0.005). Can cause noise amplification with digital RPM signal.</td></tr>
+<tr><td>KFPID_IDL_LIM</td><td>Maximum torque correction from idle controller [Nm]</td><td>Limits how much torque the idle controller can request. Prevents large torque interventions. Typical: 15-30 Nm.</td></tr>
+<tr><td>KFIDL_FF_AC</td><td>Feed-forward torque for AC compressor load [Nm]</td><td>Measured by engaging AC at idle and measuring torque required to maintain speed. Map: AC state -&gt; torque compensation.</td></tr>
+<tr><td>KFIDL_FF_ALT</td><td>Feed-forward torque for alternator load [Nm]</td><td>Function of alternator current (measured or estimated). Calibrate by loading alternator and measuring torque correction.</td></tr>
+<tr><td>KFIDL_FF_PS</td><td>Feed-forward torque for power steering load [Nm]</td><td>Measured from power steering pressure sensor. Compensation during parking maneuvers.</td></tr>
+<tr><td>KFIDL_STALL_TQ</td><td>Torque threshold for stall detection [Nm]</td><td>If indicated torque &lt; this threshold for &gt; KFIDL_STALL_TIME, ECU detects imminent stall and increases torque.</td></tr>
+<tr><td>KFIDL_STALL_TIME</td><td>Stall detection time window [ms]</td><td>Typical: 100-300 ms. Too short = false detection; too long = stall occurs.</td></tr></table></div>
+<h2>20.4 Deceleration Fuel Cut (DFCO)</h2>
+<p>DFCO cuts fuel injection during deceleration to improve fuel economy. MG1 provides sophisticated DFCO with smooth fuel recovery:</p>
+<p><strong>Activation: </strong>KFIDL_DFCO_ON: DFCO activation threshold [RPM above target idle]. When RPM &gt; target + KFIDL_DFCO_ON (typically 200-400 RPM above idle) and pedal at 0%, fuel cut activates.</p>
+<p><strong>Deactivation: </strong>KFIDL_DFCO_OFF: DFCO deactivation RPM. Fuel injection resumes when RPM drops to this threshold. Typical: target idle speed + 50-100 RPM. Prevents speed dropping below target.</p>
+<p><strong>Lambda: </strong>KFIDL_DFCO_LAM: lambda target during DFCO (typically lambda = inf, no injection). Some MG1 variants enable wall film purge during DFCO for improved fuel recovery.</p>
+<p><strong>Recovery: </strong>KFIDL_DFCO_REC: fuel recovery ramp [cycles]. When DFCO deactivates, fuel injection resumes gradually over KFIDL_DFCO_REC cycles (typically 2-5). Prevents torque step from fuel recovery. <span class="cal-note"><strong>DFCO:</strong> Too few recovery cycles = torque step that feels like a bump. Too many = RPM undershoot below target idle. Calibrate KFIDL_DFCO_REC with AC load engaged — the worst-case recovery condition.</span></p>
+<h2>20.5 Gear Engagement Compensation</h2>
+<p>For automatic transmissions, gear engagement (P/R/N/D shift) creates a sudden torque load on the engine. MG1 anticipates gear engagement and pre-emptively adjusts idle calibration:</p>
+<p><strong>Pre-load: </strong>KFIDL_GEAR_PRETQ: pre-load torque before gear engagement [Nm]. Applied 100-300ms before transmission signals gear change. Smooths the RPM drop during engagement.</p>
+<p><strong>Spark reserve: </strong>KFIDL_GEAR_SPK: spark advance adjustment during gear engagement. Temporarily advance spark (2-5 deg) to create torque reserve. If RPM drops, reserve is released immediately.</p>
+<p><strong>RPM compensation: </strong>KFIDL_GEAR_NMOT_COMP: RPM compensation during gear engagement [RPM]. Target idle speed temporarily raised by 50-150 RPM before engagement to provide RPM buffer.</p>
+<p><strong>Calibration: </strong>Calibration method: measure RPM drop during gear engagement without compensation. Then add pre-load torque and spark reserve. Target: RPM drop &lt; 50 RPM during engagement.</p>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch37 covers the start-stop system which coordinates engine-off at idle and restart — directly linked to the IDLE module's torque reserve and anti-stall strategies. Ch38 covers DFSO (Deceleration Fuel Shut-Off), also called DFCO in MG1, which is introduced in §20.4 and expanded with full catalyst thermal management and re-enable torque calibration.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Feed-forward first:</strong> Tune KFIDL_FF_AC, KFIDL_FF_ALT, and KFIDL_FF_PS before adjusting PID gains. Accurate feed-forward compensation means the PID only handles residuals — reducing oscillation risk and gain requirements.</li>
+<li><strong>PID tuning:</strong> Start KFPID_IDL_P at 0.05 Nm/RPM and increase until 2–3 RPM overshoot, then reduce 20%. Add KFPID_IDL_I for steady-state error elimination. Keep KFPID_IDL_D at 0 or very small to avoid noise amplification.</li>
+<li><strong>DFCO recovery:</strong> Calibrate KFIDL_DFCO_REC with AC load engaged (worst case). Too few cycles = torque step/jerk; too many = RPM undershoot below target idle.</li>
+<li><strong>Gear engagement:</strong> Apply pre-load torque (KFIDL_GEAR_PRETQ) 100–300ms before transmission shift signal. Raise target idle by 50–150 RPM as buffer. Target: RPM drop &lt; 50 RPM during engagement.</li>
+</ul></div>
+</div>

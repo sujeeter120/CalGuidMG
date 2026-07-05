@@ -1,0 +1,170 @@
+<div class="chapter" data-chapter="38">
+<h1 id="ch38" data-chapter="38" class="chapter-heading">38. DFSO (Deceleration Fuel Shut-Off) &amp; Overrun Control</h1>
+<p>Deceleration Fuel Shut-Off (DFSO, also called DFCO — Deceleration Fuel Cut-Off, or overrun fuel cut) shuts off fuel injection when the driver releases the accelerator pedal and the vehicle is in motion, reducing fuel consumption to zero during deceleration. DFSO calibration directly affects fuel economy (2-6% NEDC/WLTC benefit), emissions (catalyst cooling during fuel cut), drivability (fuel re-enable torque surge), and component protection (exhaust temperature during DFSO). In MG1, DFSO is part of the IDLE function group but overlaps with FUEL, TQMG, and COMP modules.</p>
+
+<h2>38.1 DFSO Fundamentals</h2>
+<p>During DFSO, the engine is motored by the vehicle's kinetic energy (wheels driving the engine via the driveline). The ECU cuts fuel injection and spark while the air path remains open (throttle at idle position or slightly open). The engine operates as an air pump with no combustion.</p>
+<div class="code-block"><pre><code>  DFSO state machine:
+    ┌─────────┐   DFSO enter conditions met   ┌──────────┐
+    │ FUEL ON │ ─────────────────────────────→ │ DFSO     │
+    │ (normal │                                │ (fuel    │
+    │  firing)│ ←───────────────────────────── │  cut)    │
+    └─────────┘   DFSO exit conditions met     └──────────┘
+                        (re-enable)
+
+    DFSO enter conditions (all must be true):
+      1. Driver torque request &lt; KFLMD_DFSO_TQ_THR (e.g., -10 Nm)
+      2. Engine speed &gt; KFLMD_DFSO_NMIN (e.g., 1200 RPM)
+      3. Vehicle speed &gt; KFLMD_DFSO_VMIN (e.g., 15 km/h)
+      4. Coolant temperature &gt; KFLMD_DFSO_TCOOL_MIN (e.g., 40°C)
+      5. Catalyst temperature &gt; KFLMD_DFSO_TCAT_MIN (e.g., 350°C)
+         OR DFSO with catalyst protection inactive
+      6. No active regeneration (GPF or TWC)
+      7. No driver override (kick-down, ACC resume)
+
+    DFSO exit conditions (any true triggers re-enable):
+      1. Driver torque request &gt; KFLMD_DFSO_TQ_REN (e.g., +5 Nm)
+      2. Engine speed &lt; KFLMD_DFSO_NMIN_REN (e.g., 1000 RPM)
+      3. Vehicle speed &lt; KFLMD_DFSO_VMIN_REN (e.g., 10 km/h)
+      4. Brake vacuum &lt; KFLMD_DFSO_VAC_REN (e.g., -200 mbar)
+      5. Catalytic converter temperature &lt; KFLMD_DFSO_TCAT_REN
+         (e.g., 300°C — prevent catalyst damage)
+      6. ESP/ASR intervention request
+      7. Tip-in detected (accelerator pedal &gt; KFLMD_DFSO_PED_REN)</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Consideration</th></tr>
+<tr><td>KFLMD_DFSO_TQ_THR</td><td>Torque request threshold for DFSO entry [Nm]</td><td>-5 to -20 Nm</td><td>Lower (more negative) = less DFSO, more fuel. Higher (less negative) = more DFSO, better FE but risk of DFSO in light deceleration (annoying)</td></tr>
+<tr><td>KFLMD_DFSO_NMIN</td><td>Minimum engine speed for DFSO entry [RPM]</td><td>1000-1500</td><td>Lower = earlier entry, more FE. Too low (e.g., &lt; 1000) risks stall on re-enable.</td></tr>
+<tr><td>KFLMD_DFSO_TCAT_MIN</td><td>Minimum catalyst temp for DFSO entry [°C]</td><td>300-400</td><td>Prevents DFSO when catalyst is cold (would cool catalyst below light-off). Higher = less DFSO but protects emissions.</td></tr>
+<tr><td>KFLMD_DFSO_TCAT_REN</td><td>Catalyst temp threshold for DFSO exit [°C]</td><td>250-350</td><td>Must always be below entry threshold (hysteresis). If catalyst cools to this level during DFSO, re-enable fuel to raise temperature.</td></tr>
+<tr><td>KFLMD_DFSO_NMIN_REN</td><td>Minimum speed for DFSO exit (re-enable) [RPM]</td><td>800-1100</td><td>Must be below entry threshold. Hysteresis prevents oscillation.</td></tr></table></div>
+
+<h2>38.2 Fuel Cut Entry & Exit Calibration</h2>
+<p>The transitions into and out of DFSO require careful calibration to avoid drivability issues: engine braking torque change on entry, and torque surge on re-enable.</p>
+<div class="code-block"><pre><code>  DFSO entry calibration:
+    When DFSO engages:
+      - Instant fuel cut (next injection event cancelled)
+      - But NOT instant torque change
+        Engine transitions from firing to motoring over
+        KFLMD_DFSO_TQ_RAMP time (0.5-2.0 seconds)
+
+    Torque during DFSO:
+      MD_DFSO = MD_ENGINE_BRAKE - MD_PUMPING - MD_FRICTION
+
+      MD_ENGINE_BRAKE: torque from engine compression (calibrated
+        via KFLMD_DFSO_BRAKE_TQ — function of RPM and air charge)
+      MD_PUMPING: pumping losses (throttle position, valve overlap)
+      MD_FRICTION: mechanical friction (RPM, temperature dependent)
+
+    The calibrator adjusts throttle position during DFSO via
+    KFLMD_DFSO_THR_POS to achieve the desired engine braking feel:
+      - More throttle opening = more pumping = more braking torque
+      - Less throttle = less pumping = less braking (coasting feel)
+
+  DFSO exit (re-enable) calibration:
+    The most critical DFSO calibration parameter is the re-enable
+    torque management. When fuel is restored, the engine transitions
+    from motoring (negative torque) to firing (positive torque).
+    Without compensation, this creates a torque surge (jerk).
+
+    Fuel re-enable strategy:
+      Step 1: Pre-fill intake port with fuel (KFLMD_DFSO_PREFILL)
+              One injection event before first combustion.
+      Step 2: First ignition with retarded angle (KFLMD_DFSO_ZW_REN)
+              Retard 10-20° from MBT to limit torque buildup.
+      Step 3: Lambda enrichment at re-enable (KFLMD_DFSO_LAM_REN)
+              Rich (0.80-0.90 lambda) for first 2-5 cycles.
+      Step 4: Torque ramp (KFLMD_DFSO_TQ_RAMP_REN)
+              Gradually advance ignition back to MBT over
+              0.5-2.0 seconds.
+
+    Key re-enable parameters:
+      KFLMD_DFSO_PREFILL:    number of pre-fill injections [0-3]
+      KFLMD_DFSO_ZW_REN:     ignition angle at re-enable [°BTDC]
+      KFLMD_DFSO_LAM_REN:    lambda at re-enable [-]
+      KFLMD_DFSO_TQ_RAMP_REN: torque ramp duration [s]</code></pre></div>
+
+<h2>38.3 Catalyst Thermal Management During DFSO</h2>
+<p>During DFSO, the engine pumps cold fresh air through the exhaust system. This cools the catalytic converter, potentially below the light-off temperature (250-350°C for TWC). If the catalyst cools too much, emissions spike on re-enable when fuel is restored and the catalyst is too cold for efficient conversion.</p>
+<div class="code-block"><pre><code>  Catalyst cooling during DFSO:
+    The cooling rate depends on:
+      1. Exhaust mass flow (ṁ_exh = engine displacement × RPM × ρ_air)
+      2. Temperature delta between exhaust gas and catalyst
+      3. Catalyst thermal mass (size, substrate material)
+      4. Ambient temperature (heat loss to environment)
+
+    During DFSO, exhaust temperature drops to near-ambient within
+    2-5 seconds. The catalyst temperature drops more slowly:
+      - Close-coupled TWC: cools by 10-30°C/s (low thermal mass)
+      - Underfloor TWC: cools by 5-15°C/s
+
+  Calibration strategies to protect catalyst temperature:
+    Strategy A: Limit DFSO duration
+      KFLMD_DFSO_TMAX_CAT: maximum DFSO time with catalyst temp
+        above light-off. After this time, re-enable fuel briefly
+        to raise catalyst temperature, then re-enter DFSO.
+
+    Strategy B: Rich pulses during DFSO
+      During extended DFSO, inject a brief rich pulse
+      (lambda 0.8-0.9 for 0.5-1.0 seconds) to create exothermic
+      reaction in the catalyst. This maintains catalyst temperature
+      at the cost of minimal fuel consumption.
+      KFLMD_DFSO_RICH_PULSE_INT: interval between rich pulses [s]
+      KFLMD_DFSO_RICH_PULSE_DUR: rich pulse duration [s]
+      KFLMD_DFSO_RICH_PULSE_LAM: rich pulse lambda [-]
+
+    Strategy C: Air path management during DFSO
+      KFLMD_DFSO_THR_POS_CAT: throttle position during DFSO for
+        catalyst protection. Closing the throttle reduces air mass
+        flow, reducing the cooling rate.
+      Trade-off: lower airflow means less engine braking = different
+        deceleration feel.
+
+    Strategy D: Skip DFSO entirely when catalyst is vulnerable
+      Inhibit DFSO when catalyst temperature is in the critical
+      range (350-450°C) and additional cooling would cause
+      light-off loss.
+      KFLMD_DFSO_CAT_PROTECT_ENA: enable catalyst protection [-]</code></pre></div>
+
+<h2>38.4 DFSO & Engine Braking / Transmission Coordination</h2>
+<p>DFSO removes engine braking torque (since the engine is no longer pumping against compression with closed throttle). The calibrator must coordinate DFSO with transmission shift strategy and hill descent control.</p>
+<div class="code-block"><pre><code>  DFSO effect on engine braking:
+    During DFSO, engine braking torque is reduced by 30-70%
+    compared to overrun with fuel-on and closed throttle.
+
+    Reduction depends on throttle position during DFSO:
+      Throttle fully closed:  high pumping loss = more braking
+      Throttle slightly open: low pumping loss = less braking
+      Throttle at idle pos:   minimal braking = coasting feel
+
+  Calibration interaction with transmission:
+    - DFSO + torque converter lockup: strong deceleration feel
+      (wheels directly coupled to engine compression)
+    - DFSO + torque converter open: reduced deceleration
+      (torque converter slip absorbs braking torque)
+    - The shift schedule may change during DFSO:
+      Upshift: reduces engine speed → may exit DFSO
+      Downshift: increases engine speed → extends DFSO window
+
+    KFLMD_DFSO_SHIFT_PREVENT: prevent shifts during DFSO [-]
+      If enabled, transmission locks current gear during DFSO
+      to maintain consistent engine braking and avoid oscillation.
+
+  Hill descent:
+    On downhill grades, DFSO may not provide sufficient braking.
+    Calibrate KFLMD_DFSO_INCLINE_MAX: maximum grade for DFSO [%].
+    Above this grade, inhibit DFSO and use fuel-on overrun braking.</code></pre></div>
+
+<h2>38.5 DFSO OBD Monitoring</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>DFSO entry failure</td><td>Monitor fuel injection status. If fuel injection continues when all DFSO enter conditions are met, function is stuck ON.</td><td>Fuel injector ON &gt; 2 s after DFSO conditions met</td><td>KFLMD_MON_DFSO_ENTRY</td></tr>
+<tr><td>DFSO exit failure</td><td>After fuel re-enable command, no combustion detected (no RPM increase) within timeout.</td><td>No RPM increase within KFLMD_DFSO_REN_TIMEOUT</td><td>KFLMD_DFSO_REN_TIMEOUT</td></tr>
+<tr><td>Catalyst cooling monitor</td><td>If catalyst temp drops below critical threshold during DFSO, potential HC/CO emissions spike on next acceleration.</td><td>TCAT &lt; KFLMD_DFSO_TCAT_CRIT during DFSO</td><td>KFLMD_DFSO_TCAT_CRIT</td></tr></table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>DFSO Entry/Exit Hysteresis:</strong> Re-enable thresholds must be below entry thresholds to prevent oscillation. Entry speed is typically 1200-1500 RPM, exit at 800-1100 RPM.</li>
+<li><strong>Re-enable Torque Management:</strong> The torque surge on fuel restoration is the #1 drivability issue. Use pre-fill injection, retarded spark, rich lambda, and a 0.5-2.0s torque ramp.</li>
+<li><strong>Catalyst Thermal Management:</strong> DFSO cools close-coupled TWC by 10-30°C/s. Use rich pulses (λ 0.8-0.9 for 0.5-1.0s) or throttle position to maintain catalyst temperature above light-off.</li>
+<li><strong>Engine Braking Feel:</strong> Throttle position during DFSO determines deceleration feel — more throttle opening = more pumping loss = stronger engine braking.</li>
+</ul></div>
+
+</div>

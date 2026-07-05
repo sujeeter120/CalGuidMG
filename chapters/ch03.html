@@ -1,0 +1,48 @@
+<div class="chapter" data-chapter="3">
+<h1 id="ch03" data-chapter="3" class="chapter-heading">3. MG1 Variants: CS, CP, CA - Hardware &amp; MCU Families</h1>
+<p>The MG1 family includes multiple hardware and software variants differentiated by feature set, microcontroller, and target application. Proper variant identification is the first step for any calibration project.</p>
+<h2>3.1 Variant Naming Convention</h2>
+<div class="table-wrap"><table><tr><th>Variant</th><th>Meaning</th><th>Typical MCU</th><th>Applications</th><th>Feature Level</th></tr>
+<tr><td>MG1CS</td><td>Gasoline Standard</td><td>SPC5777 or AURIX TC2xx</td><td>Mainstream passenger vehicles (Golf, A3, 3-series)</td><td>Standard feature set, broadest deployment</td></tr>
+<tr><td>MG1CP</td><td>Gasoline Premium</td><td>SPC5777 or AURIX TC3xx</td><td>High-performance (Porsche, M-cars, AMG, RS)</td><td>Extended: advanced knock, high-load enrichment</td></tr>
+<tr><td>MG1CA</td><td>Gasoline Application</td><td>Application-specific</td><td>Non-automotive (BRP/Can-Am marine, industrial)</td><td>Application-specific, reduced OBD scope</td></tr></table></div>
+<h2>3.2 Microcontroller Families in Detail</h2>
+<div class="table-wrap"><table><tr><th>MCU</th><th>Architecture</th><th>Cores</th><th>Max Freq</th><th>Flash</th><th>MG1 Variants Using This MCU</th></tr>
+<tr><td>NXP SPC5777</td><td>Power Arch e200z7</td><td>1x e200z7 + 2x e200z0</td><td>180 MHz</td><td>4 MB</td><td>MG1CS001, CS002, CS008, CS011, CP001, CP002</td></tr>
+<tr><td>AURIX TC275</td><td>TriCore 1.6</td><td>3 cores (1 PMU + 2 CMU)</td><td>200 MHz</td><td>4 MB</td><td>MG1CS002 (later), CS008 (later)</td></tr>
+<tr><td>AURIX TC298</td><td>TriCore 1.6</td><td>3 cores (2 PMU + 1 CMU)</td><td>200 MHz</td><td>6 MB</td><td>MG1CS024, CS040, CS201, CS011 (later)</td></tr>
+<tr><td>AURIX TC387</td><td>TriCore 1.8</td><td>4 cores (3 PMU + 1 CMU)</td><td>300 MHz</td><td>8 MB</td><td>MG1CP002 (later)</td></tr>
+<tr><td>AURIX TC399</td><td>TriCore 1.8</td><td>6 cores (4 PMU + 2 CMU)</td><td>300 MHz</td><td>16 MB</td><td>MG1CP001 (later), future CP variants</td></tr></table></div>
+<h2>3.3 Security Evolution by Production Date</h2>
+<p>MG1 security has evolved significantly over production years. Understanding the security level determines access methodology:
+</p>
+<p><strong>Unlocked ECUs </strong>Pre-2019: Standard Bosch bootloader. Read/write via OBD (KWP2000, UDS) or bench (BDM/JTAG). No encryption on calibration data.</p>
+<p><strong>Basic encryption </strong>2019-2020: Basic encryption on calibration data. OBD read possible with compatible tooling (KESSv3, CMD). Bench read/write supported via standard modules.</p>
+<p><strong>Locked ECUs </strong>Mid-2020 onward: Full bench protection. Standard bench modules cannot read. Requires OBD Virtual Read (VR) via software identification, or physical ECU opening for hardware-backed unlock.</p>
+<p><strong>CVN monitoring </strong>Calibration Verification Number (CVN) implemented. Each calibration dataset has a unique checksum. CVN mismatch triggers DTC and MIL illumination.</p>
+<div class="note-box"><em>NOTE: For post-2020 locked MG1 ECUs, the recommended access method is OBD Virtual Read (VR), which identifies the software version from the ECU and downloads the calibration dataset from a verified database. Direct bench reading requires physical ECU opening and hardware-level access (microscope-assisted probing of protected memory).</em></div>
+<h2>3.4 Calibration Implications of Variant Differences</h2>
+<p>Each MG1 variant has specific calibration implications that must be understood before starting a project. The variant determines which parameters are available, how function groups are organized, and what monitoring features are active.</p>
+<div class="table-wrap"><table><tr><th>Calibration Aspect</th><th>MG1CS (Standard)</th><th>MG1CP (Premium)</th><th>MG1CA (Application)</th></tr>
+<tr><td>Parameter count</td><td>800-1100 parameters</td><td>1000-1400 parameters</td><td>500-800 parameters</td></tr>
+<tr><td>Torque model</td><td>Strategy 1 or 2</td><td>Strategy 2 (MPC enabled)</td><td>Strategy 1 (simplified)</td></tr>
+<tr><td>Knock control</td><td>Standard per-cylinder adaptation</td><td>Advanced: ion current + structure-borne, variable frequency tracking</td><td>Basic: single sensor, fixed thresholds</td></tr>
+<tr><td>Lambda control</td><td>Single UEGO + binary post-cat</td><td>Dual UEGO (pre + post cat)</td><td>Single UEGO only</td></tr>
+<tr><td>Boost control</td><td>Wastegate only</td><td>Wastegate + VGT support</td><td>Wastegate only</td></tr>
+<tr><td>OBD monitors</td><td>Full Euro 6d/6e</td><td>Full + enhanced (CARB + China 6b)</td><td>Reduced (non-automotive)</td></tr>
+<tr><td>Security level</td><td>Standard encryption</td><td>Full encryption + signed cal</td><td>Basic or none</td></tr>
+<tr><td>Multi-core support</td><td>2-3 cores</td><td>4-6 cores</td><td>1-2 cores</td></tr>
+<tr><td>MBC capability</td><td>Full (CAMEO + INCA)</td><td>Full + MPC model coefficients</td><td>Limited (map-based fallback)</td></tr>
+<tr><td>Hybrid support</td><td>48V MHEV (P0/P2)</td><td>48V + HEV/PHEV (P2/P4)</td><td>None</td></tr></table></div>
+<p>Identifying the MG1 variant from the A2L file is the first step in any calibration project:</p>
+<p><strong>A2L MODULE name: </strong>The MODULE identifier in the A2L header contains the variant name: e.g., /begin MODULE "MG1CS011", /begin MODULE "MG1CP002". <span class="cal-note"><strong>MODULE identifier:</strong> check this first in every A2L — CS vs CP changes available function groups and features significantly</span></p>
+<p><strong>ECU_ID string: </strong>The ECU identification parameter (ECU_ID) contains the hardware number, software version, and calibration index. Example: "MG1CS011_004_05" = MG1CS011 hardware, software version 04, calibration index 05.</p>
+<p><strong>Function group check: </strong>The presence or absence of specific function groups in the A2L indicates variant features. MG1CP variants include IONM (ion current monitoring) and advanced knock parameters not present in MG1CS.</p>
+<p><strong>Memory map check: </strong>The calibration offset address (ECU_CALIBRATION_OFFSET) differs between SPC5777-based (0x800000) and AURIX-based MG1 variants (0xA00000). Use this as a quick hardware identifier.</p>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Variant identification:</strong> Identify CS/CP/CA from the A2L MODULE name before starting any calibration work.</li>
+<li><strong>MCU matters:</strong> Calibration offset differs by MCU — 0x800000 for SPC5777, 0xA00000 for AURIX.</li>
+<li><strong>Security evolution:</strong> Post-2020 ECUs have locked bootloaders — plan for OBD Virtual Read access.</li>
+<li><strong>Feature availability:</strong> CP variants add ion current, VGT, dual UEGO — verify variant capability before assuming feature support.</li>
+</ul></div>
+</div>

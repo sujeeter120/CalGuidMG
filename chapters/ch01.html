@@ -1,0 +1,78 @@
+<div class="chapter" data-chapter="1">
+<h1 id="ch01" data-chapter="1" class="chapter-heading">1. MG1 Platform Overview &amp; Architecture</h1>
+<p>The Bosch MG1 (Motronic Gasoline, Generation 1) series is the direct successor to the MED17/ME17 family. Introduced around 2016 and entering volume production from 2018 onward, MG1 represents a fundamental architectural shift from map-based to function-based engine control. It is the standard ECU platform for Euro 6d/6e and Euro 7 gasoline applications across virtually all European OEMs.</p>
+<p>MG1 is part of the broader Bosch MDG1 (Motronic Drive Generation 1) family, which includes MD1 for diesel and MG1 for gasoline. These platforms share:</p>
+<p>Common hardware platform (same microcontrollers, power supplies, driver ICs)</p>
+<p>Common software architecture (AUTOSAR-based application layer)</p>
+<p>Common calibration methodology (function-based, model-centric)</p>
+<p>Common toolchain (INCA 7.x, A2L/MDX format, XCP/CCP on Ethernet)</p>
+<p>Common security features (encryption, bench protection, signed calibration)</p>
+<h2>1.2 How to Use This Guide</h2>
+<p>This guide is structured for three reader profiles. Each path through the document is optimized for different experience levels and objectives:</p>
+<div class="table-wrap"><table><tr><th>Reader Profile</th><th>Recommended Path</th><th>Skip (for later)</th></tr>
+<tr><td>New MG1 Calibrator (no MED17 experience)</td><td>Ch 1-5 (foundation) -&gt; Ch 6-12 (core systems) -&gt; Ch 14-15 (methodology + process) -&gt; Ch 28 (examples)</td><td>Ch 2 (MED17 comparison) can be skimmed. Ch 26 (security) is reference.</td></tr>
+<tr><td>MED17 Experienced Calibrator (transitioning)</td><td>Ch 2 (paradigm shift) -&gt; Ch 5 (function groups) -&gt; Ch 6-7 (torque model + monitoring) -&gt; Quick Start (after Ch 5)</td><td>Skip Ch 1, 3. Read Ch 4 if toolchain is new. Focus on differences in each chapter.</td></tr>
+<tr><td>Calibration Manager / Project Lead</td><td>Ch 1-3 (overview) -&gt; Ch 14-15 (MBC + process) -&gt; Ch 19, 24, 27 (emissions, hybrid, OBD) -&gt; Ch 28 (examples for team reference)</td><td>Skip detailed parameter tables in Ch 6-13, 16-27. Focus on process, timelines, and validation gates.</td></tr></table></div>
+<div class="note-box"><em>NOTE: Throughout this guide, MG1-specific calibration parameters are shown in ALL CAPS (e.g., KFMIOP, KFZWOP, MDNORM). Chapter 16 provides a complete parameter reference catalog. Appendix D provides a full glossary of MG1 terminology. First occurrence of each parameter in each chapter includes a brief description.</em></div>
+<h2>1.3 Calibration Data Sizing &amp; Memory Map</h2>
+<p>Understanding the MG1 calibration memory layout is essential for tool configuration and flash management. Unlike MED17 where calibration was a single monolithic block, MG1 calibration data is distributed across multiple memory segments corresponding to AUTOSAR SWCs.</p>
+<div class="table-wrap"><table><tr><th>Memory Region</th><th>Size (Typical)</th><th>Content</th><th>Access</th></tr>
+<tr><td>PFLASH (Program Flash)</td><td>4-8 MB (TC2xx/SPC5777) to 16 MB (TC399)</td><td>Application code + fixed calibration data. Bootloader, operating system, SWC code.</td><td>Read-only during normal operation. Flashed via UDS 0x34/0x36.</td></tr>
+<tr><td>DFLASH (Data Flash)</td><td>64-256 KB</td><td>Calibration data, adaptation values, DTC storage, IUPR counters, NVRAM.</td><td>Read/Writable via XCP/CCP during online calibration. Must be segmented for wear leveling.</td></tr>
+<tr><td>EEPROM Emulation</td><td>32-64 KB (in DFLASH)</td><td>Long-term adaptation values: knock adaptation (N-Werte), fuel trim, injector aging.</td><td>Written infrequently. Requires careful segment management to avoid flash wear.</td></tr>
+<tr><td>RAM (Runtime)</td><td>512 KB - 4 MB (depending on MCU)</td><td>Runtime calibration RAM. Online calibration changes stored here temporarily.</td><td>Volatile. Changes lost at power cycle unless transferred to DFLASH via flash command.</td></tr>
+<tr><td>Calibration RAM (CalRAM)</td><td>64-256 KB (dedicated RAM region)</td><td>Online calibration data. Selected calibration parameters can be modified in real-time via XCP.</td><td>The primary workspace for calibration engineers. INCA writes to CalRAM during online session.</td></tr></table></div>
+<p><strong>Dataset size: </strong>MG1 calibration datasets are typically 500 KB to 2 MB in size, depending on variant. The A2L file describing all parameters is 5-15 MB. MED17 datasets were typically 200-600 KB with 2-5 MB A2L files.</p>
+<p><strong>Segmentation: </strong>MG1 uses a segmented calibration approach: the base calibration (fixed per engine variant) is in PFLASH. Variant-specific calibration (per vehicle model, transmission, market) is in a separate segment. Customer-specific parameters (EOL coding, VIN) are in a third segment.</p>
+<p><strong>Calibration offset: </strong>The ECU_CALIBRATION_OFFSET in the A2L file defines the base address for all calibration data. Flash addresses in the A2L are relative to this offset. For MG1, the offset is typically 0x800000 or 0xA00000 depending on memory layout. <span class="cal-note"><strong>ECU_CALIBRATION_OFFSET:</strong> verify before every flash — wrong offset corrupts entire calibration set</span></p>
+<p><strong>Flashing time: </strong>Flashing time: 2-10 minutes via OBD (CAN FD at 2 Mbit/s), 30-60 seconds via Ethernet (100 Mbit/s XCP). Online calibration changes take effect immediately in CalRAM. Permanent flashing to DFLASH requires a separate flash command and takes 10-30 seconds.</p>
+<h2>1.1 System Architecture</h2>
+<div class="code-block"><pre><code>  MG1 Software Architecture (simplified):
+  |
+  |- Application Layer (AUTOSAR SWCs)
+  |   |- VECM - Virtual Engine Control Model
+  |   |- TQMG - Torque Management
+  |   |- ACHC - Air Charge Control
+  |   |- BOOS - Boost Control
+  |   |- IGNM - Ignition Timing Management
+  |   |- FUEL - Fuel &amp; Lambda Control
+  |   |- CAMP - Camshaft Position Control
+  |   |- COMP - Component Protection
+  |   |- IDLE - Idle Speed Control
+  |   |- DIAG - Diagnostics &amp; OBD
+  |
+  |- RTE (Runtime Environment)
+  |   |- Inter-SWC communication via AUTOSAR interfaces
+  |
+  |- BSW (Basic Software)
+  |   |- MCAL (Microcontroller Abstraction Layer)
+  |   |- ECU Abstraction Layer
+  |   |- Complex Device Drivers (CDD)
+  |
+  `- Microcontroller (AURIX TC2xx/TC3xx or SPC5777)
+  Calibration parameters are encapsulated within SWCs.
+  SWCs are grouped into function clusters organized by the
+  Funktionsrahmen (function framework) architecture.</code></pre></div>
+<h2>1.2 Key Architectural Innovations</h2>
+<p><strong>Model-based torque: </strong>MG1 uses a model-based torque architecture where calibration tables define relationships, not fixed values. The ECU computes intermediate values dynamically from physical models.</p>
+<p><strong>Parameter reduction: </strong>Parameter count reduced from 1500-2500 (MED17) to 800-1200 directly exposed calibration parameters. Many former maps are now model coefficients or algorithm parameters.</p>
+<p><strong>Function-oriented structure: </strong>ASAM MCD-3 (MDX) format for metadata exchange; function-oriented parameter organization replaces the flat map list of MED17.</p>
+<p><strong>Enhanced safety: </strong>Three independent torque monitoring paths (vs two in MED17). ASIL-D compliance for safety-related parameters requires signed calibration datasets.</p>
+<p><strong>Multi-core architecture: </strong>Supports multi-core processing: torque calculation, knock control, and OBD run on separate cores with prioritized scheduling.</p>
+<p><strong>Parameter organization: </strong>Calibration data organized by AUTOSAR SWC hierarchy, not by hardware subsystem. New parameters use MG1 naming conventions distinct from MED17.</p>
+<h2>1.3 Target Applications</h2>
+<div class="table-wrap"><table><tr><th>OEM</th><th>MG1 Variant</th><th>Vehicle Examples</th><th>Engine Families</th></tr>
+<tr><td>Volkswagen Group</td><td>MG1CS011, MG1CS024</td><td>Golf 8, Audi A3, Seat Leon, Skoda Octavia</td><td>1.5 TSI evo, 2.0 TSI evo4</td></tr>
+<tr><td>BMW Group</td><td>MG1CS201, MG1CP001</td><td>3-series (G20), 5-series (G30)</td><td>B48, B58</td></tr>
+<tr><td>Porsche</td><td>MG1CP001, MG1CP002</td><td>992 911, Cayenne, Macan, Panamera</td><td>3.0 V6, 4.0 V8</td></tr>
+<tr><td>Mercedes-Benz</td><td>MG1CP002, MG1CS008</td><td>C-class, E-class, CLS</td><td>M254, M256</td></tr>
+<tr><td>Stellantis</td><td>MG1CS002, MG1CS003</td><td>Peugeot 308, Opel Astra, Jeep</td><td>1.2 PureTech, 1.6 THP</td></tr>
+<tr><td>Ford Europe</td><td>MG1CS011</td><td>Focus, Kuga, Puma</td><td>1.0 EcoBoost, 2.3 EcoBoost</td></tr>
+<tr><td>Chinese OEMs</td><td>MG1CS040</td><td>SAIC, Geely, Chery</td><td>1.5T, 2.0T China 7</td></tr></table></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Architecture shift:</strong> MG1 uses function-based model calibration, not map-based — fewer parameters but each change has wider impact.</li>
+<li><strong>Memory layout:</strong> Calibration data is segmented across PFLASH, DFLASH, and CalRAM — understand memory before tool configuration.</li>
+<li><strong>Calibration offset:</strong> ECU_CALIBRATION_OFFSET differs by MCU (0x800000 for SPC5777, 0xA00000 for AURIX) — verify before flashing.</li>
+<li><strong>Tooling:</strong> Always request both A2L + MDX files from OEM — MDX enables INCA function tree navigation.</li>
+</ul></div>
+</div>

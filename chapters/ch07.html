@@ -1,0 +1,101 @@
+<div class="chapter" data-chapter="7">
+<h1 id="ch07" data-chapter="7" class="chapter-heading">7. Torque Monitoring Paths &amp; Safety Concept</h1>
+<p>MG1 has the most sophisticated torque monitoring system of any Bosch gasoline ECU. It uses three independent monitoring paths to detect torque calculation errors, ensuring functional safety compliance per ISO 26262 (ASIL-D). The three-path concept provides redundant, diverse torque estimation: each path uses different sensors, different calculation methods, and different model coefficients. If Path 1 and Path 2 disagree, or if Path 3 detects torque exceeding the mechanical limit, the ECU initiates a graduated response: torque reduction, DTC setting, MIL illumination, and finally limp mode.</p>
+<h2>7.1 Monitoring Path Architecture Overview</h2>
+<div class="code-block"><pre><code>  Three Monitoring Paths:
+  Path 1 - Air Model (from measured airflow):
+    Inputs: MAF (HFM) or MAP sensor + IAT + RPM
+    Model: air_charge -&gt; KFMIOP_MON -&gt; torque_est_1
+    Independent: uses separate sensor signals from control path
+    Calibration: KFMIOP_MON must mirror KFMIOP exactly
+  Path 2 - Spark + Lambda (from combustion state):
+    Inputs: actual ignition angle, actual lambda, actual cam position
+    Model: KFZWOP_MON * ETAZW_MON * ETALAM_MON * ETACAM_MON -&gt; torque_est_2
+    Independent: uses ignition/lambda/cam signals, separate from air path
+    Calibration: KFZWOP_MON mirrors KFZWOP, efficiency tables must match control path
+  Path 3 - Mechanical Model (ASIL-D, no sensors):
+    Inputs: none (model-based worst-case envelope)
+    Model: thermodynamic limit (max air + max fuel + best timing) -&gt; torque_max
+    Independent: completely sensor-less, uses only physical limits
+    Calibration: mechanical limit parameters (bore, stroke, max MAP, max fuel)
+  Comparison Logic:
+    |torque_est_1 - torque_est_2| &gt; TQ_MON_THRESH -&gt; torque reduction request
+    torque_est_1 &gt; torque_max * TQ_MON_FACTOR -&gt; torque reduction + DTC
+    torque_est_2 &gt; torque_max * TQ_MON_FACTOR -&gt; torque reduction + DTC
+    Discrepancy persists &gt; TQ_MON_TIMEOUT -&gt; limp mode activation</code></pre></div>
+<h2>7.2 Path 1: Air Model Monitoring Path (Detail)</h2>
+<p>Path 1 calculates torque from measured air charge using a monitoring-specific copy of the torque model (KFMIOP_MON). This path is the primary torque monitor and is active whenever the engine is running.</p>
+<p><strong>KFMIOP_MON: </strong>KFMIOP_MON: monitoring copy of KFMIOP (optimum torque map). This table MUST be identical to KFMIOP. Any discrepancy between KFMIOP and KFMIOP_MON is a calibration error that causes torque monitoring faults. Use INCA dataset comparison to verify identity.</p>
+<p><strong>Air charge source: </strong>The air charge for Path 1 comes from the air charge model (RL_W) using the same MAF/MAP sensors as the control path. However, the calculation path through the ECU software is different, providing software diversity.</p>
+<p><strong>Path 1 accuracy: </strong>Path 1 accuracy directly determines TQ_MON_THRESH. If Path 1 torque estimation has 5% worst-case error, TQ_MON_THRESH must be at least 7% (5% error + 2% safety margin). Validate Path 1 accuracy across all operating conditions during calibration.</p>
+<h2>7.3 Path 2: Spark + Lambda Monitoring Path (Detail)</h2>
+<p>Path 2 calculates torque from the combustion state using ignition angle, lambda, and cam position. This path provides an independent check on Path 1 because it uses completely different sensors and models.</p>
+<div class="code-block"><pre><code>  Path 2 Torque Calculation:
+  torque_est_2 = KFZWOP_MON * ETAZW_MON * ETALAM_MON * ETACAM_MON * KFMIOP_NORM
+  where:
+    KFZWOP_MON = monitoring copy of optimum ignition timing [deg]
+    ETAZW_MON = ignition efficiency table [-], mirrors control path ETAZW
+    ETALAM_MON = lambda efficiency table [-], mirrors control path ETALAM
+    ETACAM_MON = cam position efficiency table [-], mirrors control path ETACAM
+    KFMIOP_NORM = normalizing torque factor (for converting efficiency to torque)</code></pre></div>
+<p><strong>KFZWOP_MON: </strong>KFZWOP_MON: must mirror KFZWOP exactly. Same rule as KFMIOP/KFMIOP_MON. A discrepancy between actual ignition angle and KFZWOP_MON causes Path 2 to diverge from Path 1.</p>
+<p><strong>ETAZW_MON: </strong>ETAZW_MON: ignition efficiency table. If the control path ETAZW table is modified (e.g., during catalyst heating calibration), ETAZW_MON must be updated simultaneously. The efficiency gradient dETAZW/dZW is particularly sensitive — a 1 deg offset in the gradient causes 3-5% torque estimation error.</p>
+<p><strong>ETALAM_MON: </strong>ETALAM_MON: lambda efficiency table. Relates torque reduction to lambda deviation from stoichiometric. At lambda 0.85, torque is typically 5-10% lower than at lambda 1.0 (enrichment penalty). This table must match the control path ETALAM.</p>
+<p><strong>ETACAM_MON: </strong>ETACAM_MON: cam position efficiency. At extreme cam positions (Miller cycle), VE changes by up to 15%, affecting torque. This table captures the torque effect of cam position independently of the air charge model.</p>
+<h2>7.4 Path 3: Mechanical Model (ASIL-D)</h2>
+<p>Path 3 is the highest-integrity monitoring path (ASIL-D). It calculates the absolute maximum torque the engine can physically produce under any conditions, using no sensor inputs. This makes it immune to sensor faults.</p>
+<p><strong>TORQUE_MAX: </strong>TORQUE_MAX: absolute maximum possible torque [Nm]. Calculated from engine geometry and thermodynamic limits: TORQUE_MAX = (MAP_max * V_d * eta_vol_max * LHV_fuel / (AFR_min * 4*pi)) * eta_mech. This is a fixed value, not a map — it represents the worst-case physical limit.</p>
+<p><strong>TQ_MON_FACTOR: </strong>TQ_MON_FACTOR: safety factor applied to TORQUE_MAX. If Path 1 or Path 2 calculates torque exceeding TORQUE_MAX * TQ_MON_FACTOR, a monitoring fault is triggered. Typical: 1.0-1.1 (allowing 10% margin above mechanical limit for model uncertainty).</p>
+<p><strong>Torque rate limit: </strong>Path 3 also checks the rate of torque change: TQ_MON_DT_LIMIT [Nm/s]. If torque changes faster than physically possible (e.g., &gt; 5000 Nm/s for a 200 Nm engine), a monitoring fault triggers. This catches actuator faults (e.g., stuck throttle, stuck wastegate) that cause uncontrolled torque increase.</p>
+<p><strong>Path 3 parameters: </strong>Path 3 calibration parameters are typically set once during base calibration and do not change. They are not maps but single scalar values derived from engine geometry. Changes to Path 3 require engineering review and safety assessment.</p>
+<h2>7.5 Comparison Logic and Error Response</h2>
+<p>The ECU continuously compares all three monitoring paths and executes a graduated response when discrepancies are detected. The response escalation is calibrated to balance safety (must act quickly enough to prevent damage) against drivability (must not react to transient discrepancies that self-correct).</p>
+<div class="table-wrap"><table><tr><th>Discrepancy Condition</th><th>Severity Level</th><th>Response Action</th><th>Calibration Parameters</th></tr>
+<tr><td>|Path1 - Path2| &gt; TQ_MON_THRESH for &lt; TQ_MON_TIMEOUT_SHORT</td><td>Warning (Level 1)</td><td>Reduce torque request by 10%. Continue monitoring. If discrepancy clears, resume normal torque.</td><td>TQ_MON_THRESH: 10-15%. TQ_MON_TIMEOUT_SHORT: 50-100 ms.</td></tr>
+<tr><td>|Path1 - Path2| &gt; TQ_MON_THRESH for &gt; TQ_MON_TIMEOUT_LONG</td><td>Fault (Level 2)</td><td>Set DTC P0601. Reduce torque request by 50%. Illuminate MIL if fault persists beyond drive cycle.</td><td>TQ_MON_TIMEOUT_LONG: 500-1000 ms. TQ_MON_REDUCTION_1: 50% torque reduction.</td></tr>
+<tr><td>Path1 or Path2 &gt; TORQUE_MAX * TQ_MON_FACTOR</td><td>Critical (Level 3)</td><td>Immediate torque reduction to idle. Set DTC P0606. Illuminate MIL. Request limp mode on next key cycle.</td><td>TQ_MON_FACTOR: 1.0-1.1. TQ_MON_REDUCTION_2: torque = idle level.</td></tr>
+<tr><td>d(Torque)/dt &gt; TQ_MON_DT_LIMIT</td><td>Critical (Level 3)</td><td>Same as Level 3 response. Immediate torque reduction. Diagnostic for uncontrolled actuator.</td><td>TQ_MON_DT_LIMIT: depends on engine size. Typical: 3000-8000 Nm/s.</td></tr>
+<tr><td>Path 3 self-test failure (ECU startup)</td><td>Fault (Level 2)</td><td>If Path 3 self-check fails at startup, prevent engine start or limit to limp mode.</td><td>Path 3 self-test runs each key cycle. No adjustable calibration.</td></tr></table></div>
+<h2>7.6 Monitoring Path Calibration Procedure</h2>
+<p>Calibrating the torque monitoring paths requires systematic validation at every stage of the calibration program. The following procedure ensures monitoring path consistency and prevents false torque reduction events.</p>
+<h3>7.6.1 Initial Synchronization (Base Calibration Phase)</h3>
+<p>When KFMIOP, KFZWOP, and efficiency tables are first calibrated, immediately create and verify the monitoring copies:</p>
+<p><strong>Synchronize KFMIOP_MON: </strong>After KFMIOP is finalized from dyno data, copy to KFMIOP_MON. Use INCA's copy function (not manual re-entry) to prevent transcription errors. Verify with dataset comparison.</p>
+<p><strong>Synchronize KFZWOP_MON: </strong>After KFZWOP is finalized, copy to KFZWOP_MON. Same procedure: INCA copy + dataset comparison.</p>
+<p><strong>Synchronize efficiency tables: </strong>Copy ETAZW table to ETAZW_MON, ETALAM to ETALAM_MON, ETACAM to ETACAM_MON. Verify identity with dataset comparison.</p>
+<p><strong>Torque agreement: </strong>Verify Path 1 = Path 2 torque estimation at 20+ operating points: idle, low load, medium load, full load, overrun. Target: Path 1 vs Path 2 agreement within 3% at all points.</p>
+<h3>7.6.2 Change Management During Calibration Evolution</h3>
+<p>As calibration evolves through phases, monitoring copies must stay synchronized. This is the most common source of monitoring faults:</p>
+<p><strong>KFMIOP changes: </strong>Any change to KFMIOP must be immediately followed by an identical change to KFMIOP_MON. Use INCA's simultaneous table editing or automated script to ensure no single-table updates. <span class="cal-note"><strong>KFMIOP_MON:</strong> automate synchronization via script — manual copying is the #1 root cause of monitoring faults in production calibration</span></p>
+<p><strong>Pre-flash check: </strong>After any calibration change affecting torque path tables, run automated comparison check before flashing ECU. Tool: INCA Compare Datasets or custom Python/A2L comparison script.</p>
+<p><strong>Continuous validation: </strong>Include monitoring path verification in the continuous validation pipeline (see Ch 15.2.3). Each calibration iteration must pass: Path 1 = Path 2 within 3%, Path 1 &lt; TORQUE_MAX. Flag any regression.</p>
+<p><strong>Gate verification: </strong>At each calibration stage gate (see Ch 15.4), verify monitoring path consistency as a gate criterion. Include comparison report in gate documentation.</p>
+<h3>7.6.3 Diagnostic Monitoring Validation</h3>
+<p>Validate monitoring path thresholds against real fault conditions:</p>
+<p><strong>False positive: </strong>False positive test: run engine at all operating conditions with nominal calibration. Log Path 1, Path 2, and Path 3 outputs. Maximum discrepancy must be &lt; TQ_MON_THRESH - 5% margin. If exceeded, investigate root cause (model error, sensor noise) before increasing threshold.</p>
+<p><strong>Fault detection: </strong>Fault detection test: introduce controlled KFMIOP/KFMIOP_MON mismatch (1, 2, 5, 10%). Verify torque reduction activates at correct threshold. Document detection time vs. mismatch magnitude.</p>
+<p><strong>Transient immunity: </strong>Transient immunity test: apply rapid transient (tip-in, tip-out, gear shift, CAT heating transition). Verify monitoring does not false-trigger during transient. Transient discrepancies up to 15% for &lt; 100 ms are acceptable.</p>
+<p><strong>Rate monitoring: </strong>Torque rate monitoring test: induce rapid torque change (e.g., stuck wastegate -&gt; boost spike). Verify torque rate limiter activates within TQ_MON_TIMEOUT. Measure detection time.</p>
+<h2>7.7 Calibration Constraints &amp; Optimization Techniques</h2>
+<p>Torque monitoring calibration is driven by safety requirements (ISO 26262 ASIL-D). The monitoring system must detect faults quickly enough to prevent damage, while avoiding false triggers that degrade drivability.</p>
+<div class="table-wrap"><table><tr><th>Constraint Category</th><th>Constraint</th><th>Impact on Calibration</th><th>Optimization Strategy</th></tr>
+<tr><td>Safety (hard)</td><td>ISO 26262 ASIL-D: fault detection time must be &lt; fault-tolerant time interval (FTTI). Typical FTTI for torque path: 200-500 ms.</td><td>TQ_MON_TIMEOUT must be &lt; FTTI. Cannot increase timeout beyond FTTI even if false positives occur.</td><td>If false positives occur within FTTI window, improve model accuracy (reduce Path 1 vs Path 2 error) rather than increasing timeout. Model error reduction is the only safe path.</td></tr>
+<tr><td>Safety (hard)</td><td>Monitoring path independence: Path 1, 2, 3 must use independent sensors and calculation paths. No shared resources between paths.</td><td>Calibration must maintain independence. Cannot use the same coefficient in multiple paths. KFMIOP_MON must be a separate table from KFMIOP, even if values are identical.</td><td>Use ECU memory protection: lock KFMIOP_MON in separate memory region with write-protection. Changes to KFMIOP require explicit KFMIOP_MON update via separate memory access.</td></tr>
+<tr><td>Safety (hard)</td><td>Path 3 sensor-less: must function with all sensor failures. Cannot rely on sensor inputs.</td><td>TQ_MON_FACTOR must be conservative enough to bound worst-case torque under any sensor failure scenario.</td><td>Calculate TORQUE_MAX assuming: MAP_max = 2.5 bar absolute (wastegate failure), eta_vol_max = 1.2, AFR_min = 0.7 (worst-case rich). Use measured values * 1.2 safety factor.</td></tr>
+<tr><td>Engineering (soft)</td><td>False torque reduction events perceived as drivability issue. Target: &lt; 1 per 10,000 km.</td><td>TQ_MON_THRESH must balance detection against false positives. Higher threshold = fewer false events but slower fault detection.</td><td>Statistical analysis: collect Path 1 vs Path 2 discrepancy over 1000+ km of normal driving. Set TQ_MON_THRESH at 99.9th percentile of normal variation. Document in safety case.</td></tr>
+<tr><td>Engineering (hard)</td><td>Monitoring tables must mirror control tables exactly. Human error in manual table copy is the leading cause of torque monitoring faults.</td><td>KFMIOP_MON != KFMIOP causes immediate torque reduction on next transient. Can take weeks to diagnose.</td><td>Automate synchronization. Use script that reads KFMIOP and writes KFMIOP_MON. Include in calibration release workflow. Do not allow manual editing of KFMIOP_MON.</td></tr>
+<tr><td>Technical (soft)</td><td>Monitoring accuracy limited by sensor accuracy. MAF sensor at 5% error causes Path 1 torque estimate to shift by 5%.</td><td>TQ_MON_THRESH must be &gt; worst-case sensor error + model error + margin. If sensor error is 5%, model error is 3%, threshold must be &gt; 10%.</td><td>Use sensor fusion: average MAF-based and MAP-based air charge for Path 1. Reduces sensor error impact from 5% to &lt; 3%.</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>Optimization Technique</th><th>Description</th><th>Effort</th><th>Impact</th></tr>
+<tr><td>Automated monitoring table synchronization</td><td>Build script that detects changes to KFMIOP, KFZWOP, ETAZW, ETALAM, ETACAM and automatically updates _MON copies. Integrate with calibration release workflow. Prevents human-error mismatch.</td><td>1-2 weeks to build script</td><td>+++ Eliminates the most common cause of torque monitoring faults. Provides audit trail of synchronization events.</td></tr>
+<tr><td>Continuous Path 1 vs Path 2 monitoring</td><td>During vehicle development driving, continuously log Path 1 and Path 2 torque estimates. Build statistical distribution of discrepancy. Use to validate TQ_MON_THRESH.</td><td>1 week to set up data logging</td><td>++ Provides real-world validation of threshold selection. Identifies operating conditions where model error is highest.</td></tr>
+<tr><td>Dual-sensor air charge fusion for Path 1</td><td>Fuse MAF and MAP-based air charge estimates using adaptive weighting (Kalman filter). Reduces single-sensor error impact. Improves Path 1 accuracy from 5% to &lt; 3%.</td><td>4-6 weeks</td><td>+++ Reduces Path 1 error by 40%. Enables lower TQ_MON_THRESH (10% instead of 15%). Fewer false events without compromising safety.</td></tr>
+<tr><td>Model-based FTTI analysis</td><td>Use system model (engine + ECU + actuator) to simulate fault propagation time. Determine actual FTTI from model. Optimize TQ_MON_TIMEOUT based on simulation rather than conservative estimate.</td><td>3-4 weeks</td><td>++ Provides engineering evidence for FTTI. May allow longer TQ_MON_TIMEOUT if model shows actual FTTI &gt; conservative estimate.</td></tr>
+<tr><td>Monitoring path diversity verification</td><td>During base calibration, inject controlled errors in each sensor and verify monitoring paths respond correctly. Document: which sensor faults affect which paths, and which paths remain independent.</td><td>2-3 weeks</td><td>+++ Provides evidence for ISO 26262 independent path requirement. Identifies unexpected coupling between paths. Essential for safety case.</td></tr></table></div>
+<div class="note-critical"><strong>CRITICAL: The torque monitoring system is the most common cause of unexpected MG1 limp mode. If the engine enters torque reduction or limp mode after a calibration change, the FIRST thing to check is KFMIOP/KFMIOP_MON consistency. NEVER modify KFMIOP without updating KFMIOP_MON in the same calibration dataset. Use INCA's dataset comparison feature (Tools -&gt; Compare Datasets) to verify the two tables are identical before flashing. For production calibration, automate this check: no calibration should be released unless KFMIOP == KFMIOP_MON, KFZWOP == KFZWOP_MON, and all efficiency tables match their monitoring counterparts. Include this check in the automated validation pipeline.</strong></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Three paths:</strong> Path 1 (air model), Path 2 (spark/lambda), Path 3 (mechanical model) — all must stay synchronized and independent.</li>
+<li><strong>KFMIOP_MON:</strong> Must always equal KFMIOP — automate synchronization to eliminate human error.</li>
+<li><strong>Thresholds:</strong> TQ_MON_THRESH must fit within FTTI — improve model accuracy instead of increasing timeout.</li>
+<li><strong>Continuous validation:</strong> Log Path 1 vs Path 2 during development to provide statistical evidence for threshold selection.</li>
+</ul></div>
+</div>

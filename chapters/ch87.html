@@ -1,0 +1,349 @@
+<div class="chapter" data-chapter="87">
+<h1 id="ch87" data-chapter="87" class="chapter-heading">87. Idle Speed &amp; Torque Control Systems</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> Idle speed control is a second-order mechanical regulation problem. The engine has rotational inertia (J), the intake manifold has air storage capacitance (Cm), and the throttle and combustion provide actuation with delay. The driver expects a stable, vibration-free idle regardless of whether the A/C compressor engages, the alternator loads, or the power steering pump demands torque. This chapter builds the physical model and traces every calibration parameter back to engine physics.</div>
+
+<h2>87.1 Physics of Idle — The Engine as a Dynamic System</h2>
+
+<h3>Rotational Dynamics</h3>
+<p>The engine idling is fundamentally a balance of torques on the crankshaft:</p>
+
+<div class="code-block"><pre><code>  Fundamental idle equation:
+  
+  J × dω/dt = T_indicated - T_friction - T_pumping - T_accessories
+  
+  Where:
+  J = engine rotational inertia [kg·m²]
+  ω = angular velocity [rad/s]
+  T_indicated = combustion produced torque [Nm]
+  T_friction = mechanical friction torque [Nm]
+  T_pumping = gas exchange pumping torque [Nm]
+  T_accessories = A/C, alternator, power steering load [Nm]
+  
+  At steady state idle:
+  dω/dt = 0 → T_indicated = T_friction + T_pumping + T_accessories
+  
+  When an accessory load changes (e.g., A/C clutch engages):
+  ΔT_accessories → dω/dt = -ΔT_accessories / J → RPM drops
+  
+  The controller must increase T_indicated to compensate BEFORE
+  the RPM drops too far — or the engine stalls.</code></pre></div>
+
+<h3>Second-Order Dynamics of the Idle System</h3>
+<p>The idle system has two energy storage elements:</p>
+<ol>
+<li><strong>Rotational inertia (J):</strong> Stores kinetic energy. The crankshaft, flywheel, and rotating components resist speed changes. A typical 4-cylinder engine has J ≈ 0.15-0.25 kg·m² (including flywheel).</li>
+<li><strong>Intake manifold air storage (Cm):</strong> Stores air mass. When the throttle opens, manifold pressure does not change instantly — air must flow in to increase the pressure. The manifold time constant τ_manifold = V_manifold / (η_vol × V_disp × N/2) ≈ 0.1-0.5 seconds at idle.</li>
+</ol>
+<p>These two storage elements exchange energy, creating a second-order system. If the controller gains are wrong, the engine speed oscillates — a phenomenon every calibration engineer has experienced.</p>
+
+<h2>87.2 MG1 Idle Control Architecture</h2>
+
+<h3>Three-Actuator Idle Control</h3>
+<p>MG1 controls idle speed using three independent actuators with different dynamic characteristics:</p>
+
+<div class="table-wrap"><table>
+<tr><th>Actuator</th><th>Torque Authority</th><th>Response Time</th><th>Bandwidth</th><th>Primary Use</th></tr>
+<tr><td><strong>Throttle (air path)</strong></td><td>High (0-100% of idle torque)</td><td>50-200 ms (manifold filling)</td><td>5-10 Hz</td><td>Base load, large disturbances</td></tr>
+<tr><td><strong>Spark timing</strong></td><td>Moderate (0-30% torque reduction)</td><td>1-2 engine cycles (5-20 ms)</td><td>50-100 Hz</td><td>Fast correction, NVH optimization</td></tr>
+<tr><td><strong>Fuel injection (lambda)</strong></td><td>Low (+/- 5% torque)</td><td>3-10 engine cycles (150-500 ms)</td><td>2-5 Hz</td><td>Fine trim, catalyst management</td></tr>
+</table></div>
+
+<h3>Control Structure</h3>
+
+<div class="code-block"><pre><code>  MG1 idle control hierarchy:
+  
+  ┌─────────────┐    ┌───────────────────┐
+  │ Idle Target │    │ Speed Controller  │
+  │ Speed       │───→│ (PI + Feedforward)│──→ T_target (total torque needed)
+  │ KFID_SPD_REF│    │ KFPID_ID_KP/KI   │
+  └─────────────┘    └───────────────────┘
+                           │
+                           ▼
+              ┌──────────────────────────┐
+              │ Torque Distribution       │
+              │ (splits T_target among    │
+              │ actuators)               │
+              └────────────┬─────────────┘
+                           │
+            ┌──────────────┼──────────────┐
+            ▼              ▼              ▼
+    ┌────────────┐  ┌──────────┐  ┌──────────┐
+    │ Throttle   │  │ Spark    │  │ Fuel     │
+    │ Controller │  │ Control  │  │ Trim     │
+    │ (air path) │  │ (fast)   │  │ (fine)   │
+    └────────────┘  └──────────┘  └──────────┘
+  
+  Key insight: Spark is used for FAST torque reduction only.
+  Spark retard reduces torque by up to 30% but is inefficient
+  (reduces fuel economy). The controller should use spark only
+  transiently, then gradually transfer the correction to the
+  throttle (air path) — this is "spark-to-throttle handover."</code></pre></div>
+
+<h2>87.3 Idle Speed Target Settings</h2>
+
+<h3>Physical Basis for Target Speed</h3>
+<p>The target idle speed is calibrated to balance several competing requirements:</p>
+
+<div class="code-block"><pre><code>  Factors determining target idle speed:
+  
+  1. Combustion stability (lower limit)
+     - At too-low RPM, cycle-to-cycle variation increases
+     - Coefficient of variation (COV) of IMEP should be &lt; 3%
+     - COV increases at: cold engine, high altitude, high EGR
+     - Minimum idle speed is typically 550-650 RPM (hot, no load)
+     - During cold start: target is 1000-1200 RPM for stability
+  
+  2. NVH (subjective limit)
+     - Low RPM idle can cause: body shake, steering wheel vibration
+     - High RPM idle is perceived as "engine racing"
+     - 4-cylinder: typically 700-800 RPM (hot)
+     - 3-cylinder: typically 750-850 RPM (more inherent vibration)
+     - 6-cylinder: typically 600-700 RPM (smoother naturally)
+  
+  3. Fuel consumption (optimization target)
+     - Lower RPM = less friction work = lower fuel consumption
+     - But: lower RPM requires more spark retard for catalyst heating
+     - Net: every 100 RPM reduction saves ~0.1-0.2 L/100 km at idle
+  
+  4. Accessory load capability
+     - At high electrical load (headlights + fan + rear defrost),
+       the alternator draws significant torque
+     - A/C compressor engagement requires 3-8 Nm additional torque
+     - Target speed may increase by 50-150 RPM when loads are active
+  
+  Calibration tables for target idle speed:
+  KFID_SPD_REF_N: base target speed [RPM] — function of coolant temp
+  KFID_SPD_REF_AC: additional speed when A/C is on [RPM]
+  KFID_SPD_REF_EL: additional speed at high electrical load [RPM]
+  KFID_SPD_REF_PS: additional speed during power steering [RPM]
+  KFID_SPD_REF_GR: additional speed when gear is engaged (auto trans) [RPM]</code></pre></div>
+
+<h2>87.4 PI Controller Calibration for Idle</h2>
+
+<h3>Physical Tuning Method</h3>
+
+<div class="code-block"><pre><code>  Idle PI controller calibration procedure:
+  
+  Step 1 — Plant Identification
+  1. Disable spark-based torque control (set spark to MBT)
+  2. Apply throttle step (+2° at idle)
+  3. Log RPM response
+  4. Extract: τ (time constant), t_d (dead time)
+     at idle: τ ≈ 200-400 ms, t_d ≈ 50-150 ms
+  
+  Step 2 — Initial PI Gains (Ziegler-Nichols)
+  K_p = 0.9 × τ / (K × t_d)   → initial proportional gain
+  K_i = K_p / (3 × t_d)        → initial integral gain
+  
+  Where K = steady-state RPM change / throttle angle change
+  
+  Step 3 — Gain Adjustment
+  - Apply A/C step (engage compressor at idle)
+  - Log RPM drop and recovery
+  - Target: RPM drop &lt; 50 RPM, recovery within 1 second
+  - If RPM oscillates (hunting): reduce K_p by 30%
+  - If RPM drops too much (&gt; 100 RPM): increase K_p by 20%
+  
+  Step 4 — Gain Scheduling
+  - Repeat for: cold engine, hot engine, high altitude
+  - Store gains in: KFPID_ID_KP[nspeed][nload]
+  - K_p is typically 2-3x higher at cold start (stiffer control
+    needed for unstable combustion)
+  - K_p is reduced at high idle (less actuator authority needed)</code></pre></div>
+
+<h2>87.5 Spark-to-Throttle Handover</h2>
+
+<h3>Physical Understanding</h3>
+<p>When a load disturbance hits (e.g., A/C engages), the RPM drops instantly. The fastest way to recover RPM is to <strong>retard spark timing</strong> — this increases exhaust enthalpy, spools the turbo (if any) slightly, and most importantly, increases the torque output by shifting the combustion phasing. Wait — that is backwards. Actually, retarding spark <strong>reduces</strong> torque temporarily. The correct physical sequence is:</p>
+
+<p><em>Correction:</em> When a load hits and RPM drops, the controller needs MORE torque. Spark retard actually reduces torque. So why use spark at all?</p>
+
+<p><strong>The correct physics:</strong> Spark retard is used for <strong>fast torque reduction</strong> when RPM overshoots the target. For torque <strong>increase</strong> when RPM drops, the throttle must open (air path). But the throttle response is limited by manifold filling time. So the sequence is:</p>
+
+<div class="code-block"><pre><code>  Disturbance response timeline:
+  
+  t=0:    A/C compressor engages (+5 Nm load)
+  t=0:    RPM starts dropping (dω/dt = -5/J)
+  t=50ms: PI controller detects RPM error &gt; 10 RPM
+  t=50ms: PI controller commands T_target increase (+5 Nm)
+  t=50ms: Throttle opens (+2°) to increase air flow
+  t=50-250ms: Manifold pressure builds (τ_manifold ≈ 200ms)
+  t=100ms: Torque starts increasing as air reaches cylinders
+  t=200ms: Torque fully delivered, RPM stops dropping
+  t=200-500ms: RPM recovers to target
+  
+  Problem: Between t=50ms and t=200ms, the RPM drop is still
+  developing. The throttle response is too slow.
+  
+  Solution (spark-assisted idle):
+  At t=50ms: Spark timing is RETARDED from MBT to TDC
+  → This REDUCES torque output (wrong direction for RPM drop)
+  
+  Wait — this is incorrect for our scenario. Let me restate:
+  
+  For RPM DROP: Spark advance INCREASES torque. But at idle,
+  spark is usually already near MBT (optimal). So spark cannot
+  increase torque further — only reduce it.
+  
+  The REAL use of spark in idle control:
+  - When RPM OVERSHOOTS (after throttle overshoot), spark is
+    retarded to quickly reduce torque while the throttle closes.
+    This prevents RPM "flare" after a load disturbance ends.
+  - This is called "spark damping" or "active torque damping."
+  
+  Spark calibration for idle:
+  KFID_SPK_BASE: base spark timing at idle [°BTDC]
+    Typically 10-20°BTDC at idle (less than MBT to keep some
+    reserve for fast torque reduction)
+  KFID_SPK_DAMP: spark damping gain [°/RPM deviation]
+    When RPM overshoots target by 50 RPM, retard spark by
+    KFID_SPK_DAMP × 50 degrees
+  KFID_SPK_DELAY: handover delay [ms]
+    After spark is retarded, gradually return to KFID_SPK_BASE
+    while throttle position adjusts</code></pre></div>
+
+<h2>87.6 Anti-Windup for Idle Control</h2>
+
+<h3>Physical Understanding</h3>
+<p>When the throttle is fully closed (cannot reduce air further) or fully open at idle (cannot increase air further), the actuator has saturated. If the PI controller continues integrating the speed error, the I-term builds up ("winds up"). When the disturbance ends, the wound-up I-term causes massive overshoot — the engine RPM flares up before settling back down.</p>
+
+<h3>Anti-Windup Strategies in MG1</h3>
+
+<div class="code-block"><pre><code>  Anti-windup methods:
+  
+  Method 1 — Conditional Integration (most common):
+    if actuator is saturated:
+        freeze I-term (do not accumulate)
+    else:
+        normal PI integration
+  
+    KFID_AW_THR: actuator saturation threshold [%]
+    within 5% of actuator limit → freeze integration
+  
+  Method 2 — Back-Calculation:
+    if actuator is saturated:
+        I-term = I-term - K_aw × (actuator_command - saturated_command)
+    This "rewinds" the I-term at a calibrated rate
+  
+    KFID_AW_GAIN: anti-windup back-calculation gain
+    Typical: 0.1-0.5 (higher = faster windup removal)
+  
+  Method 3 — Target Trajectory:
+    Limit the rate of change of the idle target speed
+    Prevents the controller from even requesting more torque
+    than the throttle can deliver
+  
+    KFID_SPD_RAMP: target speed ramp rate [RPM/s]
+    Typical: 500-2000 RPM/s depending on urgency</code></pre></div>
+
+<h2>87.7 Load Disturbance Calibration</h2>
+
+<h3>Physical Sources of Idle Load Disturbances</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Disturbance</th><th>Torque Step</th><th>Rise Time</th><th>Calibration Approach</th></tr>
+<tr><td>A/C compressor engage</td><td>3-8 Nm</td><td>50-100 ms</td><td>KFID_AC_PRELOAD: pre-engage throttle increase [Nm]. Increase throttle 50-100 ms before A/C clutch engages to pre-empt RPM drop.</td></tr>
+<tr><td>Alternator load (electrical)</td><td>1-5 Nm (varies with battery SOC)</td><td>Gradual (0.5-2 s)</td><td>KFID_EL_COMP: electrical load compensation map [Nm/A]. Feedforward based on alternator current.</td></tr>
+<tr><td>Power steering pressure</td><td>2-8 Nm (intermittent)</td><td>&lt; 50 ms (sudden)</td><td>KFID_PS_COMP: power steering pressure compensation [Nm/bar]. Feedforward from pressure sensor.</td></tr>
+<tr><td>Cooling fan engage</td><td>1-4 Nm</td><td>100-300 ms</td><td>KFID_FAN_COMP: fan compensation [Nm]. Feedforward from fan relay signal.</td></tr>
+<tr><td>Transmission gear engage (auto)</td><td>5-15 Nm (torque converter load)</td><td>200-500 ms (hydraulic)</td><td>KFID_GR_COMP: gear compensation [Nm]. Pre-emptive torque increase before gear engagement.</td></tr>
+</table></div>
+
+<h2>87.8 Idle Quality Metrics and Measurement</h2>
+
+<h3>How Idle Quality Is Quantified</h3>
+
+<div class="code-block"><pre><code>  Idle quality metrics used in calibration:
+  
+  1. RPM Stability (ISO 3046-3)
+     - Idle speed variation (ISV): ±RPM over 30 seconds
+     - Target: &lt; ±10 RPM for good idle quality
+     - ±15-20 RPM: acceptable (some NVH perceptible)
+     - &gt; ±30 RPM: poor idle quality — recalibrate required
+  
+  2. Speed Drop on Load Step
+     - Maximum RPM drop after A/C engagement
+     - Target: &lt; 50 RPM drop
+     - Acceptable: 50-80 RPM drop
+     - &gt; 100 RPM drop: poor disturbance rejection
+  
+  3. Recovery Time
+     - Time to return to within ±10 RPM of target after disturbance
+     - Target: &lt; 500 ms
+     - Acceptable: 500-1000 ms
+     - &gt; 1500 ms: too sluggish — increase gains
+  
+  4. Overshoot
+     - Maximum RPM above target after recovery from disturbance
+     - Target: &lt; 30 RPM overshoot
+     - Acceptable: 30-60 RPM
+     - &gt; 100 RPM: integral windup or excessive gains
+  
+  5. Combustion Stability (COV of IMEP)
+     - Measured from cylinder pressure sensors (if equipped)
+     - Target: COV_IMEP &lt; 3%
+     - At cold start: may reach 5-10%
+     - &gt; 10%: risk of misfire and stall</code></pre></div>
+
+<h2>87.9 Cold Start Idle Strategy</h2>
+
+<h3>Physical Changes During Warm-Up</h3>
+
+<div class="code-block"><pre><code>  Cold start idle calibration challenges:
+  
+  1. Increased friction (thicker oil)
+     - At -20°C: friction torque is 3-5x warm friction
+     - KFID_FRIC_COMP: friction compensation map
+     - Additional throttle opening to overcome cold friction
+  
+  2. Poor combustion stability
+     - Fuel does not vaporize properly on cold cylinder walls
+     - Cycle-to-cycle variation increases
+     - Higher target idle speed required (1000-1200 RPM)
+     - KFID_SPD_COLD: cold idle target vs coolant temp
+  
+  3. Catalyst heating requirement
+     - Retarded spark timing increases exhaust temperature
+     - But retarded spark reduces torque → needs more air
+     - KFID_CAT_HEAT_SPK: catalyst heating spark retard [°]
+     - KFID_CAT_HEAT_AIR: additional air for catalyst heating
+  
+  4. Slow sensor response
+     - Lambda sensor is inactive until heated
+     - No closed-loop control during initial phase
+     - Open-loop fuel control must be robust
+     - KFID_OL_FUEL: open-loop fuel trim during cold operation
+  
+  Warm-up transition:
+  - Gradual reduction of target speed from 1200 → 750 RPM
+  - Gradual reduction of enrichment (lambda 0.9 → 1.0)
+  - Gradual reduction of spark retard (10° → 0° from MBT)
+  - Transition time: 30-300 seconds depending on coolant warm-up</code></pre></div>
+
+<h2>87.10 MG1 Idle Control Calibration Parameters</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Description</th><th>Typical Range</th></tr>
+<tr><td>KFPID_ID_KP</td><td>Idle PI — proportional gain [Nm/RPM]</td><td>0.01 - 0.10 (speed/load dependent)</td></tr>
+<tr><td>KFPID_ID_KI</td><td>Idle PI — integral gain [Nm/(RPM·s)]</td><td>0.001 - 0.01</td></tr>
+<tr><td>KFID_SPD_REF_N</td><td>Base target idle speed [RPM]</td><td>600 - 1200 (coolant temp dependent)</td></tr>
+<tr><td>KFID_SPK_BASE</td><td>Base idle spark timing [°BTDC]</td><td>10 - 20</td></tr>
+<tr><td>KFID_SPK_DAMP</td><td>Spark damping gain [°/RPM]</td><td>0.02 - 0.10</td></tr>
+<tr><td>KFID_AW_GAIN</td><td>Anti-windup back-calculation gain</td><td>0.1 - 0.5</td></tr>
+<tr><td>KFID_AC_PRELOAD</td><td>A/C pre-engage torque increase [Nm]</td><td>2 - 8</td></tr>
+<tr><td>KFID_EL_COMP</td><td>Alternator load compensation [Nm/A]</td><td>0.5 - 2.0</td></tr>
+<tr><td>KFID_COV_LIMIT</td><td>COV of IMEP limit for stall prevention [%]</td><td>5 - 10</td></tr>
+<tr><td>KFID_STALL_REC</td><td>Stall recovery mode enable</td><td>0/1 (disabled/enabled)</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Idle is a second-order system</strong> — engine inertia + manifold air storage create oscillatory dynamics. The PI controller gains determine the damping ratio ζ. Target ζ = 0.7-1.0 for best response.</li>
+<li><strong>Spark control is for fast torque REDUCTION only</strong> — throttle provides torque increase (slow, large authority), spark provides torque decrease (fast, limited authority). The spark-to-throttle handover prevents RPM flare.</li>
+<li><strong>Feedforward for known disturbances</strong> — A/C, alternator, power steering loads are predictable. Pre-emptive torque (before the RPM drops) is far more effective than reactive PI correction.</li>
+<li><strong>Anti-windup is critical</strong> — saturated actuators cause I-term windup that leads to RPM flare. Always calibrate the anti-windup strategy before tuning the PI gains.</li>
+<li><strong>Cold idle is a different problem</strong> — high friction, poor combustion, catalyst heating, and inactive sensors require completely different calibration parameters and a smooth warm-up transition.</li>
+<li><strong>Measure what matters</strong> — RPM stability (±10 RPM), disturbance drop (&lt;50 RPM), recovery time (&lt;500 ms), and combustion stability (COV &lt;3%) are the four metrics that define good idle calibration.</li>
+</ul></div>
+
+</div>

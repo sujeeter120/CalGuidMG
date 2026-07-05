@@ -1,0 +1,145 @@
+<div class="chapter" data-chapter="45">
+<h1 id="ch45" data-chapter="45" class="chapter-heading">45. Cylinder Deactivation (CDA) Calibration</h1>
+<p>Cylinder Deactivation (CDA, also called Active Cylinder Technology — ACT, Dynamic Cylinder Management, or Variable Cylinder Management) shuts off fuel and spark to selected cylinders at low load to reduce pumping losses and improve fuel economy. CDA provides 5-15% fuel consumption reduction on NEDC/WLTC depending on engine displacement and number of deactivatable cylinders. MG1 supports CDA through coordinated control of the fuel, spark, VVT, and air path systems.</p>
+
+<h2>45.1 CDA System Architecture</h2>
+<div class="code-block"><pre><code>  CDA operation principle:
+    Active cylinders:   ┌───┬───┬───┬───┐
+      ┌─────────────────┤ 1 │ 2 │ 3 │ 4 │
+      │ V6/V8 example:  ├───┼───┼───┼───┤
+      │ Normal: 6/8 cyl │ 5 │ 6 │ 7 │ 8 │
+      │ CDA:    2-4 cyl └───┴───┴───┴───┘
+      │                 Active  Deactivated
+      │ Cyl 1: ON       [X]      [ ]
+      │ Cyl 2: OFF      [ ]      [X]
+      │ Cyl 3: ON       [X]      [ ]
+      │ Cyl 4: OFF      [ ]      [X]
+
+    Deactivation actions per cylinder:
+      1. Fuel injection: OFF (immediate)
+      2. Spark: OFF (immediate)
+      3. Intake/exhaust valves: held closed (via VVL or special CDA
+         lifters that disable valve motion)
+      4. Trapped gases act as air springs — compression and expansion
+         without combustion (pumping loss reduced but not eliminated)
+
+    CDA fuel economy benefit:
+      - Reduced pumping loss: fewer cylinders pumping at higher load
+      - Reduced friction: fewer reciprocating components active
+        (piston rings, bearings still moving but at lower load)
+      - Thermal efficiency: active cylinders operate at higher
+        BMEP (more efficient region of BSFC map)
+      Typical FE benefit: 5-15% depending on drive cycle</code></pre></div>
+<div class="table-wrap"><table><tr><th>Component</th><th>CDA Implementation</th><th>Calibration Parameter</th></tr>
+<tr><td>Valve deactivation</td><td>Hydraulic lifters with lock-out pins or sliding cam followers. Controlled by oil pressure solenoid. Must hold valves closed during deactivation phase.</td><td>KFCDA_VALVE_LOCK_PRESS: minimum oil pressure for valve lock [bar]. KFCDA_VALVE_UNLOCK: unlock timing before reactivation [ms].</td></tr>
+<tr><td>Fuel injection</td><td>Immediate cut on deactivation. Pre-fill before reactivation (KFCDA_PREFILL).</td><td>KFCDA_PREFILL_QTY: pre-fill injection fuel mass [mg]. KFCDA_PREFILL_TIMING: pre-fill SOI [deg BTDC].</td></tr>
+<tr><td>Spark</td><td>Cut on deactivation. Restart with retard on reactivation to limit torque surge.</td><td>KFCDA_REN_SPK: spark angle at reactivation [deg BTDC].</td></tr>
+<tr><td>Air path</td><td>Throttle may need adjustment to maintain air-fuel ratio on active cylinders.</td><td>KFCDA_THR_INC: throttle opening increase during CDA [%]. Compensates for reduced air consumption.</td></tr></table></div>
+
+<h2>45.2 Enable / Inhibit Conditions</h2>
+<p>CDA is only active within a defined operating window. Outside this window, all cylinders fire normally.</p>
+<div class="table-wrap"><table><tr><th>Condition</th><th>Parameter</th><th>Typical Range</th><th>Rationale</th></tr>
+<tr><td>Engine speed</td><td>KFCDA_NMIN, KFCDA_NMAX</td><td>800-3500 RPM</td><td>Below NMIN: NVH too noticeable (low frequency firing pulses). Above NMAX: active cylinders at too high load (no FE benefit).</td></tr>
+<tr><td>Engine load</td><td>KFCDA_LOAD_MAX</td><td>2-6 bar BMEP (20-40% load)</td><td>Above this: active cylinders too inefficient (no FE benefit). Also: torque reserve needed for reactivation.</td></tr>
+<tr><td>Coolant temperature</td><td>KFCDA_TCOOL_MIN</td><td>40-70°C</td><td>Cold engine: deactivated cylinders cool too much (oil viscosity high, emissions increase on reactivation).</td></tr>
+<tr><td>Transmission gear</td><td>KFCDA_GEAR_MIN</td><td>2nd or higher</td><td>CDA in 1st gear causes unacceptable driveline vibration.</td></tr>
+<tr><td>Catalyst temperature</td><td>KFCDA_TCAT_MIN</td><td>350-450°C</td><td>Prevent exhaust cooling in deactivated cylinders from cooling catalyst below light-off.</td></tr>
+<tr><td>Oil temperature</td><td>KFCDA_TOIL_MIN</td><td>30-60°C</td><td>Cold oil: valve deactivation mechanism may not operate reliably.</td></tr>
+<tr><td>Battery voltage</td><td>KFCDA_UBAT_MIN</td><td>11-12 V</td><td>Low voltage: solenoid actuators may not have sufficient force.</td></tr></table></div>
+
+<h2>45.3 CDA Entry & Exit Transitions</h2>
+<p>The transitions into and out of CDA are the most critical calibration domain — poorly calibrated transitions cause perceptible NVH and drivability complaints.</p>
+<div class="code-block"><pre><code>  CDA entry sequence:
+    T+0 ms:     CDA enable conditions met → begin entry sequence
+    T+0-50 ms:  Reduce torque on cylinders to be deactivated via
+                spark retard (KFCDA_ENTRY_SPK_RET: 10-20 deg retard)
+                Torque reduction masks transition
+    T+50-100 ms: Cut fuel and spark on deactivated cylinders
+                Hold intake/exhaust valves closed (mechanical action)
+    T+100-200 ms: Increase throttle opening (KFCDA_THR_INC) to
+                maintain air flow for active cylinders
+    T+200-500 ms: Advance spark on active cylinders toward MBT
+                Complete transition — CDA active
+
+    CDA exit sequence:
+    T+0 ms:     Driver demand or condition exit → begin exit
+    T+0-50 ms:  Reduce torque via spark retard on active cylinders
+                to create torque gap for reactivation
+    T+50-100 ms: Pre-fill deactivated cylinders with fuel
+                (KFCDA_PREFILL_QTY, KFCDA_PREFILL_TIMING)
+                <span class="cal-note"><strong>KFMIOP:</strong> KFCDA_PREFILL_QTY is the most critical reactivation parameter. Too little fuel → misfire (HC spike + torque sag). Too much → torque surge (drivability complaint). Calibrate via in-cylinder pressure measurement during reactivation.</span>
+    T+100-150 ms: Reactivate valves (cam follower unlock)
+                First injection on reactivated cylinders
+    T+150-200 ms: First combustion with retarded spark
+                (KFCDA_REN_SPK: 10-20 deg retard)
+    T+200-500 ms: Ramp ignition advance to MBT over KFCDA_REN_RAMP
+                Close throttle to normal position
+
+  Calibration objectives:
+    - Torque fluctuation during entry/exit: &lt; 5 Nm
+    - Duration of entry/exit: &lt; 500 ms (target: 200-300 ms)
+    - Audible change: not perceptible to average driver
+    - Emission spike during reactivation: &lt; 2x steady-state</code></pre></div>
+
+<h2>45.4 Active Cylinder Load Management</h2>
+<p>During CDA, the remaining active cylinders must produce the same total torque as all cylinders in normal mode. This shifts the active cylinder operating point to higher load, which must be managed for knock, EGT, and emissions.</p>
+<div class="table-block"><pre><code>  Active cylinder load shift (4-cylinder → 2-cylinder CDA):
+    Normal:    2.0 bar BMEP × 4 cylinders = 8 bar total
+    CDA:       4.0 bar BMEP × 2 cylinders = 8 bar total
+
+    Active cylinder load doubles → calibration effects:
+      - Knock margin reduces by 1-3 deg (higher load = higher
+        charge temperature = more knock prone)
+      - EGT increases by 30-80°C (higher load per cylinder)
+      - NOx increases by 20-50% (higher peak temperature)
+      - Lambda enrichment may be needed (KFCDA_LAM_ENRICH)
+      - VVT position may need adjustment for active cylinder
+        operating point (KFCDA_CAM_IN, KFCDA_CAM_EX)</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td>KFCDA_LAM_TARGET</td><td>Lambda target during CDA [-]</td><td>Typically richer than normal (0.98-1.0) to compensate for higher thermal load on active cylinders. Calibrate from EGT measurement.</td></tr>
+<tr><td>KFCDA_ZW_CORR</td><td>Ignition angle correction during CDA [deg]</td><td>Retard 1-3 deg from MBT to manage knock at higher active cylinder load. Calibrate from knock-limited spark advance measurement in CDA mode.</td></tr>
+<tr><td>KFCDA_EGT_MON</td><td>EGT monitoring threshold during CDA [°C]</td><td>Lower threshold than normal mode due to higher active cylinder thermal load. 900°C vs 950°C typical. If exceeded, exit CDA.</td></tr>
+<tr><td>KFCDA_MAX_DURATION</td><td>Maximum continuous CDA duration [s]</td><td>Prevents thermal imbalance between active and deactivated cylinders. Typical: 60-300 s. After timeout, reactivate all cylinders for KFCDA_RECOVERY_TIME (5-30 s).</td></tr></table></div>
+
+<h2>45.5 NVH Optimization</h2>
+<p>CDA changes the firing frequency and exhaust pulse pattern, creating NVH challenges. The calibration engineer must manage both structure-borne (engine mounts, chassis) and airborne (exhaust, intake) NVH.</p>
+<div class="code-block"><pre><code>  CDA NVH effects:
+    - Lower firing frequency: 4-cyl engine at 1500 RPM fires at
+      12.5 Hz (normal) vs 6.25 Hz (2-cyl CDA)
+    - Lower frequency is more perceptible as vibration
+    - Exhaust drone at specific RPM ranges
+    - Intake noise changes (active cylinders draw more air)
+
+  NVH mitigation strategies:
+    1. Cylinder selection pattern:
+       - Deactivate cylinders on opposite banks (V-engine)
+       - Avoid adjacent cylinder deactivation
+       - Rotate deactivated cylinders periodically
+       KFCDA_ACTIVE_PATTERN: cylinder selection strategy
+
+    2. RPM avoidance:
+       - Inhibit CDA at RPM where firing frequency coincides
+         with chassis/body resonance (detect via accelerometer)
+       KFCDA_NVH_AVOID_RPM: RPM ranges where CDA is inhibited
+
+    3. Active engine mounts:
+       - Increase mount damping during CDA
+       KFCDA_MOUNT_DAMP: engine mount damping increase [%]
+
+    4. Exhaust flap:
+       - Close exhaust flap to reduce exhaust drone
+       KFCDA_FLAP_POS: exhaust flap position during CDA [% open]</code></pre></div>
+
+<h2>45.6 CDA Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>CDA entry/exit failure</td><td>Monitor cylinder firing status. If cylinder continues firing after deactivation command or fails to fire after reactivation command.</td><td>Deactivated cylinder shows combustion (RPM analysis) or reactivation fails within KFCDA_MON_REN_TIMEOUT</td><td>KFCDA_MON_REN_TIMEOUT</td></tr>
+<tr><td>Valve deactivation fault</td><td>Check valve lift sensor pattern. If deactivated cylinder shows valve lift events, deactivation mechanism failed.</td><td>Valve lift detected on deactivated cylinder</td><td>KFCDA_MON_VALVE_LIFT_THR</td></tr>
+<tr><td>CDA emission impact</td><td>Compare lambda during CDA to target. Evaluate emission increase due to CDA-operating point shift.</td><td>Lambda deviation &gt; KFCDA_MON_LAM_DEV or active cylinder knock detected</td><td>KFCDA_MON_LAM_DEV, KFCDA_MON_KNOCK</td></tr>
+<tr><td>Active cylinder thermal imbalance</td><td>Monitor EGT per cylinder bank. If deactivated bank cools significantly more than active, reactivate.</td><td>EGT difference &gt; KFCDA_MON_EGT_BANK_DEV</td><td>KFCDA_MON_EGT_BANK_DEV</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Transitions matter most:</strong> Entry/exit sequences must complete in <500 ms with torque fluctuation <5 Nm. Pre-fill deactivated cylinders (KFCDA_PREFILL_QTY) before reactivation — too little causes misfire, too much causes torque surge.</li>
+<li><strong>Active cylinder load doubles:</strong> 2-cyl CDA from 4 cylinders doubles BMEP on active cylinders. Expect ~2° knock margin loss, 30-80°C EGT increase, and 20-50% NOx increase. Schedule lambda enrichment and spark retard accordingly.</li>
+<li><strong>NVH is the limiter:</strong> Lower firing frequency (6.25 Hz vs 12.5 Hz) is more perceptible. Use cylinder rotation, RPM avoidance of chassis resonances, and active engine mounts to mask the transition.</li>
+<li><strong>Thermal balance:</strong> Limit continuous CDA duration to 60-300 s (KFCDA_MAX_DURATION) to prevent thermal imbalance between active and deactivated cylinder banks. Reactivate all cylinders for 5-30 s recovery.</li>
+</ul></div>
+</div>

@@ -1,0 +1,61 @@
+<div class="chapter" data-chapter="67">
+<h1 id="ch67" data-chapter="67" class="chapter-heading">67. CAN Communication &amp; Calibration Tools</h1>
+
+<h2>67.1 CAN Protocol &amp; XCP/CCP</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain CAN protocol basics relevant to calibration.</h3>
+<p><strong>Messages:</strong> Each CAN message has an ID (11-bit or 29-bit) and 0-8 bytes of data.</p>
+<p><strong>Arbitration:</strong> Lower ID = higher priority. Critical messages (brake, airbag) have low IDs.</p>
+<p><strong>Bit rate:</strong> Typically 500 kbps for powertrain CAN. CAN FD supports up to 8 Mbps.</p>
+<p><strong>Signals:</strong> Parameters are encoded within CAN messages using start bit, length, scale, and offset (defined in DBC files).</p>
+<p>In calibration: XCP/CCP protocol runs on top of CAN to read/write ECU parameters in real time.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is the difference between CCP and XCP?</h3>
+<p><strong>CCP (CAN Calibration Protocol):</strong> Older protocol, only on CAN bus. Uses specific CAN IDs for command and data. Limited to 8 bytes per message.</p>
+<p><strong>XCP (Universal Calibration Protocol):</strong> Successor to CCP. Works over multiple transports (CAN, CAN FD, Ethernet, FlexRay). Supports: synchronous DAQ with time stamps, stimulus/response bypass for rapid prototyping, more efficient data transfer, memory paging for switching between calibration sets.</p>
+<p>At Mahindra, we use XCP on CAN for most calibration work.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Explain XCP protocol in detail.</h3>
+<p>XCP is the standard protocol for ECU access during calibration. Transport layers: XCP on CAN (standard, 8 bytes), CAN FD (64 bytes), Ethernet (UDP/TCP, highest bandwidth).</p>
+<p><strong>Key commands:</strong> CONNECT (establish session), SET_MTA (set memory address for access), READ/WRITE (access calibration memory), SET_CAL_PAGE (switch calibration sets), BUILD_CHECKSUM (verify calibration integrity), GET_DAQ_LIST_INFO (configure measurement streams), START_STOP_DAQ (begin/end data acquisition).</p>
+<p><strong>XCP modes:</strong> STANDARD (read access), CALIBRATION (write access to RAM), DAQ (synchronous data streaming), STIM (stimulus/response for HIL), PROGRAM (flash programming).</p>
+</div>
+
+<h2>67.2 INCA &amp; Calibration Workflow</h2>
+
+<div class="qa-pair">
+<h3>Q: How do you use INCA in your daily work?</h3>
+<p>INCA (ETAS) is the primary calibration tool. Key usage: (1) MEASURE — connect to ECU, select signals to monitor, start measurement acquisition; (2) CALIBRATE — modify calibration parameters online while engine is running, observe effect in real time; (3) FLASH — program updated calibration datasets to ECU; (4) DATA LOGGING — record .mf4 files for post-processing; (5) EXPERIMENT — set up automated test sequences.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is an A2L file?</h3>
+<p>An A2L file (ASAP2 description file) describes the ECU's internal structure to calibration tools. Contains: ECU identification, measurement channel definitions (name, data type, conversion formula, address), calibration parameter definitions (name, data type, address, limits), characteristic (map/curve) definitions with axes, and memory segment definitions for flash programming.</p>
+<p>Without the correct A2L file, INCA cannot interpret ECU data correctly. Creating and validating A2L files is an important calibration engineering task.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How does synchronous DAQ work in XCP?</h3>
+<p>DAQ (Data Acquisition) is XCP's efficient method for continuous measurement streaming. The master configures up to 16 DAQ lists in the ECU. Each list has ODT (Object Descriptor Table) entries defining measurement signals. Each list is linked to an event channel (e.g., "every 10 ms", "every crank event").</p>
+<p>Once started, the ECU automatically sends DAQ packets at configured events. Each packet may include a time stamp (1 microsecond resolution). Typical INCA sessions have 2-3 active DAQ lists: high-speed engine parameters (10 ms), emission-related parameters (100 ms), and diagnostic parameters (1 second).</p>
+<p><strong>DAQ vs Polling:</strong> Polling sends individual READ commands for each signal — slow, non-deterministic. DAQ streams all signals continuously — high speed, deterministic, used for drive cycle measurements.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>XCP with DAQ is the standard for real-time ECU measurement and calibration</li>
+
+<li>The A2L file is the critical interface between ECU software and calibration tools</li>
+
+<li>DAQ provides deterministic high-speed data streaming vs polling</li>
+
+<li>Understanding the transport layer (CAN, CAN FD, Ethernet) affects calibration speed</li>
+
+</ul></div>
+
+</div>

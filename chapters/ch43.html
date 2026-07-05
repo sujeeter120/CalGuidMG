@@ -1,0 +1,140 @@
+<div class="chapter" data-chapter="43">
+<h1 id="ch43" data-chapter="43" class="chapter-heading">43. Oil Pressure Regulation &amp; Lubrication System Calibration</h1>
+<p>The oil pressure regulation system manages engine lubrication, hydraulic actuator supply (VVT phasers, cam followers, timing chain tensioners), and piston cooling. Modern MG1 applications use variable displacement oil pumps (VDOP) or two-stage oil pumps that reduce oil pressure at low load for fuel economy (1-3% reduction in BSFC) while maintaining adequate pressure at high load for component protection. Oil pressure calibration directly affects VVT response time, friction torque, LSPI mitigation, and engine durability.</p>
+
+<h2>43.1 Oil Pump Architecture</h2>
+<div class="code-block"><pre><code>  Oil pump types and control:
+
+    Type 1: Fixed displacement mechanical pump
+      Oil flow ∝ engine speed (no regulation)
+      Pressure determined by pump speed + relief valve setting.
+      Relief valve opens at KFOIL_PRESS_RELIEF (typically 4-5 bar).
+      Excess oil bypassed back to oil pan.
+      Efficiency: 60-80% (significant parasitic loss at high RPM).
+      Not used in modern FE-optimized MG1 applications.
+
+    Type 2: Two-stage oil pump
+      Two displacement settings via solenoid-actuated switching.
+      Stage 1 (low): reduced displacement for low-load operation.
+      Stage 2 (high): full displacement for high-load/high-speed.
+      Switching point: KFOIL_SWITCH_PRESS or KFOIL_SWITCH_RPM.
+      Typical: low pressure (1.5-2.5 bar) at idle/low load,
+      high pressure (3.5-5.0 bar) above 3000-4000 RPM.
+
+    Type 3: Variable displacement oil pump (VDOP)
+      Continuously variable displacement via control solenoid.
+      Displacement controlled by ECU PWM signal.
+      Target pressure map: KFOIL_PRESS_TARGET(RPM, load, T_oil).
+      Closed-loop control: oil pressure sensor feedback.
+      PI controller: KFP_OIL, KFI_OIL.
+      Efficiency: 85-95% (significant FE benefit).
+
+  VDOP control architecture:
+    KFOIL_PRESS_TARGET(RPM, load, T_oil)
+         │
+         v
+    ┌──────────┐  Error  ┌──────────┐  PWM  ┌──────────┐  Oil pressure
+    │ Target   │--------&gt; │ PI       │------&gt; │ VDOP     │-------------&gt;
+    │ Pressure │         │ Control  │       │ Solenoid │
+    └──────────┘         └──────────┘       └──────────┘
+         ^                    │                    │
+         │                    v                    v
+         └────────────────────┴────────────────────┘
+                      Oil pressure sensor feedback
+
+    Feed-forward: KFOIL_FF_DUTY(RPM, load, T_oil, P_target)
+      Pre-computes the solenoid duty for given operating conditions,
+      reducing PI controller workload.</code></pre></div>
+
+<h2>43.2 Oil Pressure Target Map Calibration</h2>
+<p>The oil pressure target map defines the minimum oil pressure required at each operating condition. It must balance component protection (sufficient oil for bearings, VVT, piston cooling) against fuel economy (lower pressure = lower parasitic loss).</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFOIL_PRESS_TARGET</td><td>Oil pressure target map [bar] vs RPM, load, T_oil. 3D map.</td><td>1.0-5.0 bar</td><td>Base calibration: set target at 1.0 bar at hot idle (min for safe operation). Increase target at higher RPM/load: 0.1-0.2 bar per 1000 RPM + 0.05-0.1 bar per 25% load above 50%. Verify: at each target pressure, VVT can achieve KFVVT_RATE target and bearing temperatures stay &lt; limit.</td></tr>
+<tr><td>KFOIL_PRESS_IDLE</td><td>Idle oil pressure target [bar]</td><td>1.0-2.0 bar</td><td>Set at minimum pressure that maintains VVT control authority at idle (VVT must be able to hold position against phaser spring force). Increase if VVT position error at idle &gt; 2 deg.</td></tr>
+<tr><td>KFOIL_PRESS_HIGH</td><td>High load oil pressure target [bar]</td><td>3.5-5.0 bar</td><td>Required for: piston cooling jets (minimum 2.5 bar), VVT fast actuation (&gt; 300 deg/s), connecting rod bearings at high load. Calibrate from bearing temperature measurement: if bearing temp &gt; 150°C, increase pressure.</td></tr>
+<tr><td>KFOIL_PRESS_COLD</td><td>Cold oil pressure target [bar]</td><td>0.5-1.5 bar (derated)</td><td>Cold oil is viscous — pump can generate very high pressure with minimal displacement. Limit target pressure to prevent excessive pump load (fuel penalty) and pressure relief valve opening. <span class="cal-note"><strong>KFMIOP:</strong> Counterintuitive but critical — cold oil needs <em>lower</em> target pressure, not higher. Forcing high pressure on cold, viscous oil wastes fuel and can blow open the relief valve, causing pressure instability.</span> KFOIL_PRESS_COLD is typically lower than warm target because cold oil provides adequate lubrication at lower pressure.</td></tr></table></div>
+
+<h2>43.3 Oil Pressure Controller Tuning</h2>
+<p>The VDOP PI controller must maintain oil pressure accurately across the full operating range. Controller gains must be scheduled by oil temperature (affects hydraulic response time).</p>
+<div class="code-block"><pre><code>  Oil pressure PI controller tuning:
+    Plant dynamics: oil pressure response depends on:
+      - Pump displacement actuator response (solenoid + spool valve): 20-50 ms
+      - Oil compressibility and aeration (air in oil reduces bulk modulus)
+      - Oil viscosity (strong function of temperature)
+      - Pressure relief valve opening (nonlinearity at high pressure)
+
+    Gain scheduling: 
+      KFP_OIL(T_oil), KFI_OIL(T_oil)
+      - Cold oil (-20 to 0°C): slow plant response, high viscosity damping.
+        Use low gains: KFP = 0.3-0.5, KFI = 0.05-0.1.
+        Plant is inherently stable due to high viscous damping.
+      - Warm oil (40-100°C): normal plant response.
+        Use moderate gains: KFP = 1.0-2.0, KFI = 0.2-0.5.
+      - Hot oil (&gt; 120°C): fast plant response, low viscosity.
+        Use low gains: KFP = 0.5-1.0, KFI = 0.1-0.2.
+        Risk of pressure oscillation if gains too high.
+
+    Tuning procedure:
+      Step 1: Set KFI=0, KFD=0. Step target from 2.0 to 3.0 bar at
+              2000 RPM, 90°C oil. Increase KFP until pressure overshoot
+              reaches 10% (0.3 bar). Set final KFP = 70% of this value.
+      Step 2: Increase KFI until steady-state error &lt; 0.1 bar within
+              1 second. Reduce by 20% for margin.
+      Step 3: Verify with transient: step load from 30% to 80% at
+              3000 RPM. Pressure droop should be &lt; 0.5 bar and recover
+              within 500 ms.
+      Step 4: Repeat at -10°C, 20°C, 60°C, 100°C, 130°C oil temperature.
+
+    Feed-forward calibration:
+      KFOIL_FF_DUTY: pump duty vs pressure target, RPM, and fuel demand.
+      Calibrated on flow bench: measure duty required to achieve each
+      pressure at each RPM with pump flowing against a fixed orifice
+      (representing engine oil circuit restriction).
+      Accuracy target: feed-forward within ±5% of required duty,
+      so PI controller only handles remaining error.</code></pre></div>
+
+<h2>43.4 Oil Pressure Operating Strategy</h2>
+<p>The oil pressure system operates in distinct modes depending on driving conditions. Each mode has a specific calibration strategy.</p>
+<div class="table-wrap"><table><tr><th>Mode</th><th>Conditions</th><th>Target Pressure</th><th>Strategy</th><th>Calibration Parameters</th></tr>
+<tr><td>Base idle</td><td>Engine at idle, warm, no load</td><td>KFOIL_PRESS_IDLE (1.0-1.5 bar)</td><td>Minimum pressure for VVT position hold. VDOP at minimum displacement.</td><td>KFOIL_PRESS_IDLE, KFOIL_FF_DUTY(IDLE)</td></tr>
+<tr><td>Cold start</td><td>T_oil &lt; 20°C</td><td>KFOIL_PRESS_COLD (0.5-1.5 bar)</td><td>Cold oil is viscous — low pressure target prevents over-pressure. VDOP at minimum displacement. Monitor pressure relief valve opening.</td><td>KFOIL_PRESS_COLD, KFOIL_COLD_WARMUP_TIME</td></tr>
+<tr><td>Normal cruise</td><td>Part load, stabilized</td><td>KFOIL_PRESS_CRUISE (1.5-2.5 bar)</td><td>Standard pressure for normal operation. VDOP modulated to maintain target. Friction reduction saves 1-2% fuel.</td><td>KFOIL_PRESS_CRUISE, KFOIL_FF_DUTY(CRUISE)</td></tr>
+<tr><td>High load</td><td>Load &gt; 70%, RPM &gt; 4000</td><td>KFOIL_PRESS_HIGH (3.5-5.0 bar)</td><td>Maximum pressure for bearing protection, VVT fast response, piston cooling. VDOP at maximum displacement.</td><td>KFOIL_PRESS_HIGH, KFOIL_HIGH_LOAD_TIME (minimum duration at high pressure after load reduction)</td></tr>
+<tr><td>VVT transient</td><td>Cam position target change &gt; 10 deg</td><td>Boost to KFOIL_PRESS_VVT (3.0-4.0 bar)</td><td>Temporarily increase oil pressure before VVT move to ensure fast phaser response. Pressure increase precedes VVT command by KFOIL_VVT_LEAD (100-300 ms).</td><td>KFOIL_PRESS_VVT, KFOIL_VVT_LEAD, KFOIL_VVT_HOLD_TIME</td></tr>
+<tr><td>Start-Stop restart</td><td>Engine restart after stop-start</td><td>KFOIL_PRESS_RESTART (2.5-3.5 bar)</td><td>Rapid pressure build for VVT unlock and timing chain tensioner. Pressure target increased for first 2-5 seconds after restart.</td><td>KFOIL_PRESS_RESTART, KFOIL_RESTART_HOLD_TIME</td></tr></table></div>
+
+<h2>43.5 Piston Cooling Jets (PCJ)</h2>
+<p>Piston cooling jets spray oil onto the underside of the piston crown to control piston temperature and reduce LSPI risk. PCJ activation is pressure-controlled.</p>
+<div class="code-block"><pre><code>  Piston cooling jet control:
+    PCJ activation pressure: KFOIL_PCJ_ON_PRESS (typically 2.0-3.0 bar)
+    PCJ deactivation: KFOIL_PCJ_OFF_PRESS (hysteresis, typically 1.5-2.5 bar)
+
+    Actively controlled PCJ (solenoid valve):
+      KFOIL_PCJ_ENABLE: PCJ activation threshold [load, RPM]
+        Enable when: load &gt; KFOIL_PCJ_LOAD_THR (50-70%)
+                      OR RPM &gt; KFOIL_PCJ_RPM_THR (4000-5000 RPM)
+                      OR oil temp &gt; KFOIL_PCJ_TEMP_THR (100-110°C)
+
+    PCJ calibration considerations:
+      - PCJ reduces piston temperature by 20-50°C
+      - PCJ increases oil flow requirement by 20-40%
+      - PCJ increases parasitic loss by 0.5-1.5% (BSFC penalty)
+      - PCJ reduces LSPI risk significantly (colder piston crown
+        reduces pre-ignition tendency)
+      - Active PCJ control: only activate when needed for
+        thermal protection, deactivate at low load for FE benefit</code></pre></div>
+
+<h2>43.6 Oil Pressure & Temperature Diagnostics</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>Oil pressure sensor range</td><td>Compare P_oil to model prediction (function of RPM, T_oil, pump duty)</td><td>P_oil &lt; 0.2 bar or &gt; 10 bar or deviation &gt; KFOIL_MON_PRESS_DEV from model for &gt; KFOIL_MON_PRESS_TIME</td><td>KFOIL_MON_PRESS_DEV, KFOIL_MON_PRESS_TIME</td></tr>
+<tr><td>Oil pressure low</td><td>Pressure below minimum threshold for operating condition (engine protection)</td><td>P_oil &lt; KFOIL_MON_PRESS_MIN for &gt; KFOIL_MON_PRESS_MIN_TIME</td><td>KFOIL_MON_PRESS_MIN, KFOIL_MON_PRESS_MIN_TIME</td></tr>
+<tr><td>Oil pressure relief valve stuck open</td><td>Pressure abnormally low despite max pump duty</td><td>P_oil &lt; 50% of target at &gt; 90% pump duty for &gt; 5 seconds</td><td>KFOIL_MON_RELIEF_DEV, KFOIL_MON_RELIEF_TIME</td></tr>
+<tr><td>Oil aeration (air in oil)</td><td>Pressure oscillation detected at steady pump duty (air reduces bulk modulus → hydraulic instability)</td><td>Pressure oscillation amplitude &gt; KFOIL_MON_AERATION_AMP at constant duty</td><td>KFOIL_MON_AERATION_AMP</td></tr>
+<tr><td>Oil temperature sensor</td><td>Range and plausibility vs coolant model and heat-up rate</td><td>T_oil &lt; -40°C or &gt; 160°C or heat-up rate implausible</td><td>KFTCOIL_MON_SENSOR_DEV</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Cold oil paradox:</strong> Cold oil needs <em>lower</em> target pressure (0.5-1.5 bar), not higher. High viscosity already provides adequate lubrication at low pressure; forcing high pressure wastes fuel and opens the relief valve.</li>
+<li><strong>PI gains need temperature scheduling:</strong> Warm oil gains (KFP=1.0-2.0, KFI=0.2-0.5) cause oscillation on hot oil and are too aggressive for cold oil. Schedule KFP_OIL/KFI_OIL across at least 4 temperature breakpoints.</li>
+<li><strong>PCJ trade-off:</strong> Piston cooling jets drop piston temp 20-50°C and reduce LSPI, but cost 0.5-1.5% BSFC. Use active PCJ control — activate only when load > 50-70% or oil temp > 100°C.</li>
+<li><strong>VVT pressure boost:</strong> Before a VVT move, increase oil pressure target 100-300 ms in advance (KFOIL_VVT_LEAD). Without this lead, VVT rate will be limited by available hydraulic pressure.</li>
+</ul></div>
+</div>

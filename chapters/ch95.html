@@ -1,0 +1,601 @@
+<div class="chapter" data-chapter="95">
+<h1 id="ch95" data-chapter="95" class="chapter-heading">95. Numerical Methods for Calibration Engineers</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Numerical methods are the algorithms that make engineering computation possible. Engine ECUs solve differential equations (air path dynamics, temperature propagation), perform interpolation (table lookup), compute integrals (fuel mass, oxygen storage), solve nonlinear equations (torque model inversion), and process sensor signals (FFT for knock detection) — all in real time on a microcontroller. This chapter covers the numerical methods that underpin these computations. While ch31 introduced basic interpolation and calculus, this chapter dives deep into: ODE solvers (Euler, RK4, stiff solvers), numerical integration (trapezoidal, Simpson's, Gauss quadrature), interpolation techniques (spline, Akima, monotone), numerical differentiation (finite differences, complex step), root finding (Newton-Raphson, bisection, secant), numerical linear algebra (conditioning, iterative solvers), FFT and spectral analysis, system identification (ARX, ARMAX, subspace), and Monte Carlo methods for uncertainty propagation.</div>
+
+<h2>95.1 Numerical Error — The Foundation</h2>
+
+<h3>Sources of Error</h3>
+
+<div class="code-block"><pre><code>  Every numerical computation has errors:
+  
+  1. Round-off error: finite precision of floating-point numbers
+     IEEE 754 single precision: ~7 decimal digits (23-bit mantissa)
+     IEEE 754 double precision: ~16 decimal digits (52-bit mantissa)
+     
+     On MG1 ECUs: typically single precision (float32).
+     Some safety-critical paths: double precision.
+     
+     Rule: (x + y) - x ≠ y  when y ≪ x
+     Example: 1.0e7 + 1.0e-4 - 1.0e7 = 0.0 in single precision!
+     → Avoid adding very small numbers to very large ones
+  
+  2. Truncation error: discretization of continuous operations
+     f'(x) ≈ (f(x+h) - f(x))/h  → error = O(h) for forward diff
+     Smaller h reduces truncation error BUT increases round-off
+  
+  3. Condition number: how much input error amplifies
+     κ = |x × f'(x) / f(x)| 
+     κ > 10: ill-conditioned (small input noise → large output error)
+     κ > 100: severe (calibration data needs careful measurement)
+  
+  4. Stability: does error grow or decay over steps?
+     Stable: errors decay (good for integration)
+     Unstable: errors grow exponentially (simulation diverges)
+     
+  Total error = round-off + truncation + conditioning + instability</code></pre></div>
+
+<h2>95.2 Solving Nonlinear Equations — Root Finding</h2>
+
+<h3>Newton-Raphson Method</h3>
+
+<div class="code-block"><pre><code>  Find x such that f(x) = 0:
+    
+    x_{k+1} = x_k - f(x_k) / f'(x_k)
+  
+  Geometric: follow the tangent line to the x-axis.
+  
+  Calibration application — invert torque model:
+    Problem: given target torque T_target, find required spark
+    retard from KFMIOP (forward torque model).
+    
+    f(spark) = T_target - KFMIOP(charge) × ETAZW(spark)
+    Solve f(spark) = 0 for spark angle.
+    
+    f'(spark) = -KFMIOP × d(ETAZW)/d(spark)
+    
+    Convergence: quadratic (|e_{k+1}| ≤ C|e_k|²)
+    → Doubles correct digits each iteration.
+    → Typically 3-5 iterations for full precision.
+  
+  Line search (damped Newton):
+    x_{k+1} = x_k - α × f(x_k) / f'(x_k)
+    α ∈ (0, 1]: reduces step if Newton overshoots
+  
+  MG1 application: the torque model inversion (KFMIOP → spark)
+  uses a Newton-Raphson solver on the ECU, with ETAZW tables
+  providing the derivative information.</code></pre></div>
+
+<h3>Bisection Method</h3>
+
+<div class="code-block"><pre><code>  Given f(a) × f(b) < 0 (sign change between a and b):
+  
+  while (b - a) > tolerance:
+    c = (a + b) / 2
+    if f(a) × f(c) < 0: b = c
+    else: a = c
+  
+  Guaranteed convergence (unlike Newton).
+  Linear rate: error halves each iteration.
+  50 iterations = 2⁻⁵⁰ accuracy.
+  
+  Use when:
+    - Derivative is unavailable or noisy
+    - Need guaranteed convergence (safety check)
+    - As a "starter" for Newton (get close, then switch)
+  
+  Calibration: the ECU uses bisection to initialize the
+  Newton solver for torque inversion — guarantees the
+  initial guess is within the convergence basin.</code></pre></div>
+
+<h3>Secant Method</h3>
+
+<div class="code-block"><pre><code>  When derivative is unavailable:
+  
+  x_{k+1} = x_k - f(x_k) × (x_k - x_{k-1}) / (f(x_k) - f(x_{k-1}))
+  
+  Approximates f'(x) with finite difference from previous iterates.
+  
+  Convergence: superlinear (order ≈ 1.618 — golden ratio).
+  Slower than Newton but no derivative needed.
+  
+  Calibration: air charge model solver uses secant when the
+  Jacobian update is too expensive. The ECU solves for throttle
+  position that achieves target manifold pressure using secant.</code></pre></div>
+
+<h2>95.3 Numerical Integration — Accumulation Over Time</h2>
+
+<h3>Newton-Cotes Formulas</h3>
+
+<div class="code-block"><pre><code>  ∫ₐᵇ f(x) dx ≈ Σ wᵢ × f(xᵢ)
+  
+  1. Rectangle rule (midpoint):
+     ∫ ≈ (b-a) × f((a+b)/2)
+     Error: O(h³) per step — O(h²) globally
+  
+  2. Trapezoidal rule:
+     ∫ ≈ (b-a) × (f(a) + f(b)) / 2
+     Error: O(h³) per step — O(h²) globally
+  
+  3. Simpson's rule:
+     ∫ ≈ (b-a)/6 × (f(a) + 4f((a+b)/2) + f(b))
+     Error: O(h⁵) per step — O(h⁴) globally
+     → Exact for polynomials up to degree 3!
+  
+  Calibration example — fuel mass integration:
+    m_fuel = ∫ INJ_RATE(t) dt over injection window
+    
+    ECU samples INJ_RATE every 1° crank angle.
+    Simpson's rule gives most accurate total fuel mass
+    with modest computation.</code></pre></div>
+
+<h3>Gauss Quadrature</h3>
+
+<div class="code-block"><pre><code>  Gauss quadrature chooses evaluation points xᵢ and weights wᵢ
+  to achieve maximum accuracy for given number of evaluations.
+  
+  n-point Gauss-Legendre: exact for polynomials up to degree 2n-1.
+  
+  Compare for ∫₋₁¹ f(x) dx:
+    Trapezoidal (2 points): exact for degree 1
+    Simpson's (3 points): exact for degree 3
+    Gauss-Legendre (2 points): exact for degree 3!
+    Gauss-Legendre (3 points): exact for degree 5!
+  
+  Gauss quadrature points are roots of Legendre polynomials.
+  For interval [a, b]: transform using x = (b-a)/2 × t + (a+b)/2
+  
+  Calibration: Gauss quadrature is used in catalyst oxygen
+  storage integration (KF_OSC model). The oxygen storage
+  integral is computed over each engine cycle with Gauss
+  points at optimal crank angles — fewer computations than
+  Simpson's for same accuracy.</code></pre></div>
+
+<h2>95.4 Numerical Solution of Ordinary Differential Equations</h2>
+
+<h3>Initial Value Problems — Engine Dynamics</h3>
+
+<div class="code-block"><pre><code>  Engine models are ODEs:
+  
+  ẋ = f(x, u)  where x = states, u = inputs
+  
+  Examples:
+    dP_boost/dt = f(throttle, wastegate, RPM)  — boost dynamics
+    dT_exh/dt   = f(spark, lambda, RPM)         — exhaust temp
+    dT_cat/dt   = f(T_exh, flow rate)           — catalyst heating
+    dSOC/dt     = -I_bat / Q_max                  — battery SOC
+  
+  The ECU must solve these in real time (0.1-10 ms loops).</code></pre></div>
+
+<h3>Euler Methods</h3>
+
+<div class="code-block"><pre><code>  Forward Euler (explicit):
+    x_{k+1} = x_k + Δt × f(x_k, u_k)
+    
+    O(Δt) accuracy per step.
+    Simple, one function evaluation per step.
+    CONDITIONALLY stable: Δt < 2/|λ_max| for stability
+    λ_max = largest eigenvalue of the system.
+    
+    Engine example — manifold filling:
+      dP/dt = (RT/V) × (m_dot_in - m_dot_out)
+      P_{k+1} = P_k + Δt × (RT/V) × (m_dot_in - m_dot_out)_k
+      
+      If Δt > 2 × V/(RT × dmdot/dP): UNSTABLE
+      → Manifold time constant τ = V/(RT × dmdot/dP) ≈ 10-50 ms
+      → Forward Euler needs Δt < 2τ ≈ 20-100 ms
+      → ECU runs at 10 ms → OK for manifold, but NOT for knock!
+  
+  Backward Euler (implicit):
+    x_{k+1} = x_k + Δt × f(x_{k+1}, u_k)
+    
+    Requires solving nonlinear equation at each step.
+    UNCONDITIONALLY stable: stable for ANY Δt.
+    O(Δt) accuracy, larger Δt possible.
+    
+    Use for stiff systems (very different time scales):
+      - Catalyst: τ = 1-10 seconds
+      - Manifold: τ = 10-50 ms
+      - Knock: τ = 0.1-1 ms
+      → Combined = stiff → use implicit methods</code></pre></div>
+
+<h3>Runge-Kutta Methods</h3>
+
+<div class="code-block"><pre><code>  RK4 (classical 4th order):
+    
+    k₁ = f(x_k, u_k)
+    k₂ = f(x_k + ½Δt×k₁, u_k)
+    k₃ = f(x_k + ½Δt×k₂, u_k)
+    k₄ = f(x_k + Δt×k₃, u_k)
+    
+    x_{k+1} = x_k + Δt/6 × (k₁ + 2k₂ + 2k₃ + k₄)
+    
+    O(Δt⁴) accuracy — much more accurate than Euler per step.
+    4 function evaluations per step.
+    
+    Where RK4 is used in calibration:
+    - Exhaust temperature prediction model (ch34)
+    - Catalyst temperature model (ch33)
+    - In-cylinder pressure simulation for knock prediction
+  
+  RK4 vs Euler comparison:
+    For same accuracy, RK4 can use 10× larger Δt.
+    Total cost: 4 evals × (1/10 steps) = 40% fewer evals.
+    
+    In production: many ECUs use RK2 (midpoint) as a compromise:
+    x_{k+½} = x_k + ½Δt × f(x_k)
+    x_{k+1} = x_k + Δt × f(x_{k+½})
+    O(Δt²), 2 evaluations — good balance for 10 ms loops.</code></pre></div>
+
+<h3>Stiff Solvers — Dealing with Multiple Time Scales</h3>
+
+<div class="code-block"><pre><code>  A system is STIFF when eigenvalues span a wide range:
+    λ_fast = -1000  (τ = 1 ms — injector dynamics)
+    λ_slow = -0.1   (τ = 10 s — catalyst heating)
+    Stiffness ratio = |λ_max|/|λ_min| = 1000/0.1 = 10000
+  
+  Explicit methods need Δt < 2/|λ_max| = 2/1000 = 2 ms
+  Even though the slow dynamics don't need it!
+  
+  Implicit methods (Backward Euler, Trapezoidal):
+    Can use Δt = 100 ms (limited by slow dynamics)
+    50× fewer steps!
+  
+  But: implicit = solve nonlinear equation at each step
+    → On ECU: use a few Newton iterations (fixed, cheap)
+  
+  MG1 application: the thermal model (ch34, ch41) uses
+  implicit Euler for the slow thermal states and explicit
+  Euler for fast air path states — a multirate approach.
+  The thermal states run at 100 ms, air path at 10 ms.</code></pre></div>
+
+<h2>95.5 Interpolation &amp; Table Lookup</h2>
+
+<h3>Cubic Spline Interpolation</h3>
+
+<div class="code-block"><pre><code>  Given data points (xᵢ, yᵢ), i = 0,...,n, find S(x) such that:
+    - S(xᵢ) = yᵢ (passes through all points)
+    - S''(x) is continuous (smooth second derivative)
+    - S''(x₀) = S''(xₙ) = 0 (natural spline) or specified slopes
+  
+  S(x) is a piecewise cubic polynomial on each interval [xᵢ, xᵢ₊₁]:
+    Sᵢ(x) = aᵢ + bᵢ(x-xᵢ) + cᵢ(x-xᵢ)² + dᵢ(x-xᵢ)³
+  
+  Natural spline: minimizes curvature ∫(S''(x))²dx
+    → Produces the smoothest interpolation through data points
+  
+  Calibration use: MG1 table interpolation in the ECU.
+    KFMIOP(N_ENG, RL_W) is accessed billions of times per drive
+    cycle. The 2D cubic spline interpolation uses:
+    1. Find which grid cell (n₀, n₁) × (rl₀, rl₁)
+    2. Cubic spline on N_ENG at rl₀, then at rl₁
+    3. Linear or cubic interpolation between the two results
+    → Total: ~20 floating-point operations per access</code></pre></div>
+
+<h3>Akima Interpolation</h3>
+
+<div class="code-block"><pre><code>  Akima interpolation is a modified cubic spline that preserves
+  monotonicity and reduces overshoot:
+  
+  Instead of standard continuity conditions, Akima computes local
+  slopes based on weighted averages of nearby segment slopes:
+  
+  Slope at xᵢ:
+    mᵢ = (|d_{i+1} - dᵢ| × d_{i-1} + |d_{i-1} - d_{i-2}| × dᵢ)
+         / (|d_{i+1} - dᵢ| + |d_{i-1} - d_{i-2}|)
+    
+    where dᵢ = (y_{i+1} - yᵢ) / (x_{i+1} - xᵢ)
+  
+  Akima vs Cubic Spline:
+    - Akima: less overshoot, preserves monotonic shape
+      → Better for KFMIOP (torque curves should not oscillate)
+    - Cubic spline: smoother (C² continuous vs C¹ for Akima)
+      → Better for derivative computation (ETAZW sensitivity)
+  
+  MG1 parameter interpolation: the ECU allows selecting the
+  interpolation method per table. Torque tables typically use
+  Akima (physical monotonicity), temperature tables use cubic
+  (smooth gradients).</code></pre></div>
+
+<h3>Monotone Interpolation (Fritsch-Carlson)</h3>
+
+<div class="code-block"><pre><code>  Guarantees the interpolant is monotonic where data is monotonic:
+  
+  If y₀ ≤ y₁ ≤ ... ≤ yₙ (monotone increasing data),
+  then S(x) ≤ S(x') for x < x' (interpolant is also monotone).
+  
+  Algorithm modifies slopes at data points:
+    If Δᵢ = 0, set mᵢ = m_{i+1} = 0
+    If adjacent slopes have different signs, set mᵢ = 0
+    Scale slopes to preserve monotonicity: α, β > 0
+    
+  Calibration application:
+    - Air charge model RL_W should be monotone with throttle
+    - Fuel injection curve KF_INJ_DT should be monotone with voltage
+    - ETAZW (spark efficiency) should decrease monotonically
+      with spark retard
+    → Monotone interpolation ensures physically plausible
+      calibration tables that don't oscillate</code></pre></div>
+
+<h2>95.6 Numerical Differentiation</h2>
+
+<h3>Finite Differences</h3>
+
+<div class="code-block"><pre><code>  Forward difference:
+    f'(x) ≈ (f(x+h) - f(x)) / h
+    Error: O(h) — first-order accurate
+  
+  Central difference:
+    f'(x) ≈ (f(x+h) - f(x-h)) / (2h)
+    Error: O(h²) — second-order accurate (better!)
+  
+  Second derivative (central):
+    f''(x) ≈ (f(x+h) - 2f(x) + f(x-h)) / h²
+    Error: O(h²)
+  
+  Optimal step size h:
+    h_opt = (3 × ε_machine / |f'''(x)|)^{1/3} for central diff
+    For double precision: h_opt ≈ 10⁻⁵ for typical engine data
+    For single precision: h_opt ≈ 10⁻³
+  
+  Calibration example — spark sensitivity:
+    ∂TQ/∂SPK ≈ (TQ(SPK+1°) - TQ(SPK-1°)) / 2°
+    → Step h = 1° (not too small — avoids noise amplification)
+    → Central difference gives twice the accuracy of forward</code></pre></div>
+
+<h3>Complex Step Differentiation</h3>
+
+<div class="code-block"><pre><code>  For analytic functions, complex step gives derivative with
+  NO subtractive cancellation:
+  
+  f'(x) ≈ Im(f(x + ih)) / h
+  
+  Evaluate f at complex argument, take imaginary part.
+  Error: O(h²) — and h can be as small as 10⁻²⁰!
+  No truncation vs. round-off trade-off!
+  
+  Limitations:
+    - f must handle complex arguments (not all ECU code does)
+    - 2× computational cost (complex arithmetic)
+  
+  Calibration use:
+    - Offline computation of sensitivity tables (in MATLAB/Python)
+    - Computing derivatives of complex engine models (GT-Power)
+    - Verification of finite difference accuracy</code></pre></div>
+
+<h2>95.7 FFT &amp; Spectral Analysis</h2>
+
+<h3>Discrete Fourier Transform (DFT)</h3>
+
+<div class="code-block"><pre><code>  X(k) = Σ_{n=0}^{N-1} x(n) × exp(-2πi × k × n / N)
+  
+  x(n) = time-domain signal (e.g., cylinder pressure)
+  X(k) = frequency-domain representation
+  k = frequency index: f_k = k × f_s / N
+  
+  FFT (Fast Fourier Transform) computes DFT in O(N log N)
+  instead of O(N²) — this is why real-time spectral analysis
+  is possible on ECUs.</code></pre></div>
+
+<h3>Knock Detection via FFT</h3>
+
+<div class="code-block"><pre><code>  Knock detection is THE classic FFT application in engine control:
+  
+  1. Sample cylinder pressure sensor at 100 kHz for 100° crank
+     window around TDC → N = 1000 samples at 6000 RPM
+  2. Apply window function (Hanning) to reduce spectral leakage
+  3. Compute FFT of windowed signal
+  4. Extract energy in knock frequency band (5-15 kHz depending
+     on bore diameter — larger bore = lower frequency)
+  5. Compare to background noise level (non-knocking cycles)
+  
+  Knock frequency (empirical):
+    f_knock ≈ 900 / (π × B)  [kHz]
+    B = cylinder bore [mm]
+    
+    75 mm bore → f_knock ≈ 3.8 kHz
+    85 mm bore → f_knock ≈ 3.4 kHz
+    95 mm bore → f_knock ≈ 3.0 kHz
+    But structural modes: 5-15 kHz typical range
+  
+  Real-time FFT on ECU:
+    - N = 512-1024 points (windowed signal)
+    - 256-point FFT: ~5000 multiplications = 50 µs on AURIX
+    - Run per-cylinder, every cycle at 6000 RPM
+    - Total knock computation: ~200 µs per cycle — feasible!</code></pre></div>
+
+<h3>Spectral Analysis Applications</h3>
+
+<div class="code-block"><pre><code>  Beyond knock detection, FFT is used for:
+  
+  1. Vibration analysis — misfire detection:
+     Engine speed signal FFT reveals:
+     - 0.5 order: misfire (one cylinder drops every 2 revs)
+     - 1.0 order: normal combustion imbalance
+     - 2.0+ order: driveline oscillations
+  
+  2. Lambda sensor diagnostics:
+     Frequency response of wideband lambda sensor
+     → Amplitude at 1-5 Hz indicates sensor aging
+     → Phase shift indicates sensor contamination
+  
+  3. CAN bus noise analysis:
+     FFT of CAN signal → identify EMI frequency
+     → Design notch filter to remove interference
+  
+  4. Turbocharger speed monitoring:
+     FFT of compressor inlet pressure
+     → Surge frequency: 10-50 Hz (precedes surge event)
+     → Used for surge detection and protection</code></pre></div>
+
+<h2>95.8 System Identification</h2>
+
+<h3>ARX Models (AutoRegressive with eXogenous input)</h3>
+
+<div class="code-block"><pre><code>  ARX model structure:
+    
+    y(k) + a₁y(k-1) + ... + a_{na}y(k-na)
+        = b₁u(k-nk) + ... + b_{nb}u(k-nk-nb+1) + e(k)
+    
+    y(k) = current output (e.g., boost pressure)
+    u(k) = input (e.g., wastegate duty)
+    na = autoregressive order (past outputs)
+    nb = input order (past inputs)
+    nk = delay (dead time from input to output)
+    e(k) = white noise
+  
+  ARX advantages: linear-in-parameters → least squares!
+    y = X × θ + e
+    θ̂ = (XᵀX)⁻¹ × Xᵀy   (explicit formula, unique)
+  
+  Calibration application — boost pressure model:
+    y(k) = boost at step k
+    u(k) = wastegate duty at step k
+    na=2, nb=2, nk=3 (3-step delay for exhaust-to-turbine)
+    
+    Fit from step test data: change wastegate by 10%, log
+    boost response for 5 seconds.
+    
+    Result: ARX model predicts boost response to any
+    wastegate input. Used for:
+    - Feedforward control design
+    - MPC model calibration (ch89)
+    - Simulator for offline testing</code></pre></div>
+
+<h3>ARMAX &amp; OE Models</h3>
+
+<div class="code-block"><pre><code>  ARMAX (ARX + Moving Average):
+    y(k) + a₁y(k-1) + ... = b₁u(k-nk) + ... 
+                           + c₁e(k-1) + ... + c_{nc}e(k-nc) + e(k)
+    
+    Adds MA term for the noise — captures unmodeled disturbances.
+    → Better for systems with significant noise (emissions)
+    → Not linear-in-parameters → iterative optimization
+  
+  OE (Output Error):
+    y(k) = B(q)/F(q) × u(k-nk) + e(k)
+    
+    Models the system dynamics independently of noise.
+    → Best for high signal-to-noise ratio (dyno data)
+    → Better for control design (control acts on the plant,
+      not on the noise)
+  
+  Model order selection (Akaike Information Criterion):
+    AIC = N × log(σ²_ε) + 2 × (na + nb)
+    
+    Lower AIC = better model (balance fit vs. complexity)
+    Add orders until AIC stops improving → optimal order</code></pre></div>
+
+<h3>PRBS — Pseudo-Random Binary Sequence</h3>
+
+<div class="code-block"><pre><code>  For system identification, the input signal must EXCITE all
+  relevant frequencies. Step tests only excite low frequencies.
+  
+  PRBS properties:
+    - Switches between two levels (e.g., 20% and 30% WG duty)
+    - Switch times are random (periodic with period 2ⁿ-1)
+    - Flat power spectrum (white noise-like, excites all freq.)
+    - Peak-to-peak amplitude controlled (safe for engine)
+  
+  PRBS design:
+    n = order (e.g., 10 → period = 1023 steps)
+    Δt = clock period (e.g., 50 ms)
+    Total test time: (2ⁿ-1) × Δt = 1023 × 0.05 = 51 seconds
+    
+    Amplitude: as large as possible without violating constraints
+    → For boost: ±10% WG duty at 2000 RPM
+    → For lambda: ±0.05 around stoichiometric
+  
+  PRBS validation:
+    - Check: engine stays within safe limits throughout test
+    - Repeat: 2-3 cycles for averaging
+    - Check: autocorrelation of residuals is white
+    → If not: model order is too low, or system is nonlinear</code></pre></div>
+
+<h3>Subspace Identification (N4SID)</h3>
+
+<div class="code-block"><pre><code>  For MIMO systems — identifies state-space model directly
+  from input-output data:
+  
+  x(k+1) = Ax(k) + Bu(k)
+  y(k) = Cx(k) + Du(k)
+  
+  N4SID algorithm (Numerical algorithms for Subspace ID):
+    1. Build Hankel matrices from input-output data
+    2. Compute SVD of weighted Hankel matrix
+    3. Extract observability matrix from SVD
+    4. Estimate A, C from observability matrix (least squares)
+    5. Estimate B, D from another least squares step
+  
+  Advantages:
+    - Automatic: no manual model structure selection
+    - MIMO: identifies ALL input-output channels simultaneously
+    - State-space: directly usable for MPC design
+    - Numerically robust: uses SVD throughout
+  
+  Disadvantage:
+    - Requires PRBS on ALL actuators SIMULTANEOUSLY
+    - Must ensure all actuators stay within safe limits
+    - Not suitable for strongly nonlinear systems
+  
+  Calibration workflow:
+    1. Design multi-input PRBS (throttle + WG + spark + lambda)
+    2. Run 60-second test on dyno
+    3. Run N4SID → get 4th-order state-space model
+    4. Validate: compare model prediction to test data
+    5. If poor: increase model order or use nonlinear ID</code></pre></div>
+
+<h2>95.9 Monte Carlo Methods — Uncertainty Propagation</h2>
+
+<div class="code-block"><pre><code>  Problem: calibration parameters have tolerances (sensor error,
+  manufacturing variation, fuel quality). How do these tolerances
+  affect emissions and performance?
+  
+  Monte Carlo method:
+    1. Define probability distributions for each uncertain input
+       (e.g., MAF sensor error: N(0, 2%), fuel pressure: N(5, 0.5))
+    2. Randomly sample all inputs simultaneously → one scenario
+    3. Run simulation (or dyno) for that scenario
+    4. Repeat N times (N = 1000-100000)
+    5. Analyze distribution of outputs (NOx, BSFC, peak pressure)
+  
+  Number of samples:
+    For mean: need N ≈ (z_{α/2} × σ / ε)² samples
+    For 95th percentile: need N ≈ 100/α = 2000 for 5th percentile
+    → Typically N = 10000 for calibration robustness analysis
+    → N = 100000 for certification validation
+  
+  Latin Hypercube Sampling (LHS):
+    Stratified sampling — divides each dimension into N equiprobable
+    intervals, samples once per interval.
+    → 10× fewer samples than pure random for same accuracy.
+  
+  Calibration application:
+    "What is the probability that Euro 7 NOx limit is exceeded
+    given: ±2% MAF tolerance, ±3% fuel rail tolerance, ±1° spark
+    tolerance, Ron 91-98 fuel quality?"
+    
+    Monte Carlo with N = 10000:
+    - NOx 95th percentile = 42 mg/km
+    - Limit = 50 mg/km
+    - P(exceed) = 2.5%
+    → Must tighten MAF tolerance to reduce exceedance probability
+      below 1%.</code></pre></div>
+
+<h2>95.10 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Numerical error is unavoidable</strong> — round-off (finite precision), truncation (discretization), and conditioning (sensitivity) interact. On single-precision ECUs, avoid adding small numbers to large ones and use central differences over forward.</li>
+<li><strong>Newton-Raphson is the ECU's root-finding workhorse</strong> — quadratic convergence, used for torque model inversion. Bisection provides guaranteed convergence for safety-critical paths.</li>
+<li><strong>Forward Euler is simple but conditionally stable</strong> — Δt must be less than 2× the fastest time constant. For stiff systems (catalyst + manifold + knock), use implicit methods or multirate (fast/slow splitting).</li>
+<li><strong>RK4 is the standard for accuracy</strong> — 4th-order accuracy, 4 evaluations per step. In production ECUs, RK2 (midpoint method) is a common compromise — O(Δt²) with 2 evaluations.</li>
+<li><strong>Cubic splines minimize curvature</strong> — best for smooth interpolation of calibration tables. Akima preserves monotonicity (torque curves). Fritsch-Carlson guarantees monotone shape.</li>
+<li><strong>Central differences double accuracy</strong> — O(h²) vs O(h) for forward. Optimal step h balances truncation and round-off. Complex step differentiation eliminates the trade-off entirely (offline only).</li>
+<li><strong>FFT enables real-time knock detection</strong> — 256-point FFT on AURIX: ~50 µs per cylinder. Knock frequency = f(bore diameter). Spectral analysis also detects misfire and turbo surge.</li>
+<li><strong>PRBS + subspace identification = automated model building</strong> — N4SID identifies MIMO state-space models directly from data. PRBS excites all frequencies. This is how MPC models are calibrated.</li>
+<li><strong>Monte Carlo quantifies calibration robustness</strong> — with N = 10000 samples, you can estimate the probability of exceeding emission limits due to manufacturing variation. Latin Hypercube reduces samples 10×.</li>
+</ul>
+</div>
+</div>

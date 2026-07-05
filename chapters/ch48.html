@@ -1,0 +1,90 @@
+<div class="chapter" data-chapter="48">
+<h1 id="ch48" data-chapter="48" class="chapter-heading">48. Low-Pressure Fuel System (LPFP) &amp; Fuel Supply Calibration</h1>
+<p>The low-pressure fuel system delivers fuel from the tank to the high-pressure pump (HPFP) inlet at controlled pressure and flow. LPFP calibration covers fuel pump module control, pressure regulation, fuel level sensing, and fuel quality detection. In MG1, the LPFP system is controlled by the FUEL function group's pump control SWC, with diagnostic monitoring in the DIAG module. LPFP calibration directly affects HPFP performance, injection pressure stability, and OBD compliance for evaporative and fuel system monitors.</p>
+
+<h2>48.1 LPFP System Architecture</h2>
+<div class="code-block"><pre><code>  Fuel supply system layout:
+    ┌─────────────────┐     LPFP flow      ┌──────────────┐    HP pressure    ┌─────────────┐
+    │ Fuel Tank       │ ────────────────→  │ LP Pressure  │ ──────────────→  │ HPFP        │
+    │ (fuel pump      │   (6-10 bar)       │ Regulator    │    (6-10 bar)    │ (HDP5/HDP6) │
+    │  module)        │                    │ (in-tank or  │                  │             │
+    │                 │                    │  in-line)    │                  │             │
+    │  - Jet pump     │                    │              │                  │             │
+    │  - Strainer     │                    └──────────────┘                  └─────────────┘
+    │  - Level sensor │                          │
+    │  - Suction      │                          v
+    │    filter       │                    Return line
+    └─────────────────┘                    (if return-type system)
+
+  LPFP types:
+    Type 1: Constant speed (mechanical relay)
+      - Always runs at full speed when engine is ON
+      - Pressure regulated by mechanical pressure regulator
+      - Simple, low cost, but higher electrical load and fuel heating
+      - Calibration: none (pump speed fixed)
+
+    Type 2: PWM-controlled (electronic module)
+      - PWM duty cycle controls pump speed
+      - Closed-loop pressure control with LP pressure sensor
+      - Pressure target: 3-6 bar (sufficient for HPFP inlet)
+      - Calibration: KFLPFP_PRESS_TARGET, KFLPFP_PI gains
+
+    Type 3: Variable voltage (LIN/CAN controlled)
+      - Smart pump module with digital interface
+      - ECU sends target pressure via LIN message
+      - Pump module handles internal control
+      - Calibration: KFLPFP_VOLTAGE_MAP(RPM, fuel demand)</code></pre></div>
+
+<h2>48.2 LPFP Pressure Control</h2>
+<p>The LPFP must maintain stable pressure at the HPFP inlet. Insufficient LP pressure causes HPFP cavitation (pressure drop, injection quantity error). Excessive pressure causes HPFP over-pressurization and fuel heating.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFLPFP_PRESS_TARGET</td><td>LPFP pressure target [bar] at HPFP inlet</td><td>3.0-6.5 bar</td><td>Minimum set by HPFP requirements (cavitation margin). Measure HPFP inlet pressure during high fuel demand (max RPM, max load). Target = minimum + 1.0 bar margin. <span class="cal-note"><strong>KFMIOP:</strong> HPFP cavitation is invisible in the calibration data — it shows up as seemingly random lambda deviations at high load. Always verify LPFP pressure at the HPFP inlet (not just at the pump outlet) during worst-case fuel demand.</span> Higher target increases pump load (fuel heating, electrical consumption).</td></tr>
+<tr><td>KFLPFP_PRESS_BOOST</td><td>LPFP pressure increase for high demand [bar offset]</td><td>+0.5-1.5 bar</td><td>During high fuel demand events (WOT, high RPM), increase LPFP pressure to prevent HPFP cavitation. Duration: KFLPFP_BOOST_HOLD_TIME (5-30 s after demand peak).</td></tr>
+<tr><td>KFLPFP_PWM_BASE</td><td>Base PWM duty cycle for LPFP [%] at idle</td><td>30-50%</td><td>Calibrated for lowest speed that maintains KFLPFP_PRESS_TARGET at idle. Over-speeding = pump noise + fuel heating. Measure pump noise at various PWM levels. Select lowest PWM meeting pressure & flow requirements.</td></tr>
+<tr><td>KFLPFP_PWM_MAP</td><td>PWM duty cycle map [%] vs RPM and fuel injection demand</td><td>30-100%</td><td>Map from dyno: at each RPM + fuel demand point, record PWM required to maintain target pressure. KFLPFP_PWM_MAP provides feed-forward duty. PI controller (KFP_LPFP, KFI_LPFP) handles residual error.</td></tr>
+<tr><td>KFLPFP_PRIME_TIME</td><td>LPFP prime duration at key-on [s]</td><td>2-5 s</td><td>Before engine start, LPFP runs to pressurize fuel system. Too short: rail pressure insufficient for start. Too long: battery drain, customer perception of delay.</td></tr></table></div>
+
+<h2>48.3 Fuel Level Sensing & Range Estimation</h2>
+<div class="code-block"><pre><code>  Fuel level measurement:
+    Fuel level sensor (float + potentiometer or ultrasonic):
+      - Output: 0-100% of tank capacity
+      - Sensor characteristic: KFLPFP_LEVEL_CHAR
+        voltage vs fuel level [V per %]
+      - Two sensors for saddle tanks (left + right)
+        KFLPFP_LEVEL_WEIGHT: blending factor between sensors
+
+    Fuel level filtering:
+      Raw sensor signal is filtered to remove slosh noise:
+        KFLPFP_LEVEL_FILTER: filter time constant [s]
+        Higher = smoother but slower response to refueling
+        Lower = faster but noisy display
+        Typical: 5-30 seconds
+
+    Fuel level corrections:
+      - Tilt correction: KFLPFP_TILT_CORR(T_veh, accel)
+        compensates for fuel slosh during cornering/braking
+      - Temperature correction: KFLPFP_TEMP_CORR(T_fuel)
+        compensates for fuel expansion at high temperature
+
+    Range estimation:
+      KFLPFP_RANGE_FILTER: range computation filter [km]
+      Range = fuel_remaining / consumption_rate
+      Consumption rate filtered over KFLPFP_RANGE_DIST (50-500 km)
+      Short distance: responsive but jumps
+      Long distance: stable but slow to update</code></pre></div>
+
+<h2>48.4 LPFP Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>LPFP electrical fault</td><td>Monitor pump current. Open circuit: 0 A. Short circuit: &gt; limit.</td><td>Current &lt; KFLPFP_MON_CUR_MIN or &gt; KFLPFP_MON_CUR_MAX for &gt; KFLPFP_MON_TIME</td><td>KFLPFP_MON_CUR_MIN, KFLPFP_MON_CUR_MAX, KFLPFP_MON_TIME</td></tr>
+<tr><td>LPFP pressure fault</td><td>Compare measured LP pressure to target. If deviation &gt; threshold for &gt; timeout.</td><td>LP pressure &lt; KFLPFP_MON_PRESS_MIN for &gt; KFLPFP_MON_PRESS_TIME</td><td>KFLPFP_MON_PRESS_MIN, KFLPFP_MON_PRESS_TIME</td></tr>
+<tr><td>Fuel level sensor fault</td><td>Sensor out of range or implausible change rate.</td><td>Level &lt; -5% or &gt; 105% or change rate &gt; KFLPFP_MON_LEVEL_RATE_MAX (indicating sensor stuck/broken)</td><td>KFLPFP_MON_LEVEL_RATE_MAX</td></tr>
+<tr><td>Fuel level rationalization</td><td>Compare level change to fuel consumption integrated from injection quantity. If mismatch &gt; threshold over KFLPFP_MON_RANGE_DIST.</td><td>|Δlevel_measured - Δlevel_inferred| &gt; KFLPFP_MON_LEVEL_DEV</td><td>KFLPFP_MON_LEVEL_DEV, KFLPFP_MON_RANGE_DIST</td></tr>
+<tr><td>Fuel pump prime fault</td><td>After KFLPFP_PRIME_TIME, LP pressure should be at target. If not, pump or pressure regulator fault.</td><td>LP pressure &lt; KFLPFP_MON_PRIME_PRESS after prime time</td><td>KFLPFP_MON_PRIME_PRESS</td></tr>
+<tr><td>Fuel quality / water in fuel</td><td>Water in fuel sensor (if equipped) or HPFP behavior (cavitation detection).</td><td>Water detected by sensor or HPFP pressure drop without cause</td><td>KFLPFP_MON_WATER_THR, KFLPFP_MON_CAVITATION</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Cavitation margin:</strong> Set KFLPFP_PRESS_TARGET at HPFP minimum inlet pressure + 1.0 bar margin. Insufficient margin causes HPFP cavitation → injection quantity error → lambda deviation. Too high wastes electrical power and heats the fuel.</li>
+<li><strong>PWM saves power:</strong> PWM-controlled LPFP reduces electrical load vs constant-speed pumps. Calibrate KFLPFP_PWM_BASE as the lowest duty that maintains target pressure at idle — overspeeding adds noise and fuel heating with no benefit.</li>
+<li><strong>Prime time trade-off:</strong> KFLPFP_PRIME_TIME (2-5 s) must be long enough to reach target pressure before crank, but short enough to avoid customer perception of delay. Monitor pressure after prime to detect pump or regulator faults.</li>
+<li><strong>Level sensor filtering:</strong> KFLPFP_LEVEL_FILTER (5-30 s) balances slosh noise against refueling response. Add tilt correction for cornering/braking to prevent false low-fuel warnings.</li>
+</ul></div>
+</div>

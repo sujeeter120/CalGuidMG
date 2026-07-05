@@ -1,0 +1,229 @@
+<div class="chapter" data-chapter="35">
+<h1 id="ch35" data-chapter="35" class="chapter-heading">35. EGR System Calibration</h1>
+<p>Exhaust Gas Recirculation (EGR) is a primary NOx reduction technology for gasoline engines. MG1 supports both high-pressure (HP-EGR) and low-pressure (LP-EGR) systems, as well as internal EGR via variable valve timing (VVT). EGR calibration encompasses valve characterization, flow estimation, cooler management, and system diagnostics.</p>
+
+<h2>35.1 EGR Fundamentals</h2>
+<p>EGR reduces NOx by diluting the intake charge with inert exhaust gas, which lowers peak combustion temperature. The NOx reduction effectiveness depends on the EGR rate, charge cooling, and distribution uniformity.</p>
+<div class="code-block"><pre><code>  EGR effect on combustion:
+    EGR rate [%] = ṁ_EGR / (ṁ_air + ṁ_EGR) × 100
+
+    NOx reduction vs EGR rate (typical gasoline engine):
+      0% EGR:  baseline NOx
+      5% EGR:  20-30% NOx reduction
+      10% EGR: 40-50% NOx reduction
+      15% EGR: 60-70% NOx reduction
+      20% EGR: 75-85% NOx reduction
+      Above 20%: combustion stability degrades significantly
+        (COV IMEP &gt; 3%, misfire risk increases)
+
+    Key trade-off: EGR reduces NOx but increases:
+      - HC and CO emissions (incomplete combustion)
+      - BSFC (if combustion phasing not optimized)
+      - Combustion instability (COV IMEP)
+      - PN (if EGR distribution is non-uniform)
+      - Oil dilution (LP-EGR condensate)
+
+  HP-EGR vs LP-EGR:
+    HP-EGR: taken from upstream of turbine, introduced after throttle
+      + Fast response (short path)
+      + No turbo lag impact
+      - Requires high ΔP (pre-turbine &gt; post-throttle)
+      - Less effective at low load (low pre-turbine pressure)
+
+    LP-EGR: taken from downstream of GPF, introduced before compressor
+      + Available at all operating conditions
+      + Cleaner gas (soot removed by GPF)
+      - Slow response (long path through intake)
+      - Turbo lag (reduces compressor flow)
+      - Condensation risk in cooler</code></pre></div>
+<p><strong>Calibration significance: </strong>The EGR calibration determines the NOx-BSFC-PN trade-off. At each operating point, the calibrator must select: HP-EGR rate, LP-EGR rate (if both equipped), VVT overlap for internal EGR, and the coordination between these three dilution sources.</p>
+
+<h2>35.2 EGR Valve Characterization</h2>
+<p>The EGR valve flow characteristics must be calibrated across valve position and pressure ratio. The ECU uses this characterization to convert an EGR rate request to a valve position command.</p>
+<div class="code-block"><pre><code>  EGR valve flow model:
+    ṁ_EGR = KFEGR_Q(pos, ΔP) × ρ_EGR × A_eff(pos)
+    
+    A_eff(pos) = effective flow area as function of valve position
+    KFEGR_Q(pos, ΔP) = discharge coefficient (function of lift and ΔP)
+
+  Valve characterization procedure:
+    1. Install EGR flow bench or use engine dyno with EGR flow meter
+    2. Sweep valve position from closed (0%) to fully open (100%)
+       in 5-10% steps
+    3. At each position, sweep ΔP across EGR valve
+       (HP-EGR: ΔP = 100-500 mbar; LP-EGR: ΔP = 20-200 mbar)
+    4. Measure actual EGR flow at each combination
+    5. Fit KFEGR_Q as 2D table: position × ΔP → flow coefficient
+
+  Hysteresis characterization:
+    Measure flow going up (0→100%) and down (100→0%)
+    Hysteresis = |Q_up(pos) - Q_down(pos)| / Q_avg(pos)
+    If hysteresis &gt; 5%: calibration must include hysteresis
+    compensation (KFEGR_HYS). Solenoid-driven EGR valves typically
+    have 3-8% hysteresis; stepper motors have &lt; 1%.
+
+  Dead band:
+    Position range where valve is open but flow is below detectable
+    threshold. Typically first 5-10% of stroke. KFEGR_DB: dead band
+    position [%]. No EGR flow commanded below this position.</code></pre></div>
+
+<h2>35.3 EGR Cooler Characterization</h2>
+<p>The EGR cooler reduces the temperature of recirculated exhaust gas, increasing its density and improving NOx reduction effectiveness. Cooler efficiency degrades over time due to fouling and must be monitored by the ECU.</p>
+<div class="code-block"><pre><code>  Cooler efficiency model:
+    η_cooler = (T_EGR_in - T_EGR_out) / (T_EGR_in - T_coolant)
+
+    Fresh cooler efficiency:  75-90%
+    Fouled cooler efficiency: 40-60%
+    (fouling caused by soot deposition, hydrocarbon condensation)
+
+  Cooler characterization procedure:
+    1. Run engine at medium load (2000 RPM, 8-12 bar BMEP)
+    2. Measure T_EGR_in (pre-cooler) and T_EGR_out (post-cooler)
+    3. Vary coolant temperature (70-100°C) to map coolant effect
+    4. Vary EGR flow rate to map flow dependence
+    5. Fit KFEGR_COOL_EFF: cooler efficiency map
+
+  Cooler fouling model:
+    η_actual = η_fresh × exp(-KFEGR_COUL_FOUL × t_op × f_temp)
+    KFEGR_COUL_FOUL: fouling rate coefficient
+    t_op: operating time with EGR active
+    f_temp: temperature correction (more fouling below dew point)
+
+  Dew point calculation:
+    T_dew = f(P_exh, lambda, fuel H/C ratio, humidity)
+    Condensation occurs when EGR cooler outlet temperature
+    drops below T_dew. Condensate is acidic (H₂SO₃, HNO₃)
+    and causes corrosion. KFEGR_DEW_MARGIN: minimum margin
+    above dew point [°C]. If T_EGR_out &lt; T_dew + margin,
+    reduce EGR rate or bypass cooler.</code></pre></div>
+
+<h2>35.4 EGR Rate Control</h2>
+<p>The ECU must control the actual EGR rate to the target EGR rate defined in calibration. This involves coordinated control of the EGR valve, throttle, and VVT (for internal EGR).</p>
+<div class="code-block"><pre><code>  EGR rate control architecture:
+    EGR_RATE_SP ─────► EGR Valve Position ──► ṁ_EGR
+         │               Controller                │
+         │                    │                     │
+         └──── EGR Rate ◄────┘                ┌────┘
+              Estimator                        │
+         ▲                           ┌─────────┘
+         │                           │
+    MAF sensor ──► ṁ_air     Intake Manifold ──► ṁ_air + ṁ_EGR
+
+    EGR rate estimation methods:
+    Method 1 — MAF-based (most common):
+      EGR_RATE_CALC = (ṁ_air_expected - ṁ_air_measured) / ṁ_air_expected
+      Requires accurate air charge model (KFMIOP, KF_VE)
+
+    Method 2 — ΔP-based:
+      EGR_RATE_CALC = KFEGR_DP(ΔP_EGR, position) × f(T)
+      Uses EGR venturi or orifice ΔP sensor
+      Direct measurement but requires additional sensor
+
+    Method 3 — Model-based:
+      Uses KFEGR_Q table + valve position + ΔP to calculate flow
+      Open-loop estimation, used as backup if MAF or ΔP sensor fails
+
+  EGR rate PI controller:
+    KP_EGR, KI_EGR: gains for closed-loop EGR rate control
+      - Tuning challenge: long dead time (transport through intake)
+      - Gain must be reduced at low RPM (longer transport delay)
+      - Anti-windup: freeze integrator during transient enrichment
+
+  Transient EGR compensation:
+    During tip-in: EGR valve closes first, then throttle opens
+    During tip-out: EGR valve opens first, then throttle closes
+    This prevents lean spike (too much air, too little EGR) or
+    rich spike (too much EGR reducing air) during transients.
+    KFEGR_TRANS_DELAY: lead/lag compensation for EGR path delay</code></pre></div>
+
+<h2>35.5 Internal EGR via VVT</h2>
+<p>In addition to external EGR (HP and LP), internal EGR can be created by valve overlap — both intake and exhaust valves are open simultaneously, allowing exhaust gas to flow back into the cylinder.</p>
+<div class="code-block"><pre><code>  Internal EGR via valve overlap:
+    Internal EGR rate = f(exh cam position, int cam position, ΔP)
+    
+    Overlap = EVO - ITC  (exhaust valve closing - intake valve opening)
+    Positive overlap: both valves open → exhaust re-breathing
+    Negative overlap: no overlap → no internal EGR
+
+    Calibration freedom:
+      - Intake cam retard: increases overlap (more internal EGR)
+      - Exhaust cam advance: increases overlap (more internal EGR)
+      - Typical internal EGR potential: 0-15% (system dependent)
+
+  VVT-EGR coordination:
+    At low load: use internal EGR (fast, no cooler needed)
+    At medium load: use LP-EGR (clean, high efficiency)
+    At high load: use HP-EGR (best ΔP availability)
+    
+    Blending strategy example:
+      Load &lt; 20%:   internal EGR only (VVT overlap)
+      Load 20-50%:  LP-EGR + internal EGR
+      Load 50-80%:  HP-EGR + LP-EGR
+      Load &gt; 80%:   no EGR (full torque demand)
+
+    KFEGR_BLEND: EGR source blending table (3D: RPM × load → source)
+    KFEGR_INTERNAL_MAX: maximum internal EGR rate before combustion
+      stability limit [%]. Typically 5-10% at low load.</code></pre></div>
+
+<h2>35.6 EGR Distribution &amp; Cylinder Balancing</h2>
+<p>Non-uniform EGR distribution between cylinders causes cylinder-to-cylinder variation in NOx, PN, and knock tendency. This is one of the most challenging EGR calibration topics. <span class="cal-note"><strong>KFEGR_RATE_SP:</strong> a ±1-2% EGR variation between cylinders can cause one cylinder to exceed NOx limits while the mean looks acceptable. Always verify cylinder-individual EGR distribution using CO₂ or wideband λ per cylinder during calibration.</span></p>
+<div class="code-block"><pre><code>  EGR distribution sensitivity:
+    Perfect distribution: all cylinders receive same EGR rate
+    Real distribution: ±1-3% variation between cylinders
+
+    Effect of 2% EGR variation:
+      Cylinder with +1% EGR: -10% NOx, +5% HC, +0.5% BSFC
+      Cylinder with -1% EGR: +10% NOx, -3% HC, -0.3% BSFC
+      Net effect: mean NOx unchanged but maximum cylinder
+      NOx increases, forcing global λ enrichment or EGR reduction.
+
+  Factors affecting distribution:
+    - Intake manifold design (runner length, plenum volume)
+    - EGR introduction point (after throttle vs individual runners)
+    - Charge motion (tumble, swirl interaction with EGR)
+    - Temperature gradients in intake manifold
+
+  Calibration strategies for distribution issues:
+    1. Per-cylinder EGR trim (if individual cylinder EGR available):
+       KFEGR_TRIM_CYL[1..n]: trim EGR valve per cylinder
+       Requires individual EGR valves (rare in production)
+
+    2. Global EGR rate reduction:
+       Reduce overall EGR rate until worst cylinder is within limits
+       Penalty: higher NOx at system level
+
+    3. Cylinder-individual spark trim:
+       Compensate for EGR variation with per-cylinder spark timing
+       KFZW_TRIM_CYL[1..n]: per-cylinder spark correction
+       EGR-rich cylinders get more advance to recover BSFC
+
+    4. Injection timing per cylinder:
+       KFINJ_TRIM_CYL[1..n]: per-cylinder injection timing
+       EGR-rich cylinders get earlier injection for stability</code></pre></div>
+
+<h2>35.7 EGR Diagnostics</h2>
+<div class="table-wrap"><table><tr><th>OBD Monitor</th><th>Method</th><th>Threshold</th><th>Calibration Parameter</th></tr>
+<tr><td>EGR flow monitor</td><td>Compare measured MAF to expected MAF with EGR closed. If MAF higher than expected at closed EGR, valve may be stuck open.</td><td>MAF deviation &gt; 15-25%</td><td>KFEGR_MON_FLOW</td></tr>
+<tr><td>EGR valve stuck closed</td><td>Compare measured MAF to expected with EGR open. If MAF near expected with EGR closed, valve stuck closed.</td><td>MAF deviation &lt; 5% of expected change</td><td>KFEGR_MON_STUCK</td></tr>
+<tr><td>EGR cooler efficiency monitor</td><td>Compare ΔT across cooler to expected. Degraded efficiency indicates fouling or bypass valve failure.</td><td>η_cooler &lt; KFEGR_COOL_MON_MIN</td><td>KFEGR_COOL_MON_MIN</td></tr>
+<tr><td>EGR rate plausibility</td><td>Compare EGR rate from two independent estimation methods. If divergence &gt; threshold, one method is faulty.</td><td>MAF-based vs ΔP-based divergence &gt; 30%</td><td>KFEGR_MON_PLAUS</td></tr>
+<tr><td>Condensation detection</td><td>Monitor EGR cooler outlet temperature vs dew point model. If below dew point &gt; threshold time, condensation detected.</td><td>T_out &lt; T_dew for &gt; 60s</td><td>KFEGR_MON_COND</td></tr></table></div>
+
+<h2>35.8 EGR Calibration Workflow</h2>
+<p><strong>1. Valve characterization (flow bench): </strong>Characterize KFEGR_Q, hysteresis, dead band. Measure at 3 temperatures (100, 300, 500°C) to capture temperature dependence.</p>
+<p><strong>2. Cooler characterization (dyno): </strong>Install thermocouples pre/post cooler. Sweep EGR flow at 3 coolant temperatures. Fit KFEGR_COOL_EFF. Determine dew point margin.</p>
+<p><strong>3. Steady-state EGR rate optimization (dyno): </strong>At each operating point (20-30 points), sweep EGR rate from 0% to maximum stable (COV IMEP &lt; 3%). Measure NOx, BSFC, HC, PN. Determine optimal EGR rate for each point. Build KFEGR_RATE_SP map.</p>
+<p><strong>4. Internal EGR calibration (dyno): </strong>Sweep VVT overlap at low load without external EGR. Measure NOx vs overlap. Determine KFEGR_INTERNAL_MAX and KFCAM_EGR targets.</p>
+<p><strong>5. Blending strategy (dyno): </strong>Calibrate KFEGR_BLEND: which EGR source (internal, LP, HP) to use at each operating point. Validate smooth transitions between sources.</p>
+<p><strong>6. Transient EGR calibration (dyno + vehicle): </strong>Tune KFEGR_TRANS_DELAY, KP_EGR/KI_EGR for stable transient control. Validate tip-in/tip-out NOx and PN response.</p>
+<p><strong>7. Distribution verification (dyno): </strong>Measure cylinder-individual EGR rate using CO₂ concentration or wideband λ in each cylinder. Apply per-cylinder trims if needed.</p>
+<p><strong>8. OBD threshold calibration: </strong>Set EGR monitor thresholds with margin to avoid false failures.</p>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>EGR Rate Trade-off:</strong> NOx reduction plateaus above 15-20% EGR while combustion stability degrades rapidly. Maintain COV IMEP below 3% — calibrate EGR rate at each operating point with measured stability margin.</li>
+<li><strong>Valve Characterization:</strong> Measure KFEGR_Q as a 2D table (position × ΔP). Solenoid valves have 3-8% hysteresis; stepper motors have &lt;1%. Include dead band compensation for the first 5-10% of stroke.</li>
+<li><strong>Cylinder Distribution:</strong> A ±1-2% EGR variation between cylinders causes significant NOx and PN imbalance. Measure individual cylinder EGR using CO₂ or wideband λ; apply per-cylinder trims if needed.</li>
+<li><strong>Transient EGR Control:</strong> On tip-in, close EGR valve before opening throttle to prevent lean spikes. Calibrate lead/lag compensation (KFEGR_TRANS_DELAY) for the EGR path transport delay.</li>
+</ul></div>
+
+</div>

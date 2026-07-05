@@ -1,0 +1,66 @@
+<div class="chapter" data-chapter="72">
+<h1 id="ch72" data-chapter="72" class="chapter-heading">72. Advanced Problem-Solving Scenarios</h1>
+
+<h2>72.1 Emission Failures &amp; Diagnostics</h2>
+
+<div class="qa-pair">
+<h3>Q: A vehicle passes WLTC but fails RDE. What is your investigation plan?</h3>
+<p>(1) Analyze the RDE route — identify which sections (urban, rural, motorway) caused the failure. Overlay emission rate on GPS map. (2) Compare WLTC vs RDE operating conditions — speed-load histogram, temperature profiles, transient aggressiveness. (3) Identify the failing emission: NOx, CO, HC, PN?</p>
+<p>Common RDE failure modes: <strong>NOx failure</strong> — insufficient EGR at high load zones not exercised in WLTC. Fix: extend NOx calibration to higher load. <strong>CO failure</strong> — aggressive enrichment during acceleration. Fix: reduce transient enrichment duration. <strong>HC failure</strong> — catalyst cools below light-off during extended urban driving. Fix: add thermal management calibration. <strong>PN failure</strong> — high load GDI produces particulates. Fix: increase rail pressure, adjust injection timing.</p>
+<p>(4) Implement targeted calibration changes. (5) Validate on the specific RDE route segment. (6) Run full RDE test with production boundary conditions.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: A new engine variant shows 15% higher fuel consumption than predicted. How do you diagnose?</h3>
+<p><strong>Step 1:</strong> Verify measurement accuracy — fuel flow meter calibration, lambda sensor accuracy, temperature compensation.</p>
+<p><strong>Step 2:</strong> Compare to base variant on dyno at identical operating points — torque, BSFC, air mass, boost, lambda, spark timing.</p>
+<p><strong>Step 3:</strong> Identify deviation: Higher friction? Check motoring losses. Lower volumetric efficiency? Check intake restriction, VVT timing. Unoptimized calibration? Check if calibration is still base variant values. Hardware issue? Cam timing, compression ratio, exhaust restriction.</p>
+<p><strong>Step 4:</strong> Specific checks: Spark timing may need recalibration for MBT. Lambda may be unnecessarily rich. VVT calibration may need optimization.</p>
+<p><strong>Step 5:</strong> Recalibrate spark for MBT, re-optimize VVT, adjust lambda. If hardware issue, document gap and work with hardware team.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: An engine has a persistent misfire at a specific speed-load point. How do you diagnose?</h3>
+<p>(1) Confirm misfire with INCA — check misfire counter per cylinder at the problematic point. (2) Check conditions: speed, load, coolant temperature, fuel quality. (3) Possible causes: <strong>Lean misfire</strong> — lambda too lean; <strong>EGR too high</strong> — excessive dilution; <strong>Knock retard</strong> — excessive retard reduces flame speed; <strong>Injector/spark plug issue</strong> — swap between cylinders and see if misfire moves; <strong>Calibration discontinuity</strong> — sharp gradients in spark or lambda maps. (4) Fix based on root cause. (5) Validate across multiple engines and conditions.</p>
+</div>
+
+<h2>72.2 Drivability &amp; Customer Issues</h2>
+
+<div class="qa-pair">
+<h3>Q: The customer complains the vehicle hesitates during highway overtaking. How do you fix it?</h3>
+<p>Highway overtaking hesitation is typically turbo lag or transmission response.</p>
+<p><strong>Diagnosis:</strong> Drive with the customer, record ECU data. Break the delay into segments: Pedal to torque request (less than 50 ms), torque request to boost build (0.5-2 seconds), torque request to downshift (200-800 ms), boost to cylinder torque (less than 100 ms). Identify the bottleneck.</p>
+<p><strong>Fixes:</strong> (1) Adjust wastegate pre-load to maintain turbine speed at cruise. (2) Early wastegate closure on tip-in. (3) Aggressive spark retard for faster turbo spool (increases exhaust enthalpy). (4) Lower downshift threshold in transmission calibration. (5) Skip-shift (4 to 2 instead of 4 to 3 to 2). (6) Torque reserve — maintain spark retard during cruise, advance on pedal press for instant response.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: The DTE display shows a sudden drop after charging. What could be wrong?</h3>
+<p>Possible causes: (1) <strong>Energy consumption filter reset</strong> — after charging, the short-term filter resets to default values that do not match actual driving. (2) <strong>SOC estimation offset</strong> — BMS SOC may have drifted; charging resets baseline causing step change. (3) <strong>Temperature change</strong> — battery hot when parked, cold when charged; temperature correction changes estimated energy. (4) <strong>Charging losses</strong> — energy put in is more than energy available due to charging losses; algorithm may not properly account for this.</p>
+<p>Solution: Calibrate filter initialization after charging, validate SOC estimation across temperatures, ensure algorithm accounts for charging efficiency.</p>
+</div>
+
+<h2>72.3 ECU &amp; Tool Issues</h2>
+
+<div class="qa-pair">
+<h3>Q: The ECU has run out of memory for new OBD monitors. How do you handle this?</h3>
+<p>Options: (1) <strong>Reduce table resolution</strong> — fewer speed/load breakpoints in maps where precision is less critical. (2) <strong>Remove redundant tables</strong> — conditional compilation for variant-specific tables. (3) <strong>Share tables between variants</strong> with offset corrections. (4) <strong>Reuse memory</strong> — adaptive tables not used simultaneously can share space. (5) <strong>Compress axis definitions</strong> — use fewer bits for axis values. (6) Work with software team to identify unused features that can be removed. (7) Consider separate calibration variants for different markets, each with only required monitors.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: INCA cannot connect to the ECU via XCP. What do you check?</h3>
+<p>(1) Check physical connection — CAN bus wiring, termination resistors, OBD connector pins 6 and 14. (2) Verify ECU is powered — ignition on, not in sleep mode. (3) Check XCP parameters in INCA — CAN ID, baud rate, transport protocol must match ECU configuration. (4) Verify A2L file matches ECU software version — mismatch causes connection refusal. (5) Check if ECU has bench protection — post-2020 MG1 ECUs may require physical unlock. (6) Try different transport layer — switch from CAN to Ethernet if available. (7) Check for bus contention — multiple masters on the same CAN bus.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>RDE failures require identifying which driving phase causes the emission exceedance</li>
+
+<li>Fuel consumption deviation analysis: measurement -&gt; compare -&gt; isolate root cause -&gt; fix</li>
+
+<li>Hesitation has multiple causes — systematically identify the bottleneck</li>
+
+<li>ECU memory constraints require calibration trade-offs and software team collaboration</li>
+
+</ul></div>
+
+</div>

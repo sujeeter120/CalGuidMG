@@ -1,0 +1,626 @@
+[
+  {
+    "num": 1,
+    "title": "MG1 Platform Overview & Architecture",
+    "anchor": "ch01",
+    "part": 1
+  },
+  {
+    "num": 2,
+    "title": "MG1 vs MED17: Paradigm Shift",
+    "anchor": "ch02",
+    "part": 1
+  },
+  {
+    "num": 3,
+    "title": "MG1 Variants: CS, CP, CA - Hardware & MCU Families",
+    "anchor": "ch03",
+    "part": 1
+  },
+  {
+    "num": 4,
+    "title": "Calibration Toolchain: INCA 7, A2L, MDX, DAMOS",
+    "anchor": "ch04",
+    "part": 1
+  },
+  {
+    "num": 52,
+    "title": "Calibration Data Management: A2L, Variant Coding & Release Process",
+    "anchor": "ch52",
+    "part": 1
+  },
+  {
+    "num": 5,
+    "title": "MG1 Function Groups (Funktionsrahmen)",
+    "anchor": "ch05",
+    "part": 1
+  },
+  {
+    "num": 6,
+    "title": "Torque Structure Architecture",
+    "anchor": "ch06",
+    "part": 1
+  },
+  {
+    "num": 7,
+    "title": "Torque Monitoring Paths & Safety Concept",
+    "anchor": "ch07",
+    "part": 1
+  },
+  {
+    "num": 49,
+    "title": "Pedal Map & Driver Torque Request Calibration",
+    "anchor": "ch49",
+    "part": 1
+  },
+  {
+    "num": 50,
+    "title": "Torque Coordination & Intervention Management",
+    "anchor": "ch50",
+    "part": 1
+  },
+  {
+    "num": 14,
+    "title": "Model-Based Calibration Workflow for MG1",
+    "anchor": "ch14",
+    "part": 1
+  },
+  {
+    "num": 15,
+    "title": "Calibration Process & Validation",
+    "anchor": "ch15",
+    "part": 1
+  },
+  {
+    "num": 16,
+    "title": "MG1 Calibration Parameter Reference",
+    "anchor": "ch16",
+    "part": 1
+  },
+  {
+    "num": 30,
+    "title": "ISO 26262 Functional Safety & Calibration Constraints",
+    "anchor": "ch30",
+    "part": 1
+  },
+  {
+    "num": 31,
+    "title": "Basic Physics & Mathematics for Calibration Engineers",
+    "anchor": "ch31",
+    "part": 1
+  },
+  {
+    "num": 51,
+    "title": "Crankshaft & Camshaft Position Sensor Calibration",
+    "anchor": "ch51",
+    "part": 1
+  },
+  {
+    "num": 58,
+    "title": "Dyno Test Bed: Fundamentals, Setup & Instrumentation",
+    "anchor": "ch58",
+    "part": 1
+  },
+  {
+    "num": 59,
+    "title": "Dyno Test Bed: Calibration Procedures & Operations",
+    "anchor": "ch59",
+    "part": 1
+  },
+  {
+    "num": 8,
+    "title": "Air Charge Model Calibration",
+    "anchor": "ch08",
+    "part": 2
+  },
+  {
+    "num": 9,
+    "title": "Boost Control Calibration",
+    "anchor": "ch09",
+    "part": 2
+  },
+  {
+    "num": 12,
+    "title": "Camshaft Control Calibration",
+    "anchor": "ch12",
+    "part": 2
+  },
+  {
+    "num": 35,
+    "title": "EGR System Calibration",
+    "anchor": "ch35",
+    "part": 2
+  },
+  {
+    "num": 42,
+    "title": "Intake Air Temperature & Charge Air Cooling Model",
+    "anchor": "ch42",
+    "part": 2
+  },
+  {
+    "num": 44,
+    "title": "Variable Valve Lift (VVL) System Calibration",
+    "anchor": "ch44",
+    "part": 2
+  },
+  {
+    "num": 45,
+    "title": "Cylinder Deactivation (CDA) Calibration",
+    "anchor": "ch45",
+    "part": 2
+  },
+  {
+    "num": 47,
+    "title": "Crankcase Ventilation (PCV) & Oil Consumption Management",
+    "anchor": "ch47",
+    "part": 2
+  },
+  {
+    "num": 11,
+    "title": "Fuel Path & Lambda Calibration",
+    "anchor": "ch11",
+    "part": 3
+  },
+  {
+    "num": 53,
+    "title": "Lambda / Oxygen Sensor Calibration",
+    "anchor": "ch53",
+    "part": 3
+  },
+  {
+    "num": 22,
+    "title": "Injection System Calibration",
+    "anchor": "ch22",
+    "part": 3
+  },
+  {
+    "num": 39,
+    "title": "Fuel Quality Detection & Octane Adaptation",
+    "anchor": "ch39",
+    "part": 3
+  },
+  {
+    "num": 40,
+    "title": "Evaporative Emission System (Purge) Calibration",
+    "anchor": "ch40",
+    "part": 3
+  },
+  {
+    "num": 48,
+    "title": "Low-Pressure Fuel System & Fuel Supply Calibration",
+    "anchor": "ch48",
+    "part": 3
+  },
+  {
+    "num": 54,
+    "title": "Ethanol & Flex-Fuel Calibration",
+    "anchor": "ch54",
+    "part": 3
+  },
+  {
+    "num": 10,
+    "title": "Ignition Timing & Knock Control",
+    "anchor": "ch10",
+    "part": 4
+  },
+  {
+    "num": 17,
+    "title": "Cold Start & Warm-Up Calibration",
+    "anchor": "ch17",
+    "part": 4
+  },
+  {
+    "num": 18,
+    "title": "Transient Calibration Deep Dive",
+    "anchor": "ch18",
+    "part": 4
+  },
+  {
+    "num": 20,
+    "title": "Idle Speed Control (IDLE Module)",
+    "anchor": "ch20",
+    "part": 4
+  },
+  {
+    "num": 23,
+    "title": "LSPI & Pre-Ignition Calibration",
+    "anchor": "ch23",
+    "part": 4
+  },
+  {
+    "num": 21,
+    "title": "Component Protection (COMP Module)",
+    "anchor": "ch21",
+    "part": 5
+  },
+  {
+    "num": 34,
+    "title": "Exhaust Temperature Model Calibration",
+    "anchor": "ch34",
+    "part": 5
+  },
+  {
+    "num": 41,
+    "title": "Thermal Management: Coolant & Oil Temperature Models",
+    "anchor": "ch41",
+    "part": 5
+  },
+  {
+    "num": 56,
+    "title": "Cooling System & Thermal Actuator Calibration",
+    "anchor": "ch56",
+    "part": 5
+  },
+  {
+    "num": 43,
+    "title": "Oil Pressure Regulation & Lubrication System Calibration",
+    "anchor": "ch43",
+    "part": 5
+  },
+  {
+    "num": 46,
+    "title": "Secondary Air Injection & Exhaust Thermal Management",
+    "anchor": "ch46",
+    "part": 5
+  },
+  {
+    "num": 32,
+    "title": "GPF (Gasoline Particulate Filter) Calibration",
+    "anchor": "ch32",
+    "part": 6
+  },
+  {
+    "num": 33,
+    "title": "Catalyst (TWC) Calibration",
+    "anchor": "ch33",
+    "part": 6
+  },
+  {
+    "num": 36,
+    "title": "SCR & NOx Aftertreatment Calibration",
+    "anchor": "ch36",
+    "part": 6
+  },
+  {
+    "num": 19,
+    "title": "Emissions & RDE Calibration",
+    "anchor": "ch19",
+    "part": 7
+  },
+  {
+    "num": 37,
+    "title": "Start-Stop System Calibration",
+    "anchor": "ch37",
+    "part": 7
+  },
+  {
+    "num": 38,
+    "title": "DFSO (Deceleration Fuel Shut-Off) & Overrun Control",
+    "anchor": "ch38",
+    "part": 7
+  },
+  {
+    "num": 55,
+    "title": "Drivability & Anti-Jerk Calibration",
+    "anchor": "ch55",
+    "part": 7
+  },
+  {
+    "num": 57,
+    "title": "Electrical Power Management: Alternator & Battery Calibration",
+    "anchor": "ch57",
+    "part": 7
+  },
+  {
+    "num": 13,
+    "title": "OBD & Diagnostic Systems in MG1",
+    "anchor": "ch13",
+    "part": 8
+  },
+  {
+    "num": 27,
+    "title": "Diagnostic Calibration Deep Dive",
+    "anchor": "ch27",
+    "part": 8
+  },
+  {
+    "num": 24,
+    "title": "Hybrid & 48V Integration",
+    "anchor": "ch24",
+    "part": 9
+  },
+  {
+    "num": 25,
+    "title": "Altitude & Environmental Compensation",
+    "anchor": "ch25",
+    "part": 9
+  },
+  {
+    "num": 26,
+    "title": "Security & Access Management",
+    "anchor": "ch26",
+    "part": 9
+  },
+  {
+    "num": 28,
+    "title": "Calibration Case Studies & Worked Examples",
+    "anchor": "ch28",
+    "part": 9
+  },
+  {
+    "num": 29,
+    "title": "Calibration Task Dependency Map & Workflow",
+    "anchor": "ch29",
+    "part": 9
+  },
+  {
+    "num": 60,
+    "title": "Test Matrix: Calibration Verification & Validation",
+    "anchor": "ch60",
+    "part": 9
+  },
+  {
+    "num": 61,
+    "title": "Regulations & Certification Standards: ARAI BS6, Euro 6/7, China 6",
+    "anchor": "ch61",
+    "part": 9
+  },
+  {
+    "num": 83,
+    "title": "P0–P4 Hybrid Architectures: Structure, Advantages & Calibration",
+    "anchor": "ch83",
+    "part": 9
+  },
+  {
+    "num": 84,
+    "title": "Smart Calibration: Automated DoE, Hypercube Sampling & AI-Driven Methods",
+    "anchor": "ch84",
+    "part": 9
+  },
+  {
+    "num": 62,
+    "title": "Self-Introduction & Resume Deep Dive",
+    "anchor": "ch62",
+    "part": 10
+  },
+  {
+    "num": 63,
+    "title": "ICE Calibration Technical Questions",
+    "anchor": "ch63",
+    "part": 10
+  },
+  {
+    "num": 64,
+    "title": "BEV & VCU Calibration",
+    "anchor": "ch64",
+    "part": 10
+  },
+  {
+    "num": 65,
+    "title": "OBD-II & Emission Regulations",
+    "anchor": "ch65",
+    "part": 10
+  },
+  {
+    "num": 66,
+    "title": "Optimization & Machine Learning in Calibration",
+    "anchor": "ch66",
+    "part": 10
+  },
+  {
+    "num": 67,
+    "title": "CAN Communication & Calibration Tools",
+    "anchor": "ch67",
+    "part": 10
+  },
+  {
+    "num": 68,
+    "title": "After-Treatment Systems & Emission Control",
+    "anchor": "ch68",
+    "part": 10
+  },
+  {
+    "num": 69,
+    "title": "Hybrid Powertrain Calibration",
+    "anchor": "ch69",
+    "part": 10
+  },
+  {
+    "num": 70,
+    "title": "Calibration Process & Methodology",
+    "anchor": "ch70",
+    "part": 10
+  },
+  {
+    "num": 71,
+    "title": "Behavioral & HR Questions (STAR Framework)",
+    "anchor": "ch71",
+    "part": 10
+  },
+  {
+    "num": 72,
+    "title": "Advanced Problem-Solving Scenarios",
+    "anchor": "ch72",
+    "part": 10
+  },
+  {
+    "num": 73,
+    "title": "Salary Negotiation & Questions to Ask",
+    "anchor": "ch73",
+    "part": 10
+  },
+  {
+    "num": 74,
+    "title": "Company-Specific Preparation Strategy",
+    "anchor": "ch74",
+    "part": 10
+  },
+  {
+    "num": 75,
+    "title": "Domain Terminology & Acronym Glossary",
+    "anchor": "ch75",
+    "part": 10
+  },
+  {
+    "num": 76,
+    "title": "Calibration Career Roadmap & Future Trends",
+    "anchor": "ch76",
+    "part": 10
+  },
+  {
+    "num": 77,
+    "title": "Python & MATLAB Programming for Calibration Engineers",
+    "anchor": "ch77",
+    "part": 10
+  },
+  {
+    "num": 78,
+    "title": "Functional Safety (ISO 26262) for Calibration Engineers",
+    "anchor": "ch78",
+    "part": 10
+  },
+  {
+    "num": 79,
+    "title": "EV Powertrain Deep Dive — Motor, Inverter & Battery",
+    "anchor": "ch79",
+    "part": 10
+  },
+  {
+    "num": 80,
+    "title": "Automotive Communication Protocols",
+    "anchor": "ch80",
+    "part": 10
+  },
+  {
+    "num": 81,
+    "title": "Future Emission Norms & Technology Roadmap",
+    "anchor": "ch81",
+    "part": 10
+  },
+  {
+    "num": 82,
+    "title": "Project Management & Technical Leadership",
+    "anchor": "ch82",
+    "part": 10
+  },
+  {
+    "num": 103,
+    "title": "Control Systems Primer: From Intuition to Fundamentals",
+    "anchor": "ch103",
+    "part": 11
+  },
+  {
+    "num": 85,
+    "title": "Control System Fundamentals for Calibration Engineers",
+    "anchor": "ch85",
+    "part": 11
+  },
+  {
+    "num": 86,
+    "title": "Lambda & Air-Fuel Ratio Control — Physics to Calibration",
+    "anchor": "ch86",
+    "part": 11
+  },
+  {
+    "num": 87,
+    "title": "Idle Speed & Torque Control Systems",
+    "anchor": "ch87",
+    "part": 11
+  },
+  {
+    "num": 88,
+    "title": "Observers & Estimators for Virtual Sensing in Engine Control",
+    "anchor": "ch88",
+    "part": 11
+  },
+  {
+    "num": 89,
+    "title": "Model Predictive Control in Powertrain Calibration",
+    "anchor": "ch89",
+    "part": 11
+  },
+  {
+    "num": 90,
+    "title": "Control Systems for Electrified Powertrains",
+    "anchor": "ch90",
+    "part": 11
+  },
+  {
+    "num": 91,
+    "title": "Reinforcement Learning for Powertrain Control",
+    "anchor": "ch91",
+    "part": 11
+  },
+  {
+    "num": 92,
+    "title": "Linear Algebra for Calibration Engineers",
+    "anchor": "ch92",
+    "part": 12
+  },
+  {
+    "num": 104,
+    "title": "Statistics Foundation with Inference for Calibration Engineers",
+    "anchor": "ch104",
+    "part": 12
+  },
+  {
+    "num": 93,
+    "title": "Statistics & Probability for Calibration Engineers",
+    "anchor": "ch93",
+    "part": 12
+  },
+  {
+    "num": 94,
+    "title": "Optimization Methods for Calibration",
+    "anchor": "ch94",
+    "part": 12
+  },
+  {
+    "num": 95,
+    "title": "Numerical Methods for Calibration Engineers",
+    "anchor": "ch95",
+    "part": 12
+  },
+  {
+    "num": 96,
+    "title": "Supervised Learning for Engine Calibration",
+    "anchor": "ch96",
+    "part": 13
+  },
+  {
+    "num": 97,
+    "title": "Unsupervised Learning & Dimensionality Reduction",
+    "anchor": "ch97",
+    "part": 13
+  },
+  {
+    "num": 98,
+    "title": "Deep Learning Architectures for Powertrain Applications",
+    "anchor": "ch98",
+    "part": 13
+  },
+  {
+    "num": 99,
+    "title": "Gaussian Processes & Bayesian Optimization for Calibration",
+    "anchor": "ch99",
+    "part": 13
+  },
+  {
+    "num": 100,
+    "title": "Physics-Informed & Hybrid Machine Learning",
+    "anchor": "ch100",
+    "part": 13
+  },
+  {
+    "num": 101,
+    "title": "Transfer Learning, Domain Adaptation & Multi-Task Learning",
+    "anchor": "ch101",
+    "part": 13
+  },
+  {
+    "num": 102,
+    "title": "Time Series Analysis, Forecasting & ML Deployment",
+    "anchor": "ch102",
+    "part": 13
+  }
+]

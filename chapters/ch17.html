@@ -1,0 +1,80 @@
+<div class="chapter" data-chapter="17">
+<h1 id="ch17" data-chapter="17" class="chapter-heading">17. Cold Start &amp; Warm-Up Calibration</h1>
+<p>Cold start calibration is one of the most challenging domains in MG1 calibration. The ECU must deliver robust combustion, rapid catalyst light-off, and minimal raw emissions across a temperature range from -30C to +40C, fuel grades from E0 to E100, and altitudes from 0 to 4000m. MG1 introduces model-based cold start strategies that extend beyond the map-based approach of MED17.</p>
+<h2>17.1 Cold Start Phases in MG1</h2>
+<p>MG1 divides the cold start into four distinct phases, each with separate calibration domains:</p>
+<div class="table-wrap"><table><tr><th>Phase</th><th>Duration</th><th>Key Objective</th><th>Primary Calibration Focus</th></tr>
+<tr><td>Phase 1: Crank</td><td>0-3 seconds</td><td>First combustion within 1-2 engine cycles</td><td>KFCSTR_CRANK: fuel mass multiplier, KFCSTR_SPK: ignition angle, KFCSTR_INJ: injection timing</td></tr>
+<tr><td>Phase 2: Run-up</td><td>3-20 seconds</td><td>Stable idle speed, first torque reserve</td><td>KFCSTR_RUNUP_IDL: target speed, KFCSTR_RUNUP_FUEL: post-start enrichment decay</td></tr>
+<tr><td>Phase 3: Fast heat</td><td>20-120 seconds</td><td>Catalyst light-off &lt; 30 seconds (Euro 7 target)</td><td>KFCSTR_CAT: retard profile, KFCSTR_LAM: lambda target for exotherm generation</td></tr>
+<tr><td>Phase 4: Warm-up</td><td>2-10 minutes</td><td>Smooth transition to warm calibration</td><td>KFCSTR_TRANS: blending map, temperature-dependent linear interpolation of all calibration surfaces</td></tr></table></div>
+<h2>17.2 Crank Phase Calibration</h2>
+<p>The crank phase determines first-fire reliability. In MG1, the crank calibration uses model coefficients to predict the fuel mass required for first combustion based on coolant temperature, intake air temperature, engine speed, and fuel wall film state from the previous engine-off soak.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFCSTR_FUEL_BASE</td><td>Base fuel mass for first injection [mg]</td><td>10-80 mg (dependent on displacement)</td><td>Crank at -30C to +40C in 10C increments. Measure indicated mean effective pressure (IMEP) of first cycle. Target: IMEP &gt; 3 bar.</td></tr>
+<tr><td>KFCSTR_FUEL_TEMP</td><td>Fuel temperature correction factor</td><td>0.5-2.0</td><td>Cold fuel (-30C) has reduced volatility. Increase factor to 1.5-2.0. At warm soak (&gt;60C fuel temp) reduce to 0.5-0.7 to prevent flooding.</td></tr>
+<tr><td>KFCSTR_SPK_BASE</td><td>Base ignition angle during crank [deg BTDC]</td><td>5-20 deg BTDC</td><td>Crank speed (150-250 RPM) requires advanced timing for stable combustion. Typical: 15 deg at -30C, decreasing to 8 deg at 40C coolant.</td></tr>
+<tr><td>KFCSTR_INJ_END</td><td>End of injection timing during crank [deg BTDC]</td><td>300-180 deg BTDC</td><td>Avoid wall wetting on cold pistons. Late injection (300 deg) for cold, earlier (250 deg) as temperature rises.</td></tr>
+<tr><td>KFCSTR_NMOT_MIN</td><td>Minimum crank speed for fuel injection [RPM]</td><td>50-80 RPM</td><td>Do not inject below this speed. Prevents flooding during slow crank events.</td></tr>
+<tr><td>KFCSTR_NMOT_FIRE</td><td>Crank speed threshold for first-fire detection [RPM]</td><td>350-500 RPM</td><td>Below this = misfire detected. Adjust to prevent false misfire DTC during weak starts.</td></tr>
+<tr><td>KFCSTR_CYL_PRIO</td><td>Cylinder firing order priority for first injection</td><td>1-4 or 1-6</td><td>Select cylinder(s) that will receive first injection. Typically the cylinder whose compression stroke aligns with first sync pulse.</td></tr></table></div>
+<div class="note-critical"><strong>CRITICAL: On flex-fuel applications, the crank fuel mass must compensate for fuel alcohol content. E100 requires 1.5-1.8x the fuel mass of E0 at the same temperature due to reduced energy density and poorer vaporization. MG1 stores separate KFCSTR maps for E0 and E100 with linear interpolation between them based on estimated ethanol content.</strong> <span class="cal-note"><strong>FLEX-FUEL:</strong> Ethanol content estimation must converge within 2–3 starts. If the estimator is too slow, the wrong KFCSTR map will be used — causing misfire or flooding on E100.</span></div>
+<h2>17.3 Run-Up Phase Calibration</h2>
+<p>The run-up phase transitions from crank to stable idle. MG1 uses a model-based run-up strategy:</p>
+<div class="code-block"><pre><code>  Run-up control sequence:
+    t=0:  First combustion detected (NMOT &gt; KFCSTR_NMOT_FIRE)
+    t=0-2s: Asymmetric fuel correction per cylinder (KFCSTR_RUNUP_CYL)
+             compensates for varying wall film buildup across cylinders
+    t=0-5s: Target speed ramp from crank speed to warm idle (KFCSTR_RUNUP_TARGET)
+    t=0-10s: Ignition retard ramp from crank retard to MBT-based warm target
+    t=0-20s: Lambda target ramp from start lambda (0.85-0.90) to warm lambda (1.0)
+             KFCSTR_LAM_RUNUP: lambda target vs time [s] vs temperature [C]</code></pre></div>
+<p><strong>Fuel decay: </strong>Fuel decay calibration: after first fire, fuel mass decays from crank enrichment to idle base. KFCSTR_RUNUP_DECAY: time constant [cycles]. Typical: 5-20 cycles. Too fast = stall; too slow = HC emissions.</p>
+<p><strong>Idle controller: </strong>Speed controller activation: idle speed controller (IDLE module) activates when NMOT exceeds KFCSTR_RUNUP_NMOT_MIN (typically 800 RPM). Before activation, fuel + spark directly control speed.</p>
+<p><strong>Per-cylinder correction: </strong>Asymmetric cylinder correction: injectors on intake ports have different wall film dynamics per cylinder. KFCSTR_RUNUP_CYL: per-cylinder fuel correction factor. Calibrated by measuring lambda per cylinder during run-up.</p>
+<h2>17.4 Catalyst Heating Strategy</h2>
+<p>Catalyst light-off is the single most important cold start calibration objective for emissions compliance. MG1 uses a model-based catalyst heating strategy with closed-loop temperature prediction and exhaust exotherm management.</p>
+<div class="code-block"><pre><code>  Catalyst heating heat-up equation:
+    dT_cat/dt = (m_dot_exh * c_p_exh * (T_exh - T_cat) + Q_exotherm) / (m_cat * c_p_cat)
+    where Q_exotherm = m_dot_CO * H_CO + m_dot_HC * H_HC + m_dot_H2 * H_H2
+  The ECU predicts catalyst temperature from:
+    1. Exhaust mass flow (from air charge model)
+    2. Exhaust gas temperature (from combustion model + retard effect)
+    3. Exotherm from post-catalyst reactions (lambda &lt;&lt; 1 creates CO/H2 for exotherm)
+    4. Catalyst thermal mass (from part number specific heat capacity)
+    5. Heat loss to ambient (convection + radiation at low flow conditions)</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Guidance</th></tr>
+<tr><td>KFCSTR_CAT_RETARD</td><td>Ignition retard for CAT heating [deg retard from KFZWOP]</td><td>5-30 deg retard. Higher retard = higher EGT but lower torque and higher HC. Must not cause misfire. Calibrate: step retard and measure EGT rise. <span class="cal-note"><strong>LIGHT-OFF WINDOW:</strong> Euro 7 requires CAT light-off within 10 seconds at −10C. Calibrate KFCSTR_CAT_RETARD and KFCSTR_CAT_LAMBDA together — the retard/exotherm vs HC penalty trade-off determines whether you meet the target.</span></td></tr>
+<tr><td>KFCSTR_CAT_LAMBDA</td><td>Lambda target during CAT heating phase</td><td>0.85-0.95 lambda. Richer = more exotherm but more HC/CO. Leaner = less exotherm but lower emissions. Optimize for minimum cumulative tailpipe HC.</td></tr>
+<tr><td>KFCSTR_CAT_AIR</td><td>Secondary air injection (if equipped) [L/h]</td><td>Additional O2 in exhaust creates exotherm when combined with rich lambda. Can reduce light-off time by 30-50%. Calibrate: air flow vs time after start.</td></tr>
+<tr><td>KFCSTR_CAT_TLIGHT</td><td>Catalyst light-off temperature threshold [C]</td><td>Typically 350-450C. Temperature below which CAT is considered not lit. MG1 temperature model predicts CAT temp from engine-out conditions.</td></tr>
+<tr><td>KFCSTR_CAT_END</td><td>Condition for ending CAT heating phase</td><td>CAT temperature &gt; KFCSTR_CAT_TLIGHT for &gt; 5 seconds OR time &gt; KFCSTR_CAT_MAXTIME (typically 120s). Gradual blend back to warm calibration over KFCSTR_CAT_BLEND (10-30s).</td></tr>
+<tr><td>KFCSTR_CAT_IDLE_RET</td><td>Idle retard during CAT heating [deg]</td><td>At idle, available retard is limited by idle stability. Max 10-15 deg retard at idle. Higher load = more retard capability through KFCSTR_CAT_RETARD vs torque curve.</td></tr></table></div>
+<h2>17.5 Warm-Up Transition Calibration</h2>
+<p>The transition from cold-start calibration surfaces to warm calibration surfaces must be smooth in both steady-state and transient operation. MG1 uses multi-dimensional linear interpolation between cold and warm calibration datasets.</p>
+<p><strong>Cold active: </strong>KFCSTR_BLEND_START: temperature at which cold calibration is fully active [C]. Typically -30C. Below this, calibration is fully cold.</p>
+<p><strong>Warm active: </strong>KFCSTR_BLEND_END: temperature at which warm calibration is fully active [C]. Typically 60-80C coolant or 40-60C oil temperature.</p>
+<p><strong>Blended surfaces: </strong>Calibration surfaces blended: fuel mass, injection timing, ignition angle, lambda target, boost limit, idle speed, VVT position, EGR rate, and torque model coefficients.</p>
+<p><strong>Blend rate limit: </strong>KFCSTR_BLEND_RATE: maximum rate of calibration change per engine cycle. Prevents sudden torque steps during the blending process.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Cold Value (20C coolant)</th><th>Warm Value (90C coolant)</th><th>Blend Function</th></tr>
+<tr><td>Idle target speed [RPM]</td><td>1100-1400 RPM</td><td>700-800 RPM</td><td>Linear vs coolant temp</td></tr>
+<tr><td>Lambda target [-]</td><td>0.88 lambda</td><td>1.0 lambda</td><td>Linear vs coolant + oil temp weighted</td></tr>
+<tr><td>Max ignition retard [deg]</td><td>20 deg</td><td>3 deg</td><td>Exponential decay with time + temp</td></tr>
+<tr><td>Boost limit [% load]</td><td>40-60%</td><td>100%</td><td>Linear vs coolant temp</td></tr>
+<tr><td>Injection EOIT [deg BTDC]</td><td>280 deg</td><td>250 deg</td><td>Linear vs coolant + fuel temp</td></tr></table></div>
+<h2>17.6 Cold Start PN Management</h2>
+<p>Particulate Number (PN) emissions are highest during cold start due to rich combustion, poor fuel atomization, and delayed catalyst light-off. MG1 provides specific calibration parameters for cold start PN reduction:</p>
+<p><strong>Injection timing: </strong>Retard injection timing to reduce wall wetting: later injection reduces fuel impingement on cold piston and liner surfaces. KFCSTR_PN_INJ: injection timing correction for PN [deg].</p>
+<p><strong>Injection pressure: </strong>Raise injection pressure during start: HDP5/HDP6 pumps can increase rail pressure during crank. KFCSTR_PN_PRESS: minimum rail pressure target [bar]. Higher pressure = better atomization = lower PN.</p>
+<p><strong>Split injection: </strong>Split injection for cold start: dual injection (pilot + main) reduces fuel film formation. KFCSTR_PN_SPLIT: pilot quantity [%] and timing [deg]. Pilot fraction 10-30% reduces PN by 30-50%.</p>
+<p><strong>Lean-out: </strong>Lean lambda for late phase: after cat light-off, lambda can be leaned toward 1.0 to reduce HC and PN. KFCSTR_PN_LAM: lean-out rate [lambda/s].</p>
+<div class="note-box"><em>NOTE: Euro 7 cold start requirements demand sub-23nm PN measurement and catalyst light-off within 10 seconds at -10C ambient. MG1 cold start calibration must be optimized with split injection + higher rail pressure + secondary air injection to meet these targets. Dyno testing should include PN measurement at -10C, 0C, and 23C ambient for regulatory compliance.</em></div>
+<div class="note-box"><em>NOTE: Cold start calibration directly impacts RDE emissions compliance, particularly the Urban phase where catalyst not yet lit. See Chapter 19 (Emissions &amp; RDE Calibration) for the RDE phase structure, cold-start RDE NOx/PN management, and conformity factor calibration. The KFCSTR_CAT_RETARD and KFCSTR_CAT_LAMBDA parameters calibrated here determine the cold-start PN and NOx contribution to the overall RDE result.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch37 covers conventional start-stop calibration — cold start restart strategy during stop-start events differs from key-on cold start and uses separate parameters (KFFS_LAM_RESTART, KFFS_ZW_RESTART). Ch40 covers the cold canister purge strategy (§40.6) which must be coordinated with cold start to prevent HC breakthrough during early purge cycles. Ch44 covers VVL cold start lift settings (§44.5) — VVL engines use higher lift during crank and warm-up for stable combustion. Ch46 covers SAI (secondary air injection) for catalyst heating (§46.2) — critical for reducing light-off time by 30-60% to meet Euro 7 requirements.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Catalyst light-off is the #1 cold start priority:</strong> Euro 7 demands light-off in ≤10s at −10C. Calibrate KFCSTR_CAT_RETARD and KFCSTR_CAT_LAMBDA as a coupled pair — the retard/exotherm vs HC penalty trade-off determines feasibility.</li>
+<li><strong>Flex-fuel:</strong> E100 needs 1.5–1.8× the crank fuel mass of E0. Ethanol content estimation must converge within 2–3 starts; a slow estimator causes misfire or flooding on E100.</li>
+<li><strong>Run-up fuel decay:</strong> KFCSTR_RUNUP_DECAY time constant must balance stall risk vs HC emissions. Too fast = stall; too slow = high cold-start HC. Validate at −30C worst case.</li>
+<li><strong>PN management:</strong> Cold start PN is highest in the entire RDE cycle. Use split injection (pilot 10–30%) + higher rail pressure + late injection timing to reduce PN by 30–50% without sacrificing light-off.</li>
+</ul></div>
+</div>

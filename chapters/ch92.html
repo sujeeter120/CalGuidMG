@@ -1,0 +1,482 @@
+<div class="chapter" data-chapter="92">
+<h1 id="ch92" data-chapter="92" class="chapter-heading">92. Linear Algebra for Calibration Engineers</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive treatment of linear algebra as applied to engine calibration. While ch31 covered the basics (vectors, matrices, interpolation), this chapter dives deep into the mathematical machinery behind: Kalman filtering, system identification, MPC, PCA-based data analysis, least-squares curve fitting, and sensitivity analysis. Every concept is linked to a specific MG1 calibration task. Linear algebra is the single most important mathematical discipline for calibration engineers — it underpins nearly every advanced method in this guide.</div>
+
+<h2>92.1 Vector Spaces &amp; Bases — The Geometry of Calibration Data</h2>
+
+<h3>Physical Meaning</h3>
+<p>A vector space is a set of vectors that can be scaled and added. In calibration, every operating point is a vector: <strong>x = [RPM, load, lambda, spark, cam]</strong>. The dimension of the space is the number of calibration variables. A <strong>basis</strong> is a minimal set of independent vectors that can describe every possible operating point.</p>
+
+<div class="code-block"><pre><code>  Calibration operating point as a vector:
+  
+  x = [N_ENG, RL_W, LAM, SPK, CAM_IN, CAM_EX]
+  
+  This vector lives in ℝ⁶ (6-dimensional space).
+  Every calibration table is a function f: ℝⁿ → ℝᵐ
+  mapping operating conditions to actuator commands.
+  
+  Linear independence in calibration context:
+  Two variables are linearly independent if one cannot
+  be expressed as a linear combination of others.
+  
+  Example — dependent variables:
+    RL_W = f(MAF, N_ENG, η_vol) → RL_W depends on MAF and N_ENG
+    But: MAF and N_ENG are independent (you can change RPM
+    without changing airflow)
+  
+  In DoE: a full factorial design spans the entire vector
+  space of calibration variables. A fractional factorial
+  spans a subspace — cheaper but less information.</code></pre></div>
+
+<h2>92.2 Matrix Operations — The Language of Multivariable Systems</h2>
+
+<h3>Matrix Multiplication — Physical Meaning</h3>
+<p>Matrix multiplication represents the composition of linear transformations. In calibration: multiplying a sensitivity matrix by a change vector gives the predicted output change.</p>
+
+<div class="code-block"><pre><code>  A × x = b  where:
+    A = sensitivity matrix (m × n)
+    x = change in calibration parameters (n × 1)
+    b = predicted change in outputs (m × 1)
+  
+  Calibration example:
+    [∂TQ/∂SPK   ∂TQ/∂LAM   ∂TQ/∂VVT]     [ΔSPK]     [ΔTQ    ]
+    [∂NOx/∂SPK  ∂NOx/∂LAM  ∂NOx/∂VVT]  ×  [ΔLAM]  =  [ΔNOx   ]
+    [∂BSFC/∂SPK ∂BSFC/∂LAM ∂BSFC/∂VVT]    [ΔVVT]     [ΔBSFC  ]
+  
+  The matrix A is the Jacobian — the local linearization
+  of the engine response. Every 2D calibration table is
+  essentially a matrix that stores these sensitivities
+  at every operating point.</code></pre></div>
+
+<h3>Matrix Inversion — Solving Calibration Inverse Problems</h3>
+
+<div class="code-block"><pre><code>  Forward problem:  given parameters → predict output
+  Inverse problem:  given desired output → find parameters
+  
+  If y = A × x (linearized engine model),
+  then x = A⁻¹ × y (find calibration for target output)
+  
+  But A⁻¹ may not exist if:
+    - System is underdetermined: more parameters than outputs
+    - System is overdetermined: more outputs than parameters
+    - A is singular: parameters are colinear (redundant)
+  
+  Solution: pseudoinverse (Moore-Penrose):
+    A⁺ = (AᵀA)⁻¹Aᵀ   (left inverse, overdetermined)
+    A⁺ = Aᵀ(AAᵀ)⁻¹   (right inverse, underdetermined)
+  
+  In practice, use SVD-based pseudoinverse (see §92.5):
+    A⁺ = V × Σ⁺ × Uᵀ
+    where Σ⁺ = diag(1/σᵢ) for σᵢ > threshold, 0 otherwise
+    → This is how INCA computes multi-map blends!</code></pre></div>
+
+<h3>Matrix Norms — Measuring Size</h3>
+
+<div class="code-block"><pre><code>  Vector norms in calibration:
+  
+  L1 norm:  ‖x‖₁ = Σ|xᵢ|     → sparsity (LASSO regression)
+  L2 norm:  ‖x‖₂ = √(Σxᵢ²)   → energy, least squares
+  L∞ norm:  ‖x‖∞ = max|xᵢ|   → worst-case analysis
+  
+  Application — calibration objective:
+    J = ‖y_target - y_actual‖₂² + λ‖Δu‖₂²
+      = (y-ŷ)ᵀ(y-ŷ) + λ ΔuᵀΔu
+    The L2 norm gives the familiar sum of squares.
+    L1 in LASSO: selects sparse calibration parameters.</code></pre></div>
+
+<h2>92.3 Solving Linear Systems — Every Calibrator's Tool</h2>
+
+<h3>Gaussian Elimination</h3>
+
+<div class="code-block"><pre><code>  Solving A × x = b for calibration problems:
+  
+  Gaussian elimination converts [A|b] to row-echelon form
+  via three row operations:
+    1. Swap two rows
+    2. Multiply a row by a scalar
+    3. Add a multiple of one row to another
+  
+  Example — finding injection timing from 3 sensors:
+    [1   1   1 ] [t_inj]   [fuel_mass  ]
+    [θ₁  θ₂  θ₃] [SOI  ] = [start_angle]
+    [φ₁  φ₂  φ₃] [EOI  ]   [end_angle  ]
+  
+  Use Gaussian elimination to solve for injection parameters.
+  In practice: ECU uses Cholesky or LU decomposition instead.</code></pre></div>
+
+<h3>LU Decomposition</h3>
+
+<div class="code-block"><pre><code>  A = L × U  (L = lower triangular, U = upper triangular)
+  
+  Then solve in two steps:
+    L × y = b  (forward substitution — O(n²))
+    U × x = y  (back substitution — O(n²))
+  
+  Why LU matters for calibration:
+    The same A matrix (engine linearization) is solved for
+    MANY different b vectors (different torque requests).
+    LU decomposition: factor ONCE (O(n³)), solve many times (O(n²)).
+  
+  MG1 application: MPC solves linearized engine models at
+  every time step. LU decomposition is how the ECU solves
+  the QP efficiently without computing A⁻¹ explicitly.</code></pre></div>
+
+<h3>Cholesky Decomposition</h3>
+
+<div class="code-block"><pre><code>  For symmetric positive-definite matrices (A = Aᵀ, xᵀAx > 0):
+    A = L × Lᵀ   (L = lower triangular, "square root" of A)
+  
+  Twice as fast as LU — used in:
+    - Kalman filter covariance update
+    - MPC QP solver (Hessian matrix is always SPD)
+    - Least squares normal equations: (AᵀA) × x = Aᵀb
+  
+  Calibration parameter: KF_x_MPC_H = Hessian matrix
+    If H is not positive definite (ill-conditioned), add
+    regularization: H_reg = H + λI  (Tikhonov regularization)</code></pre></div>
+
+<h2>92.4 Eigenvalues &amp; Eigenvectors — System Dynamics</h2>
+
+<h3>Physical Meaning</h3>
+<p>An eigenvector v of matrix A satisfies: <strong>A × v = λ × v</strong>. The eigenvalue λ tells how the system responds along direction v. Eigenvalues determine: stability (λ &lt; 0 = stable), response speed (|λ| = bandwidth), and mode shapes (which states participate).</p>
+
+<div class="code-block"><pre><code>  Engine dynamics as eigenvalues:
+  
+  State-space model:
+    ẋ = A × x + B × u
+  
+  The eigenvalues of A determine engine behavior:
+    - λ₁ = -20 rad/s → manifold filling (fast, 50 ms time constant)
+    - λ₂ = -2 rad/s  → exhaust temperature (slow, 500 ms)
+    - λ₃ = -0.1 rad/s → catalyst heating (very slow, 10 s)
+  
+  Each eigenvalue has a corresponding eigenvector:
+    v₁ = [0.9, 0.1, 0.0]ᵀ → boost pressure dominates
+    v₂ = [0.2, 0.8, 0.1]ᵀ → temperature dominates
+    v₃ = [0.0, 0.1, 0.9]ᵀ → catalyst state dominates
+  
+  Modal decomposition:
+    x(t) = Σ cᵢ × vᵢ × exp(λᵢ × t)
+    → The system response is a weighted sum of mode shapes
+    → Calibration implications:
+      - Slow modes (λ ≈ 0) need integral action (PID I-term)
+      - Fast modes (|λ| large) need high bandwidth controllers
+      - Unstable modes (λ > 0) require active stabilization
+  
+  MG1 application: boost pressure dynamics eigenvalue
+  determines the PI gain scheduling table KFPID_BS.
+  Faster eigenvalues (small engine → small manifold)
+  need higher gains. The eigenvalues change with operating
+  point — hence gain scheduling.</code></pre></div>
+
+<h3>Eigenvalue Decomposition (EVD)</h3>
+
+<div class="code-block"><pre><code>  A = V × Λ × V⁻¹
+  
+  Where:
+    V = eigenvectors (columns)
+    Λ = diag(λ₁, λ₂, ..., λₙ)  (eigenvalues on diagonal)
+  
+  Property: Aⁿ = V × Λⁿ × V⁻¹
+    → Matrix powers via scalar powers of eigenvalues
+  
+  Application — discrete-time system simulation:
+    x(k+1) = A_d × x(k) + B_d × u(k)
+    
+    A_d = exp(A_c × Δt) = V × exp(Λ × Δt) × V⁻¹
+    
+    exp(λᵢ × Δt) is the discrete-time eigenvalue.
+    If |exp(λᵢ × Δt)| > 1 → discrete system is unstable.
+    
+  This is how the ECU predicts engine states in MPC —
+  the discrete model comes from matrix exponential.</code></pre></div>
+
+<h2>92.5 Singular Value Decomposition (SVD) — The Master Tool</h2>
+
+<h3>Physical Meaning</h3>
+<p>SVD factorizes any matrix A (m × n) into three matrices: <strong>A = U × Σ × Vᵀ</strong>. The singular values σᵢ on Σ's diagonal rank the "importance" of each input-output direction. SVD is the most important matrix factorization for calibration because it reveals: rank (how many independent variables), condition number (sensitivity to noise), and principal directions (dominant effects).</p>
+
+<div class="code-block"><pre><code>  SVD decomposition:
+  
+    A (m×n) = U (m×m) × Σ (m×n) × Vᵀ (n×n)
+  
+    U columns: output directions (left singular vectors)
+    V columns: input directions (right singular vectors)
+    σᵢ = Σ[i,i]: singular values (sorted descending)
+  
+  Interpretation for calibration:
+  
+  σ₁ (largest): strongest input-output direction
+    → Which actuator combination has the biggest effect?
+    → Example: throttle + spark simultaneous has σ₁ = 100 Nm
+  
+  σₙ (smallest): weakest direction
+    → Which actuator combination does almost nothing?
+    → Example: VVT + lambda simultaneous has σₙ = 2 Nm
+  
+  Condition number: κ = σ₁ / σₙ
+    κ > 100: ill-conditioned system (small noise → large error)
+    κ > 1000: nearly rank-deficient (redundant actuators)
+    
+    In calibration: if two actuators have colinear effects,
+    the condition number is high → calibrating both independently
+    is ill-posed → fix one and calibrate the other.</code></pre></div>
+
+<h3>SVD Applications in Calibration</h3>
+
+<div class="code-block"><pre><code>  1. Principal Component Analysis (PCA):
+     Center the data matrix X (n_samples × n_variables)
+     Compute SVD: X = U × Σ × Vᵀ
+     The columns of V are principal components (PCs)
+     The singular values σᵢ² are the variance explained
+     
+     Calibration use: reduce 10 correlated EGR variables
+     to 3 independent PCs. Calibrate the PCs instead.
+     → 70% less dyno time for EGR DoE.
+  
+  2. Pseudoinverse for Inverse Problems:
+     A⁺ = V × Σ⁺ × Uᵀ
+     Σ⁺ = diag(1/σᵢ) for σᵢ > ε, 0 otherwise
+     → Truncated SVD: ignore singular values below threshold
+     → This is how you solve: "find calibration parameters
+        that achieve target emissions" (ill-conditioned)
+  
+  3. Low-Rank Approximation:
+     A_k = U_k × Σ_k × V_kᵀ  (keep only k largest singular values)
+     → Best rank-k approximation (Eckart-Young theorem)
+     → Reduce calibration table dimensions while preserving
+        dominant behavior
+  
+  4. Condition Number Monitoring:
+     Monitor κ = σ₁/σₙ during calibration
+     If κ increases → sensors are degrading (colinearity)
+     → Predictive maintenance trigger</code></pre></div>
+
+<h2>92.6 Least Squares — The Calibration Workhorse</h2>
+
+<h3>Ordinary Least Squares (OLS)</h3>
+
+<div class="code-block"><pre><code>  Problem: fit model y = X × β + ε, minimize ‖ε‖₂²
+  
+  Solution: β̂ = (XᵀX)⁻¹ × Xᵀ × y
+  
+  Calibration example — fitting a torque model:
+    y = [TQ₁, TQ₂, ..., TQₙ]ᵀ    (measured torque at n points)
+    X = [1, RPM, RL_W, SPK, LAM] (model regressors)
+    β = [β₀, β₁, β₂, β₃, β₄]ᵀ    (model coefficients)
+    
+    β̂ gives the best-fit linear torque model.
+    Same approach: KFMIOP is essentially a 2D lookup
+    that can be represented as a spline model fitted
+    via least squares.
+  
+  Required conditions for OLS:
+    1. Errors ε are independent (no autocorrelation)
+    2. Errors have constant variance (homoscedastic)
+    3. Errors are normally distributed
+    4. No perfect multicollinearity (X has full rank)
+  
+  In calibration: condition 2 is often violated at high
+  load (more measurement noise) → use Weighted Least Squares.</code></pre></div>
+
+<h3>Weighted Least Squares (WLS)</h3>
+
+<div class="code-block"><pre><code>  When measurement noise varies with operating point:
+    
+    β̂ = (XᵀWX)⁻¹ × XᵀW × y
+    
+    W = diag(w₁, w₂, ..., wₙ) — weights per measurement
+    
+    Weight selection:
+    wᵢ = 1/σᵢ²  (inverse variance weighting)
+    
+    High load measurement has σ = 5 Nm → w = 0.04
+    Low load measurement has σ = 1 Nm → w = 1.0
+    
+  MG1 application: KFMIOP calibration weights measurements
+  at cruising points (2000 RPM, 2 bar BMEP) higher than
+  transient points, because cruising accuracy matters more
+  for fuel consumption.</code></pre></div>
+
+<h3>Recursive Least Squares (RLS) — Online Adaptation</h3>
+
+<div class="code-block"><pre><code>  For adaptive calibration (online learning):
+  
+  At each new measurement (x_k, y_k):
+    e_k = y_k - x_kᵀ × β̂_{k-1}    (prediction error)
+    g_k = P_{k-1} × x_k / (λ + x_kᵀ × P_{k-1} × x_k)   (gain)
+    β̂_k = β̂_{k-1} + g_k × e_k     (update estimate)
+    P_k = (P_{k-1} - g_k × x_kᵀ × P_{k-1}) / λ   (covariance)
+  
+  λ = forgetting factor (0.95-0.99):
+    λ = 0.99: remembers ~100 samples (slow adaptation)
+    λ = 0.95: remembers ~20 samples (fast adaptation)
+  
+  MG1 application: Long-term fuel trim (FRA_LT) is an RLS
+  estimator that adapts to fuel quality changes. The fuel
+  trim adaptation rate is KFFRA_LT_TC = 1/(1-λ).</code></pre></div>
+
+<h2>92.7 Matrix Calculus — Sensitivity &amp; Gradients</h2>
+
+<h3>Jacobian Matrix</h3>
+
+<div class="code-block"><pre><code>  The Jacobian J contains ALL partial derivatives of a
+  vector-valued function:
+  
+    y = f(x) where f: ℝⁿ → ℝᵐ
+    
+    J = [∂yᵢ/∂xⱼ]  (m × n matrix)
+    
+    J[i,j] = how much output i changes when input j changes
+  
+  Calibration example — engine sensitivity Jacobian:
+  
+    J = [∂TQ/∂SPK   ∂TQ/∂LAM   ∂TQ/∂VVT ]
+        [∂NOx/∂SPK  ∂NOx/∂LAM  ∂NOx/∂VVT]
+        [∂BSFC/∂SPK ∂BSFC/∂LAM ∂BSFC/∂VVT]
+  
+    At each operating point, J describes the local engine
+    response. This is the foundation of:
+    - Gradient-based optimization (ch94)
+    - System identification (ch95)
+    - Extended Kalman Filter linearization (ch88)
+    - MPC prediction model (ch89)
+  
+  How to obtain J:
+    1. Perturb each actuator by ±δ, measure Δoutput
+    2. ∂y/∂x ≈ Δy/Δx (finite differences)
+    3. Or: from a physics model (GT-Power sensitivity study)</code></pre></div>
+
+<h3>Hessian Matrix</h3>
+
+<div class="code-block"><pre><code>  The Hessian H contains second derivatives:
+  
+    H = [∂²f/∂xᵢ∂xⱼ]  (n × n symmetric matrix)
+    
+    H tells us about CURVATURE of the objective function:
+    - H positive definite → minimum (valley)
+    - H negative definite → maximum (peak)
+    - H indefinite → saddle point
+  
+  In calibration optimization:
+    f(x) = Σ (y_measured - y_model(x))²
+    
+    H ≈ 2 × Jᵀ × J   (Gauss-Newton approximation)
+    
+    Newton step: Δx = -H⁻¹ × ∇f
+    → Uses curvature to take better steps than gradient descent
+  
+  Condition number of H determines optimization difficulty:
+    κ(H) &gt; 1000: objective is "flat" in some directions
+    → gradient descent will be very slow in those directions
+    → use conjugate gradient or Newton methods instead</code></pre></div>
+
+<h2>92.8 Quadratic Forms — The Building Block of Optimization</h2>
+
+<div class="code-block"><pre><code>  A quadratic form is: f(x) = xᵀAx + bᵀx + c
+  
+  This is THE fundamental structure in calibration:
+  
+  1. Least squares objective:
+     J = (y - Xβ)ᵀ(y - Xβ) = βᵀXᵀXβ - 2yᵀXβ + yᵀy
+     → Quadratic form in β with A = XᵀX (positive semidefinite)
+  
+  2. MPC cost function:
+     J = xᵀQx + uᵀRu
+     → Q and R are the weight matrices (§89.3)
+     → This is a quadratic form in states and controls
+  
+  3. Kalman filter covariance update:
+     P = (I - KC)P₀(I - KC)ᵀ + KRKᵀ
+     → All terms are quadratic forms in the error covariance
+  
+  4. Mahalanobis distance (outlier detection):
+     D² = (x - μ)ᵀΣ⁻¹(x - μ)
+     → Quadratic form measuring distance in correlated space
+  
+  Complete the square:
+    xᵀAx + bᵀx = (x + A⁻¹b/2)ᵀA(x + A⁻¹b/2) - bᵀA⁻¹b/4
+    → Used to derive the Kalman filter update step</code></pre></div>
+
+<h2>92.9 Positive Definite Matrices — Stability &amp; Energy</h2>
+
+<div class="code-block"><pre><code>  A matrix A is positive definite if xᵀAx > 0 for all x ≠ 0.
+  This means: the quadratic form is always positive.
+  
+  Physical meaning in calibration:
+  
+  1. Energy: xᵀAx represents energy in a physical system.
+     Positive definite → energy is always positive.
+     Violation → system can have negative energy (unstable).
+  
+  2. Covariance matrices: always positive semidefinite.
+     If a covariance matrix is not PD, you have a numerical
+     issue (or redundant variables).
+  
+  3. Hessian of a convex function: always positive semidefinite.
+     Convex optimization guarantees: every local minimum is
+     global. This is why convex problems are "easy."
+  
+  4. Lyapunov stability: if AᵀP + PA = -Q (negative definite),
+     the system is stable. P is the Lyapunov matrix.
+  
+  Checking positive definiteness:
+    - All eigenvalues > 0 (necessary and sufficient)
+    - All leading principal minors > 0
+    - Cholesky decomposition exists (A = LLᵀ)
+  
+  In calibration: if (XᵀX) is not positive definite, your
+  DoE matrix has colinear columns → redesign the experiment.</code></pre></div>
+
+<h2>92.10 Application: Kalman Filter Mathematics</h2>
+
+<div class="code-block"><pre><code>  The Kalman filter is a least-squares estimator in recursive
+  form. Its derivation uses every linear algebra concept above.
+  
+  Prediction step (time update):
+    x̂_{k|k-1} = A × x̂_{k-1|k-1} + B × u_k
+    P_{k|k-1} = A × P_{k-1|k-1} × Aᵀ + Q
+    
+    The covariance P propagates through the linear dynamics
+    as a quadratic form: P_new = APAᵀ + Q
+    
+  Update step (measurement correction):
+    K = P_{k|k-1} × Cᵀ × (C × P_{k|k-1} × Cᵀ + R)⁻¹
+    x̂_{k|k} = x̂_{k|k-1} + K × (y_k - C × x̂_{k|k-1})
+    P_{k|k} = (I - K × C) × P_{k|k-1}
+    
+    The Kalman gain K uses matrix inversion to optimally
+    blend prediction and measurement.
+  
+  Connection to least squares:
+    The Kalman filter solves the weighted least squares
+    problem at each step:
+    
+    min_x ‖x - x̂_pred‖²_{P⁻¹} + ‖y - Cx‖²_{R⁻¹}
+    
+    The solution is exactly the Kalman update.
+    The weights are the inverse covariance matrices
+    (precision matrices).
+  
+  Square-root Kalman filter:
+    Instead of P, propagate its Cholesky factor L (P = LLᵀ).
+    This guarantees P stays positive definite and improves
+    numerical conditioning — critical for on-ECU implementation.</code></pre></div>
+
+<h2>92.11 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Matrix multiplication composes linear transformations</strong> — every calibration table is a matrix, and the Jacobian matrix of sensitivities is the foundation of model-based calibration.</li>
+<li><strong>LU and Cholesky decompositions solve linear systems efficiently</strong> — the ECU uses these (not explicit inverses) for MPC, Kalman filters, and least-squares fitting. Factor once, solve many times.</li>
+<li><strong>Eigenvalues determine system dynamics</strong> — the eigenvalues of the engine state matrix give time constants, stability margins, and mode shapes. Gain scheduling follows eigenvalue variation with operating point.</li>
+<li><strong>SVD is the most informative matrix factorization</strong> — it reveals rank, condition number, principal components, and provides the numerically stable pseudoinverse. Use SVD to detect actuator redundancy and ill-conditioned DoE matrices.</li>
+<li><strong>Least squares is the calibration workhorse</strong> — ordinary (OLS), weighted (WLS), and recursive (RLS) cover everything from static curve fitting to online fuel trim adaptation.</li>
+<li><strong>The Hessian matrix measures curvature</strong> — condition number of the Hessian determines optimization difficulty. Ill-conditioned Hessian = slow gradient descent = need Newton or conjugate gradient methods.</li>
+<li><strong>Positive definite matrices guarantee stability</strong> — covariance matrices, Hessians at minima, and Lyapunov matrices are all positive definite. Cholesky decomposition is the numerical check.</li>
+<li><strong>The Kalman filter is recursive least squares</strong> — every step solves a weighted least squares problem using matrix inversion lemma. The square-root form (Cholesky-based) is the production-ECU implementation.</li>
+</ul>
+</div>
+</div>

@@ -1,0 +1,2262 @@
+<div class="chapter" data-chapter="31">
+<h1 id="ch31" data-chapter="31" class="chapter-heading">31. Basic Physics &amp; Mathematics for Calibration Engineers</h1>
+<p>MG1 calibration documents and function descriptions rely heavily on control theory, signal processing, and statistical concepts. This chapter provides a self-contained reference for the mathematical foundations every calibration engineer needs, with direct links to MG1-specific applications. Understanding these fundamentals is essential before working with the function-level descriptions in the DAMOS/MDX documentation.</p>
+
+<h2>31.1 Fundamentals of Calculus for Calibration</h2>
+
+<h3>31.1.1 Derivatives — Rates of Change</h3>
+<p>The derivative measures how a quantity changes with respect to another variable. In engine control, derivatives appear in every transient phenomenon: torque rate-of-change, temperature gradients, pressure build rates.</p>
+<div class="code-block"><pre><code>  Basic derivative notation:
+    dx/dt  =  instantaneous rate of change of x with respect to time t
+
+  Common examples in MG1 calibration:
+    d(TQ)/dt  =  torque rate-of-change (TQ_MON_DT_LIMIT, Nm/s)
+    d(P_RAIL)/dt  =  fuel pressure ramp rate (bar/s)
+    d(N_ENG)/dt  =  engine acceleration (RPM/s)
+    d(OT_CAT)/dt  =  catalyst heating rate (degrees/s)</code></pre></div>
+<p><strong>MG1 application: </strong>Derivative terms appear in PID controllers for boost control (KFLDRW derivative path), camshaft phaser control, and fuel pressure regulation. The rate-of-change limits TQ_MON_DT_LIMIT and TQ_MON_TIMEOUT in the torque monitoring paths are direct applications of derivative concepts.</p>
+
+<h3>31.1.2 Integrals — Accumulation Over Time</h3>
+<p>The integral accumulates a quantity over time. It is the inverse operation of differentiation. Integrals appear in engine control as the I-term of PID controllers, fuel mass accumulation, and catalyst oxygen storage.</p>
+<div class="code-block"><pre><code>  Definite integral:
+    ∫ f(t) dt from t0 to t1  =  total accumulation of f over the interval
+
+  Common examples in MG1:
+    ∫ INJ_MASS dt  =  total fuel injected over a drive cycle (g)
+    ∫ (LAM_ACT - LAM_SP) dt  =  lambda error integral (fuel trim)
+    ∫ MAF dt  =  total air mass through engine (kg)
+    OSC_ACT = ∫ (LAM_PRE_CAT - 1.0) dt  =  oxygen storage in catalyst</code></pre></div>
+<p><strong>MG1 application: </strong>The integral term in the lambda PI controller (KFPI_LAM) integrates the AFR error to drive steady-state error to zero. The catalyst oxygen storage model (KF_OSC) is an integrator of the pre-catalyst lambda deviation. Long-term fuel trim (FRA_LT) is the integral of short-term trim over many engine cycles.</p>
+
+<h3>31.1.3 Partial Derivatives &amp; Gradients</h3>
+<p>When a function depends on multiple variables, partial derivatives measure the sensitivity to each input. This is the mathematical foundation of model-based calibration and sensitivity analysis.</p>
+<div class="code-block"><pre><code>  If TQ = f(RL_W, LAM, SPK),
+    ∂TQ/∂RL_W  =  sensitivity of torque to air charge
+    ∂TQ/∂LAM   =  sensitivity of torque to lambda (ETALAM)
+    ∂TQ/∂SPK   =  sensitivity of torque to spark angle (ETAZW)
+
+  In MG1 calibration:
+    ETAZW = ∂(TQ)/∂(spark retard)  —  ignition efficiency factor
+    ETALAM = ∂(TQ)/∂(lambda)  —  lambda efficiency factor
+    ETACAM = ∂(TQ)/∂(cam position)  —  cam efficiency factor</code></pre></div>
+<div class="note-box"><em>NOTE: The MG1 "efficiency factors" (ETAZW, ETALAM, ETACAM) are essentially normalized partial derivatives. ETAZW = 1.0 at MBT timing and decreases as spark is retarded. The calibrator provides these as lookup tables that describe the torque sensitivity at every operating point.</em></div>
+
+<h2>31.2 Linear Algebra Essentials</h2>
+
+<h3>31.2.1 Vectors &amp; Matrices in Calibration</h3>
+<p>MG1 calibration data is organized in multi-dimensional tables (2D, 3D, and occasionally 4D). These are mathematically vectors and matrices:</p>
+<div class="code-block"><pre><code>  1D curve (vector):     y = f(x)          e.g., KF_INJ_DT vs. U_BATT
+  2D table (matrix):     z = f(x, y)       e.g., KFMIOP(N_ENG, RL_W)
+  3D table (tensor):     w = f(x, y, z)    e.g., KFZWOP(N_ENG, RL_W, T_COL)
+
+  Matrix representation of a 2D calibration table:
+    KFMIOP = [  a11  a12  a13  ...  a1n  ]
+             [  a21  a22  a23  ...  a2n  ]
+             [  ...  ...  ...  ...  ...  ]
+             [  am1  am2  am3  ...  amn  ]
+
+    Where aij = KFMIOP at N_ENG[i], RL_W[j]</code></pre></div>
+
+<h3>31.2.2 Interpolation &amp; Extrapolation</h3>
+<p>The ECU evaluates calibration tables at arbitrary operating points using interpolation. Understanding the interpolation method is critical for avoiding unexpected behavior:</p>
+<div class="table-wrap"><table><tr><th>Method</th><th>MG1 Usage</th><th>Characteristics</th></tr>
+<tr><td>Linear interpolation (1D)</td><td>All 1D curves (KF_INJ_DT, etc.)</td><td>Piecewise linear between breakpoints. C0 continuous (no slope continuity).</td></tr>
+<tr><td>Bilinear interpolation (2D)</td><td>Most main tables (KFMIOP, KFZWOP, KFLAMBTS)</td><td>Linear in both axes. Produces a smooth surface between grid points. Requires rectangular grid.</td></tr>
+<tr><td>Akima spline (1D/2D)</td><td>Optional, used in some MG1 variants for smoothness</td><td>C1 continuous (slope continuity). Prevents overshoot near abrupt changes. Used where derivative smoothness matters (e.g., boost control maps).</td></tr>
+<tr><td>Nearest-neighbor (1D)</td><td>Discrete selection maps (variant coding)</td><td>No interpolation — uses the value at the closest breakpoint. Introduces step changes.</td></tr></table></div>
+<div class="critical-box"><strong>CRITICAL: </strong>Extrapolation beyond calibrated breakpoints is dangerous. If the engine operates outside the calibrated range (e.g., higher altitude than calibrated), the ECU extrapolates using the nearest breakpoint value or the slope at the edge. Always calibrate breakpoints to cover the full expected operating range plus 10% margin. Verify the extrapolation behavior in your specific MG1 variant.</div>
+
+<h2>31.3 Statistics &amp; Measurement Analysis</h2>
+
+<h3>31.3.1 Mean, Variance &amp; Standard Deviation</h3>
+<p>Every measurement in the calibration process has noise. Understanding basic statistics is essential for interpreting dyno data and setting diagnostic thresholds.</p>
+<div class="code-block"><pre><code>  Sample mean:      x̄ = (1/n) Σ xi
+  Variance:         s² = (1/(n-1)) Σ (xi - x̄)²
+  Standard dev:     s = √(s²)
+
+  Example: MAF sensor readings at steady state:
+    [482, 487, 479, 491, 484, 488, 480, 486] kg/h
+    x̄ = 484.6 kg/h
+    s = 4.1 kg/h
+    95% confidence interval: x̄ ± 2s = [476.4, 492.8] kg/h</code></pre></div>
+
+<h3>31.3.2 Diagnostic Threshold Setting</h3>
+<p>Statistical principles are used to set diagnostic thresholds (DIAG_FRA_LIMIT, TQ_MON_THRESH) to balance detection rate vs. false positive rate:</p>
+<div class="code-block"><pre><code>  Threshold setting methodology:
+    1. Collect measurement data at steady state (n ≥ 50 samples)
+    2. Compute x̄ and s
+    3. Set threshold = x̄ ± k * s
+
+    k=2:  ~95% of normal readings will pass  (2.5% false positive each side)
+    k=3:  ~99.7% pass  (0.15% false positive each side)
+    k=6:  ~99.999998% pass  (used in safety-critical paths)
+
+  MG1 examples:
+    DIAG_FRA_LIMIT:  threshold for fuel trim diagnostic (typical k=3)
+    TQ_MON_THRESH:   threshold for torque path monitoring (typical k=6,
+                     because false fault = ASIL D safety violation)</code></pre></div>
+
+<h3>31.3.3 Correlation &amp; Coefficient of Determination (R²)</h3>
+<p>When validating calibration models (e.g., does KFMIOP accurately predict torque?), the R² value measures how well the model fits the data:</p>
+<div class="code-block"><pre><code>  R² = 1 - SS_res / SS_tot
+  SS_res = Σ (yi - ŷi)²   (residual sum of squares)
+  SS_tot = Σ (yi - ȳ)²     (total sum of squares)
+
+  R² = 1.0:  perfect fit (all points on the model)
+  R² = 0.9:  90% of variance explained by the model
+  R² = 0.0:  model has no predictive power
+
+  MG1 acceptance criteria (typical):
+    KFMIOP torque model:     R² ≥ 0.98  at each speed point
+    MAF model (KFLHFM):      R² ≥ 0.95
+    Knock threshold:         R² ≥ 0.90  (more uncertainty)
+    Catalyst model (KF_OSC): R² ≥ 0.85  (complex chemistry)</code></pre></div>
+
+<h2>31.4 PI Controller — Theory &amp; Calibration</h2>
+
+<h3>31.4.1 Control Loop Fundamentals</h3>
+<p>Most MG1 control functions use closed-loop controllers. The basic structure is:</p>
+<div class="code-block"><pre><code>  Closed-Loop Control Structure:
+    Setpoint (SP) ──► [+Error] ──► Controller ──► Plant ──► Output
+                        ▲                          │
+                        └────── Sensor (feedback) ──┘
+
+    Error(t) = Setpoint - Measured_Output(t)
+    Controller computes:  u(t) = f(Error(t))
+
+  Open-loop:     u(t) = feed-forward value (no feedback)
+  Closed-loop:   u(t) = f(Error(t))  (feedback corrects errors)
+
+  In MG1:
+    PI controllers are used for:
+    - Lambda control (KFPI_LAM)
+    - Boost pressure control (KP_BOOS, KI_BOOS)
+    - Idle speed control (KP_IDLE, KI_IDLE)
+    - Camshaft position control (KP_CAM_IN, KI_CAM_IN)
+    - Fuel pressure regulation (internal PI, no calibration) </code></pre></div>
+
+<h3>31.4.2 PI Controller Mathematical Form</h3>
+<p>The PI (Proportional-Integral) controller has two terms:</p>
+<div class="code-block"><pre><code>  Continuous form:
+    u(t) = Kp * e(t) + Ki * ∫ e(τ) dτ
+
+  Discrete form (implemented in ECU):
+    u[k] = Kp * e[k] + Ki * Ts * Σ e[i]  (for i = 0 to k)
+
+  Where:
+    Kp   =  proportional gain (dimensionless or with units)
+    Ki   =  integral gain (1/s)
+    Ts   =  sampling time (s)
+    e[k] =  error at sample k = SP[k] - PV[k]
+    u[k] =  controller output at sample k
+
+  Effect of Kp:
+    ↑ Kp: faster response, more overshoot, possible instability
+    ↓ Kp: slower response, more robust, higher steady-state error
+
+  Effect of Ki:
+    ↑ Ki: eliminates steady-state error faster, more overshoot/windup
+    ↓ Ki: slow steady-state correction, robust to noise</code></pre></div>
+
+<h3>31.4.3 PI Controller in MG1 — Lambda Control Example</h3>
+<p>The lambda PI controller (KFPI_LAM, KFPI_LAM_TRANS) is the most important PI controller that calibrators work with: <span class="cal-note"><strong>KFPI_LAM:</strong> gains must decrease at higher load because faster plant response requires lower gain to avoid oscillation. Always validate gain scheduling at every operating point, including transitions between grid cells.</span></p>
+<div class="code-block"><pre><code>  MG1 Lambda PI Controller:
+    Setpoint:      LAM_SP (target lambda, typically 0.8-1.1)
+    Process var:   LAM_PRE_CAT_ACT (wideband O2 sensor)
+    Error:         e = LAM_SP - LAM_PRE_CAT_ACT
+    Controller:    u = Kp * e + Ki * ∫ e dt
+    Output:        fuel mass correction (TI_B multiplier)
+
+  Calibration parameters:
+    KFPI_LAM:       2D table of (Kp, Ki) vs. (N_ENG, RL_W)
+                     — gain scheduling across the operating range
+    KFPI_LAM_TRANS:  transient multiplier for Kp and Ki during
+                     tip-in/tip-out events
+
+  Typical values at steady-state (2.0L TGDI):
+    Idle (800 RPM, 20% load):      Kp=0.8, Ki=2.0
+    Cruise (2000 RPM, 40% load):   Kp=0.5, Ki=1.2
+    Full load (5500 RPM, 95%):     Kp=0.3, Ki=0.5
+
+  Why gains decrease at high load:
+    - Higher air flow → faster plant response
+    - Lower Kp prevents oscillation
+    - Lower Ki prevents overshoot during transients</code></pre></div>
+
+<h3>31.4.4 PI Controller Tuning Methods</h3>
+<p>Four practical methods for tuning PI controllers in MG1:</p>
+<div class="table-wrap"><table><tr><th>Method</th><th>Procedure</th><th>When to Use</th><th>Accuracy</th></tr>
+<tr><td>Manual tuning (trial &amp; error)</td><td>1. Set Ki=0. Increase Kp until oscillation begins (Ku).<br>2. Set Kp = 0.5 * Ku (half the oscillation threshold).<br>3. Increase Ki until steady-state error is eliminated but no overshoot.</td><td>Most common in calibration. Quick, intuitive, works well for gain-scheduled maps.</td><td>Moderate. Depends on engineer experience. ~80% optimal.</td></tr>
+<tr><td>Ziegler-Nichols (closed-loop)</td><td>1. Set Ki=0, increase Kp until sustained oscillation (Ku).<br>2. Measure oscillation period Tu.<br>3. PI controller: Kp = 0.45*Ku, Ki = 1.2*Kp/Tu.</td><td>Good starting point for linear systems. Less suited for nonlinear engine plants.</td><td>Fair. Designed for industrial processes. May be too aggressive for engines.</td></tr>
+<tr><td>Step response (open-loop)</td><td>1. Apply small step input to actuator.<br>2. Measure process reaction curve: delay L, time constant T.<br>3. PI: Kp = 0.9*(T/L), Ki = 0.3*Kp/T.</td><td>Useful for actuator characterization. Requires open-loop access (not always possible in MG1).</td><td>Good for first-order systems. Engines are higher order, so approximate.</td></tr>
+<tr><td>Model-based (INCA-FLOW)</td><td>1. Identify plant model from step response data.<br>2. Use pole-placement or IMC (Internal Model Control) formulas.<br>3. Validate on engine, adjust gain schedule.</td><td>When high precision is needed. Used for critical loops (boost, lambda).</td><td>High. Up to 95% optimal. Requires system identification expertise.</td></tr></table></div>
+
+<h3>31.4.5 Anti-Windup &amp; Saturation</h3>
+<p>Every real actuator has limits. When the controller output saturates (e.g., wastegate fully closed but boost still below target), the integrator continues to accumulate error — this is "integrator windup." When the error eventually reverses, the wound-up integrator causes a large overshoot.</p>
+<div class="code-block"><pre><code>  Integrator Windup Example (boost control):
+    1. Driver tips in → boost target = 2.5 bar
+    2. Wastegate closes fully (100% duty)
+    3. Turbo spools → boost rises slowly
+    4. INTEGRATOR keeps increasing during the lag
+    5. Boost reaches target but integrator is large
+    6. Wastegate opens too late → BOOST OVERSHOOT
+    7. Overshoot may trigger N_TURBO_MAX protection
+
+  Anti-windup methods in MG1:
+    Method 1: Conditional integration (most common)
+      If (u[k] >= u_max) AND (e[k] > 0):  freeze integrator
+      If (u[k] <= u_min) AND (e[k] < 0):  freeze integrator
+
+    Method 2: Back-calculation
+      Compute virtual error: ev = u_sat - u_unsat
+      Feed ev * Kaw back to integrator input to unwind it
+      Kaw = anti-windup gain (typically 1/Kp)
+
+    Method 3: Clamping
+      Simple limit on integrator state: |∫ e dt| <= I_max
+      I_max = u_max / Ki  (integrator can't exceed what the
+              actuator can demand)
+
+  MG1 typically uses Method 1 (conditional integration) with
+  configurable saturation limits per controller.</code></pre></div>
+
+<h2>31.5 Kalman Filter — State Estimation</h2>
+
+<h3>31.5.1 What is a Kalman Filter?</h3>
+<p>The Kalman filter is an algorithm that estimates the state of a dynamic system from noisy measurements. It is optimal in the sense that it minimizes the mean squared estimation error when the system is linear and noise is Gaussian. In MG1, Kalman filters are used for sensor fusion and virtual sensing.</p>
+<div class="code-block"><pre><code>  Why use a Kalman filter instead of a raw sensor?
+    Raw sensor:     measurement = true_value + noise
+    Kalman filter:  estimate = prediction + measurement_correction
+                    (weighted by uncertainty of each)
+
+  The filter maintains:
+    x̂[k|k-1]  =  predicted state before measurement
+    x̂[k|k]    =  updated estimate after measurement
+    P[k]      =  estimation uncertainty (covariance)
+
+  The Kalman Gain K[k] determines how much to trust the
+  measurement vs. the prediction:
+    K[k] = P_pred / (P_pred + R)
+
+    Where R = measurement noise variance
+    K → 1 (high gain):  trust the measurement (low noise sensor)
+    K → 0 (low gain):   trust the prediction (noisy measurement)</code></pre></div>
+
+<h3>31.5.2 The Kalman Filter Algorithm</h3>
+<p>The filter operates in two steps repeated at every time step:</p>
+<div class="code-block"><pre><code>  Step 1: PREDICT (time update)
+    x̂[k|k-1] = A * x̂[k-1|k-1] + B * u[k]     (state prediction)
+    P[k|k-1] = A * P[k-1|k-1] * A^T + Q        (covariance prediction)
+
+  Step 2: UPDATE (measurement update)
+    ỹ[k]    = z[k] - H * x̂[k|k-1]              (innovation = measurement residual)
+    S[k]    = H * P[k|k-1] * H^T + R            (innovation covariance)
+    K[k]    = P[k|k-1] * H^T * S[k]^-1          (Kalman gain)
+    x̂[k|k]  = x̂[k|k-1] + K[k] * ỹ[k]           (state update)
+    P[k|k]  = (I - K[k] * H) * P[k|k-1]         (covariance update)
+
+  Where:
+    A  =  state transition matrix (how state evolves)
+    B  =  control input matrix (how actuator affects state)
+    H  =  measurement matrix (how state maps to sensor)
+    Q  =  process noise covariance (how much we trust the model)
+    R  =  measurement noise covariance (how much we trust sensor)
+    z  =  actual sensor reading
+    u  =  control input (actuator command)</code></pre></div>
+
+<h3>31.5.3 Kalman Filter Application in MG1</h3>
+<p>Kalman filters appear in several MG1 functions:</p>
+<div class="table-wrap"><table><tr><th>Application</th><th>State Estimated</th><th>Measurements</th><th>Benefit</th></tr>
+<tr><td>Catalyst oxygen storage (KF_OSC)</td><td>OSC_ACT — actual oxygen stored in catalyst</td><td>LAM_PRE_CAT, LAM_POST_CAT, MAF</td><td>Provides reliable OSC estimate even with noisy lambda sensors. Used for catalyst monitoring (OBD).</td></tr>
+<tr><td>Torque estimation (fusion)</td><td>TQ_ACT — actual engine torque</td><td>KFMIOP model, MAF, LAM, spark, knock activity</td><td>Combines model prediction with sensor readings. More accurate than either alone.</td></tr>
+<tr><td>Air charge estimation (virtual sensor)</td><td>RL_W — cylinder air charge</td><td>MAF, MAP, T_COL, throttle position, engine speed</td><td>Estimates air charge when MAF sensor is slow or during transients. Provides backup when MAF fails.</td></tr>
+<tr><td>Fuel film dynamics (KF_FILM_X, KF_FILM_TAU)</td><td>Fuel film mass on intake port walls</td><td>INJ_MASS, LAM_PRE_CAT</td><td>Estimates fuel film for transient fuel compensation. The "fuel film state" is a classic Kalman filter application.</td></tr>
+<tr><td>Sensor fault detection</td><td>Sensor drift rate</td><td>Raw sensor value + model prediction residual</td><td>Kalman innovation ỹ detects sensor faults: large or biased innovation indicates sensor degradation.</td></tr></table></div>
+
+<h3>31.5.4 Simplified Kalman Filter Example — Catalyst Oxygen Storage</h3>
+<div class="code-block"><pre><code>  Catalyst oxygen storage estimation as a Kalman filter:
+
+  State:      OSC (grams of O2 stored in catalyst)
+  Limits:     0 to KF_OSC (maximum storage capacity)
+
+  State equation (simple model):
+    OSC[k+1] = OSC[k] + (LAM_PRE_CAT - 1.0) * MAF * 0.23 * Ts
+
+    where 0.23 = oxygen mass fraction in air
+
+  Measurement:  LAM_POST_CAT (post-catalyst lambda sensor)
+
+  When OSC is below capacity:
+    Post-cat lambda ≈ 1.0 (catalyst stores the excess)
+  When OSC is full:
+    Post-cat lambda = Pre-cat lambda (breakthrough)
+
+  Kalman filter for this:
+    Predict:  OSC_pred = OSC_est + (LAM_PRE - 1.0) * MAF * 0.23 * Ts
+    Innovate: ỹ = LAM_POST - h(OSC_pred)
+              where h(OSC) = 1.0 if OSC < KF_OSC else LAM_PRE
+    Update:   OSC_est = OSC_pred + K * ỹ
+
+  Calibration parameters involved:
+    KF_OSC:       maximum storage capacity (g O2) = state constraint
+    KF_OSC_UTIL:  utilization rate threshold for OBD monitoring
+    R (implicit):  post-cat lambda sensor noise ~0.01 λ
+    Q (implicit):  model uncertainty from MAF and pre-cat sensor</code></pre></div>
+<div class="note-box"><em>NOTE: In production MG1 code, the Kalman filter for OSC is simplified to a forward Euler integrator with saturation and internal feedback. The calibration parameters KF_OSC and KF_OSC_UTIL correspond to physical catalyst properties (cerium oxide loading, washcoat volume). The R and Q matrices are hard-coded in the function software, not exposed for calibration.</em></div>
+
+<h2>31.6 Simulink Blocks in MG1 Documentation</h2>
+<p>MG1 function documentation (DAMOS/MDX) uses Simulink-like block diagrams extensively. Understanding these blocks is essential for reading function descriptions and understanding calibration parameter relationships.</p>
+
+<h3>31.6.1 Basic Arithmetic Blocks</h3>
+<div class="table-wrap"><table><tr><th>Block</th><th>Symbol</th><th>Function</th><th>MG1 Example</th></tr>
+<tr><td>Sum</td><td>Σ (+) / (−)</td><td>Adds or subtracts inputs</td><td>TQ_REQ = TQ_DRV + TQ_AUX − TQ_LOSS</td></tr>
+<tr><td>Product</td><td>Π (×)</td><td>Multiplies inputs</td><td>TQ_AIR = KFMIOP(RL_W) × ETAZW × ETALAM × ETACAM</td></tr>
+<tr><td>Gain</td><td>K (triangle)</td><td>Scales input by constant</td><td>INJ_MASS = TI_B × KFLMD_LAM</td></tr>
+<tr><td>Bias</td><td>+B (circle)</td><td>Adds constant offset</td><td>LAM_SP correction = base + KFLMD_COLD</td></tr>
+<tr><td>Divide</td><td>÷</td><td>Divides two signals</td><td>FRA = (LAM_SP / LAM_ACT) × 100%</td></tr>
+<tr><td>Abs</td><td>|x|</td><td>Absolute value</td><td>|TQ_AIR − TQ_AIR_MON| for monitoring threshold check</td></tr>
+<tr><td>Min/Max</td><td>min / max</td><td>Selects minimum or maximum</td><td>TI_B = clamp(min=KFP_RAIL_MIN, max=KFP_RAIL_MAX)</td></tr></table></div>
+
+<h3>31.6.2 Lookup Table Blocks</h3>
+<div class="code-block"><pre><code>  1D Lookup Table (curve):
+       x ────► [ 1D-TBL ] ────► y = f(x)
+               Breakpoints: bp = [0, 500, 1000, 2000, 4000, 6000]
+               Values:      v  = [0.5, 0.7, 0.9, 1.0, 0.95, 0.85]
+    Example: KF_INJ_DT(U_BATT)  — injector dead time vs. voltage
+
+  2D Lookup Table (map):
+       x ────► [ 2D-TBL ] ────► z = f(x, y)
+       y ────►                Interpolation: bilinear
+               Breakpoints: x = [1000, 2000, 4000, 6000] RPM
+                           y = [20, 40, 60, 80, 100] % load
+    Example: KFMIOP(N_ENG, RL_W)  — torque vs. speed and load
+
+  Subsystem identification from block type:
+    If the documentation shows a 2D lookup table with inputs
+    N_ENG and RL_W, and output goes to a torque path, it is
+    KFMIOP or KFMIRL. If it has _MON in the name, it is a
+    monitoring copy on a different core.</code></pre></div>
+
+<h3>31.6.3 Dynamic System Blocks</h3>
+<div class="table-wrap"><table><tr><th>Block</th><th>Transfer Function</th><th>Discrete Implementation</th><th>MG1 Application</th></tr>
+<tr><td>Integrator (1/s)</td><td>Y(s) = (1/s) × U(s)</td><td>y[k] = y[k-1] + Ts × u[k-1]</td><td>I-term of PI controller, oxygen storage integrator</td></tr>
+<tr><td>Derivative (s)</td><td>Y(s) = s × U(s)</td><td>y[k] = (u[k] − u[k-1]) / Ts</td><td>D-term of PID (boost control, cam phaser)</td></tr>
+<tr><td>First-order lag (1/(τs+1))</td><td>Y(s) = U(s) / (τs + 1)</td><td>y[k] = α × u[k] + (1−α) × y[k-1], α = Ts/(τ+Ts)</td><td>Sensor filtering, lambda sensor dynamics, fuel film evaporation (KF_FILM_TAU)</td></tr>
+<tr><td>Second-order (1/(s² + 2ζωs + ω²))</td><td>Damped oscillator</td><td>Bilinear transform or state-space</td><td>Throttle actuator dynamics, boost pressure response, cam phaser response</td></tr>
+<tr><td>Transport Delay (e^(-sTd))</td><td>Y(s) = e^(-sTd) × U(s)</td><td>Buffer of N = Td/Ts samples</td><td>Exhaust gas transport from cylinder to lambda sensor. Important for lambda controller tuning.</td></tr>
+<tr><td>Rate Limiter</td><td>du/dt limited to [−R, +R]</td><td>If |u[k]−u[k-1]| > R×Ts then clamp</td><td>TQ_MON_DT_LIMIT, throttle rate limiting, boost pressure ramp limiting</td></tr>
+<tr><td>Saturation</td><td>Y = min(max(U, Lower), Upper)</td><td>Clamp value to limits</td><td>ETC position limits, boost pressure limits, torque limits (TORQUE_MAX)</td></tr>
+<tr><td>Dead Zone</td><td>Y = 0 if |U| < D, else Y = U</td><td>Threshold comparison</td><td>Pedal position dead zone, throttle closed position</td></tr>
+<tr><td>Hysteresis</td><td>Schmitt trigger</td><td>Separate on/off thresholds</td><td>Diagnostic debounce, fan on/off control (KFFAN_ON, KFFAN_OFF)</td></tr>
+<tr><td>PWM Generator</td><td>Duty = f(U)</td><td>Compare signal with triangle wave</td><td>Wastegate (KFPWM_WG), cam phaser (KFPWM_CAM_IN/EX), fuel pressure (KFPWM_PCV)</td></tr></table></div>
+
+<h3>31.6.4 First-Order Lag — Detailed Understanding</h3>
+<p>The first-order lag (low-pass filter, PT1 element) is the most common dynamic block in MG1 documentation. It represents physical processes like sensor response, thermal inertia, and fuel film dynamics.</p>
+<div class="code-block"><pre><code>  Continuous:      τ × dy/dt + y = u
+  Transfer func:   G(s) = 1 / (τs + 1)
+  Discrete:        y[k] = α × u[k] + (1-α) × y[k-1]
+  Smoothing factor: α = Ts / (τ + Ts)
+
+  Where:
+    τ  =  time constant (seconds) — the calibration parameter
+    Ts =  ECU sampling time (fixed for the function)
+    α  =  smoothing factor (0 to 1)
+         α=1: no filtering (y follows u instantly)
+         α=0: infinite filtering (y never changes)
+
+  Step response:
+    y(t) = u × (1 - e^(-t/τ))
+    After 1τ:    y reaches 63% of final value
+    After 3τ:    y reaches 95% of final value
+    After 5τ:    y reaches 99.3% of final value
+
+  MG1 parameters that are time constants:
+    KF_FILM_TAU:  fuel film evaporation time constant (s)
+                  τ ≈ 0.3-2.0s depending on temperature
+    KF_LAMBDA_LAG: lambda sensor response time (s)
+                   τ ≈ 0.05-0.3s (wideband sensor)
+    TQ_MON_TIMEOUT: fault debounce time (= time constant for
+                    monitoring path decision)
+
+  Reading Simulink diagrams:
+    ┌─────────┐
+    │   1     │
+    │ ─────── │    = First-order lag with time constant τ
+    │ τs + 1  │       Input u(s), output y(s)
+    └─────────┘
+
+    ┌───────┐
+    │  K    │
+    │ ─────  │    = Gain K with time constant τ
+    │ τs+1  │       e.g., sensor gain + response time
+    └───────┘</code></pre></div>
+
+<h3>31.6.5 Integrator Block — Detailed Understanding</h3>
+<p>The integrator accumulates a signal over time. It appears in PI controller I-terms, fuel mass accumulation, and catalyst oxygen storage.</p>
+<div class="code-block"><pre><code>  Continuous:         y(t) = ∫ u(τ) dτ
+  Discrete (Euler):   y[k] = y[k-1] + Ts × u[k-1]
+  Transfer function:  G(s) = 1/s
+
+  With saturation (essential for anti-windup):
+    y[k] = y[k-1] + Ts × u[k-1]
+    y[k] = max(y_min, min(y_max, y[k]))
+
+  Reading Simulink diagrams:
+    ┌──────┐
+    │  1   │
+    │  ─   │   = Integrator. Input u(s), output y(s)
+    │  s   │
+    └──────┘
+
+    ┌──────────┐
+    │  Ki      │
+    │  ──      │   = Integral gain (I-term of PI controller)
+    │  s       │      Output = Ki × ∫ u dt
+    └──────────┘
+
+  In documents, the integrator is often shown with additional
+  inputs for:
+    - Initial condition (IC)
+    - Reset (resets integrator to IC when triggered)
+    - Saturation limits (upper/lower bounds)
+    - Freeze (holds value when enabled)</code></pre></div>
+
+<h3>31.6.6 Simulink Subsystem Identification</h3>
+<p>When reading MG1 function documentation (DAMOS pages, MDX diagrams), recognizing common subsystem patterns helps understand the function:</p>
+<div class="code-block"><pre><code>  Pattern 1: PID Controller
+    ┌─────┐     ┌──────────────┐
+    │ SP  ├──┬──►│  P: Kp × e   ├──┐
+    └─────┘  │   └──────────────┘  │  ┌────────┐
+             │   ┌──────────────┐  ├──►        │
+             ├──►│  I: Ki/s × e ├──┤  │  Sum   ├──► u
+             │   └──────────────┘  │  │        │
+             │   ┌──────────────┐  ├──►        │
+             └──►│  D: Kd×s × e ├──┘  └────────┘
+                 └──────────────┘
+    Calibration: Kp, Ki, Kd (or Kp, Tn, Tv)
+
+  Pattern 2: Feed-Forward + Feedback
+    ┌──────────┐
+    │ FF Table ├────►┐
+    └──────────┘     │  ┌────────┐
+                     ├──►        │
+    ┌─────┐     ┌──┐ │  │  Sum   ├──► u
+    │ SP  ├──┬──►│PI├─┘  │        │
+    └─────┘  │  └──┘    └────────┘
+             │
+             ▼ PV (actual sensor)
+    Calibration: FF table + Kp, Ki for feedback correction
+
+  Pattern 3: Switching Logic
+    ┌─────────┐
+    │ Normal  ├──►┐
+    │ Path    │   │  ┌──────────┐
+    └─────────┘   ├──►          │
+    ┌─────────┐   │  │  Switch  ├──► output
+    │ Fallback├───┘  │          │
+    │ Path    │      └──────────┘
+    └─────────┘
+    Control input: fault flag, mode selector
+    Calibration: thresholds for switching condition</code></pre></div>
+
+<h2>31.7 Signal Processing Basics</h2>
+
+<h3>31.7.1 Sampling &amp; Aliasing</h3>
+<p>The ECU reads sensor signals at discrete time intervals. Understanding sampling is critical for interpreting calibration data and avoiding aliasing errors.</p>
+<div class="code-block"><pre><code>  Nyquist-Shannon Sampling Theorem:
+    fs ≥ 2 × f_max    (sampling frequency ≥ 2x signal bandwidth)
+
+  If fs < 2 × f_max, ALIASING occurs:
+    High-frequency signals appear as low-frequency artifacts.
+
+  MG1 typical sampling rates:
+    Crank-angle synchronous:     every 6° CA  (~3 kHz at 6000 RPM)
+    Time-based fast:             1-10 ms       (lambda, boost)
+    Time-based slow:             10-100 ms     (temperatures)
+    Diagnostic monitoring:       10-100 ms     (OBD monitors)
+
+  Aliasing example:
+    Engine speed oscillation at 30 Hz (1800 RPM, misfire cycle)
+    Sampled at 20 Hz → appears as 10 Hz oscillation
+    Solution: anti-aliasing filter (first-order lag) before sampling</code></pre></div>
+
+<h3>31.7.2 Digital Filtering</h3>
+<p>Signals are filtered to remove noise before they enter control loops or diagnostic monitors.</p>
+<div class="table-wrap"><table><tr><th>Filter Type</th><th>Equation</th><th>Use Case</th></tr>
+<tr><td>Moving average (FIR)</td><td>y[k] = (1/N) × Σ u[k-i] (i=0 to N-1)</td><td>Smoothing steady-state measurements. Introduces group delay of N/2 samples.</td></tr>
+<tr><td>Exponential (IIR — first order)</td><td>y[k] = α × u[k] + (1-α) × y[k-1]</td><td>Most common in ECU. Simple, low memory. Same as first-order lag with α = Ts/(τ+Ts).</td></tr>
+<tr><td>Median filter (nonlinear)</td><td>y[k] = median(u[k], u[k-1], ..., u[k-N])</td><td>Removes spike noise (sensor glitches). Used for knock sensor signal conditioning.</td></tr>
+<tr><td>Butterworth (IIR — higher order)</td><td>Bilinear transform of analog prototype</td><td>Sharp cutoff when frequency separation is needed. Rare in MG1 — most filtering is first-order.</td></tr></table></div>
+
+<h2>31.8 Practical Examples — Reading MG1 Documents</h2>
+
+<h3>31.8.1 Example: Boost Pressure Control Loop</h3>
+<p>This example walks through a typical MG1 boost control function diagram, identifying blocks and calibration parameters:</p>
+<div class="code-block"><pre><code>  Boost Control Loop Structure (simplified):
+    ┌─────────┐   ┌───────┐   ┌──────────────┐   ┌──────┐
+    │ PSP_BOOS├──►│  +    ├──►│  PID         ├──►│ PWM  ├──► WG
+    │ (target)│   │  Σ    │   │  (Kp,Ki,Kd)  │   │  Gen │
+    └─────────┘   └──┬────┘   └──────────────┘   └──────┘
+                     │        ▲
+                     ▼        │
+                 ┌──────┐   ┌──┴───────┐
+                 │ BOOS │   │  Feed-   │
+                 │ (act)│   │  Forward │
+                 └──────┘   │ (KFPWM_  │
+                            │  WG)     │
+                            └──────────┘
+
+  Blocks identified:
+    Sum block:      Error = PSP_BOOS - BOOS_ACT
+    PID block:      PI controller (boost specific gains)
+    PWM Generator:  Converts controller output to duty cycle
+    Feed-Forward:   Open-loop base duty from KFPWM_WG table
+
+  Calibration parameters:
+    KFPWM_WG:      base wastegate duty (feed-forward table)
+    KP_BOOS:       proportional gain
+    KI_BOOS:       integral gain
+    KD_BOOS:       derivative gain (optional, variant-dependent)
+    KFLMD_BOOS:    boost target multiplier (altitude/ambient)
+    KFPWM_WG_ALT:  altitude-specific duty correction
+
+  Block connections:
+    - The feed-forward and feedback paths are summed.
+    - The PWM generator converts the summed signal (% 0-100)
+      to a PWM waveform at the wastegate operating frequency.
+    - The wastegate position (WG_POS) is the physical output.</code></pre></div>
+
+<h3>31.8.2 Example: Lambda Control with Fuel Film Compensation</h3>
+<p>A more complex example showing how multiple dynamic blocks interact:</p>
+<div class="code-block"><pre><code>  Lambda Control with Wall Film Compensation:
+    ┌─────────┐
+    │ KF_LAM  │  (base lambda target table)
+    └────┬────┘
+         ▼
+    ┌──────────┐      ┌───────────────┐
+    │ LAM_SP   ├─────►│ PI Controller │
+    └──────────┘      │ KFPI_LAM      │
+                      │ (Kp, Ki)      │
+                      └───────┬───────┘
+         ┌────────────────────┘
+         ▼
+    ┌───────────────────────┐
+    │ Fuel Mass Calculation │  TI_B = KFLMD_LAM × TI_BASE
+    └───────────┬───────────┘
+                ▼
+    ┌───────────────────────┐      ┌───────────────────┐
+    │ Wall Film Comp        │      │ Fuel Film State   │
+    │ KF_FILM_X, KF_FILM_TAU├─────►│ (1st order lag)   │
+    └───────────────────────┘      └────────┬──────────┘
+         ┌──────────────────────────────────┘
+         ▼
+    ┌───────────┐      ┌───────────────┐
+    │ INJ_MASS  ├─────►│ Engine + Cat  │
+    └───────────┘      └───────┬───────┘
+                               ▼
+                          ┌──────────┐
+                          │ LAM_ACT  │ (sensor)
+                          └────┬─────┘
+                               │ (feedback to PI)
+                               └────────────────────────┘
+
+  Blocks identified:
+    PI Controller:  Feedback control of lambda
+    First-order:    Wall film dynamics (KF_FILM_TAU)
+    Gain block:     Fuel film fraction (KF_FILM_X)
+    Lookup table:   Base lambda target (KF_LAMBDA)
+
+  Understanding the wall film dynamics:
+    The wall film acts as a first-order lag between injected
+    fuel and actual fuel entering the cylinder:
+      Fuel_in_cylinder[k] = X × INJ_MASS[k] + (1-X) × Film_mass[k]
+      Film_mass[k] = (1-1/τ) × Film_mass[k-1] + (1-X)/τ × INJ_MASS[k-1]
+    Where:
+      X = KF_FILM_X  (fraction of fuel that goes directly to cylinder)
+      τ = KF_FILM_TAU (time constant of film evaporation)
+
+    Physical interpretation:
+      X=0.3, τ=0.5s (cold engine):
+        Only 30% of injected fuel enters cylinder directly.
+        70% hits port walls. Film evaporates with τ=0.5s.
+      X=0.8, τ=0.1s (warm engine):
+        80% direct entry. Film evaporates quickly.
+    The PI controller must be tuned knowing these dynamics,
+    otherwise the transient response will oscillate.</code></pre></div>
+
+<h3>31.8.3 Example: Torque Structure with Efficiency Factors</h3>
+<p>This example shows the MG1 torque structure as a Simulink block diagram, linking directly to calibration parameters:</p>
+<div class="code-block"><pre><code>  MG1 Torque Structure — Block Diagram View:
+
+    ┌─────────────┐     KFMIOP(N_ENG, RL_W)
+    │ RL_W        ├────►┌───────────┐
+    │ (air charge)│     │ 1D/2D TBL │
+    └─────────────┘     └─────┬─────┘
+                              ▼ TQ_AIR
+    ┌─────────────┐     ┌───────────┐
+    │ SPK_RETARD  ├────►│ ETAZW_TBL │ ◄── ETAZW calibration
+    │ (actual)    │     │ 1D lookup │
+    └─────────────┘     └─────┬─────┘
+                              ▼
+    ┌─────────────┐     ┌───────────┐
+    │ LAM_ACT     ├────►│ ETALAM_TBL│ ◄── ETALAM calibration
+    │ (actual)    │     │ 1D lookup │
+    └─────────────┘     └─────┬─────┘
+                              ▼
+    ┌─────────────┐     ┌───────────┐
+    │ CAM_POS     ├────►│ ETACAM_TBL│ ◄── ETACAM calibration
+    │ (actual)    │     │ 1D lookup │
+    └─────────────┘     └─────┬─────┘
+                              ▼
+                         ┌──────────┐
+                         │ Product  │ TQ_ACT = TQ_AIR × ETAZW
+                         │ (×)      │         × ETALAM × ETACAM
+                         └──────────┘
+
+  From this diagram, the calibrator can immediately see:
+    - Which tables are 1D vs 2D (affects interpolation)
+    - Which efficiency factors affect the torque path
+    - Where monitoring copies (KFMIOP_MON, ETAZW_MON) would
+      need to be added for the safety monitoring path</code></pre></div>
+
+<h2>31.9 Engine Thermodynamics &amp; Combustion Physics</h2>
+<p>A calibration engineer must understand what happens inside the cylinder — the thermodynamics and chemistry that convert fuel and air into torque. This knowledge directly informs calibration decisions for ignition timing, lambda targets, and injection strategies.</p>
+
+<h3>31.9.1 The Four-Stroke Cycle &amp; Otto Cycle</h3>
+<p>The ideal Otto cycle is the thermodynamic reference for spark-ignition engines. Understanding it explains why compression ratio, spark timing, and lambda have the effects they do.</p>
+<div class="code-block"><pre><code>  Ideal Otto Cycle — Four Processes:
+    Process 1→2:  Compression (isentropic)
+      P2 = P1 × (V1/V2)^γ = P1 × CR^γ
+      T2 = T1 × CR^(γ-1)
+      Where: γ = cp/cv ≈ 1.33 for air-fuel mixture
+             CR = compression ratio (typical: 9.5-12.0 for SI)
+
+    Process 2→3:  Combustion (constant volume heat addition)
+      Q_in = m_fuel × LHV  (heat released by fuel)
+      P3 = P2 × (T3/T2) where T3 depends on fuel energy
+
+    Process 3→4:  Expansion (isentropic, work output)
+      P4 = P3 / CR^γ
+      Work = ∫ P dV during expansion minus compression work
+
+    Process 4→1:  Exhaust (constant volume heat rejection)
+
+  Thermal efficiency of ideal Otto cycle:
+    η_otto = 1 - 1 / CR^(γ-1)
+
+    CR=10, γ=1.33:  η = 1 - 1/10^0.33 = 1 - 0.47 = 53%
+    CR=12, γ=1.33:  η = 1 - 1/12^0.33 = 1 - 0.44 = 56%
+
+  Real engine efficiency is lower (25-40%) due to:
+    - Heat loss to cylinder walls
+    - Pumping losses (throttling, flow restrictions)
+    - Friction (piston rings, bearings)
+    - Incomplete combustion
+    - Finite combustion duration (not instantaneous)
+    - Exhaust blow-down losses</code></pre></div>
+<p><strong>Calibration significance: </strong>Higher compression ratio increases thermal efficiency but increases knock tendency. This is why knock-limited engines at high load require spark retard (ETAZW &lt; 1.0) — you trade efficiency for knock avoidance. The calibration engineer balances CR, spark timing, and lambda to maximize efficiency at the knock limit.</p>
+
+<h3>31.9.2 Air-Fuel Ratio &amp; Stoichiometry</h3>
+<p>The air-fuel ratio is the single most important parameter affecting combustion: it determines emissions, torque, efficiency, and component temperatures.</p>
+<div class="code-block"><pre><code>  Stoichiometric AFR (gasoline):
+    Chemical reaction:  C₈H₁₈ + 12.5 O₂ → 8 CO₂ + 9 H₂O
+    Mass ratio:         114 g fuel + 400 g O₂
+    Air required:       400 g O₂ / 0.23 = 1739 g air
+    Stoichiometric AFR: 1739/114 = 14.7 : 1
+
+  Lambda (λ) definition:
+    λ = (actual AFR) / (stoichiometric AFR)
+    λ = 1.0:  stoichiometric (14.7:1)
+    λ &lt; 1.0:  rich (excess fuel, λ=0.85 → 12.5:1)
+    λ &gt; 1.0:  lean (excess air, λ=1.1 → 16.2:1)
+
+  Equivalence ratio:  Φ = 1/λ
+    Φ = 1.0: stoichiometric
+    Φ &gt; 1.0: rich (Φ=1.18 → λ=0.85)
+    Φ &lt; 1.0: lean (Φ=0.91 → λ=1.1)
+
+  Key lambda targets in MG1 calibration:
+    Operating Mode          Lambda    Purpose
+    ─────────────────────────────────────────────────
+    Idle (warm)             1.00      Catalyst efficiency, stability
+    Part load                1.00      Three-way catalyst window
+    Full load enrichment     0.80-0.90 Power, component protection
+    Cold start               0.75-0.90 Start-ability, fast light-off
+    Catalyst heating         ~0.95     Exotherm for fast light-off
+    Deceleration fuel cut    ∞ (none)  Fuel economy, catalyst O2
+    Overrun                  1.00-1.05 DFSO exit, torque smoothing</code></pre></div>
+<div class="critical-box"><strong>CRITICAL: </strong>The three-way catalyst achieves &gt;98% conversion efficiency for HC, CO, and NOx ONLY within a narrow lambda window of 0.997 ≤ λ ≤ 1.003 at steady state. Any calibration that targets non-stoichiometric λ during warm part-load operation (when the catalyst is active) will increase tailpipe emissions. This is why all warm part-load operation targets λ=1.00 in production calibrations.</div>
+
+<h3>31.9.3 Knock Physics &amp; Chemistry</h3>
+<p>Knock is the autoignition of the end-gas ahead of the flame front. It is a fundamental physical limit on SI engine efficiency.</p>
+<div class="code-block"><pre><code>  Knock mechanism:
+    1. Spark plug ignites mixture at ~10° BTDC
+    2. Flame front propagates at 10-30 m/s
+    3. End-gas (last 10-20% of mixture) is compressed and heated
+       by the advancing flame AND the rising piston
+    4. If end-gas temperature exceeds autoignition threshold (~700°C
+       for gasoline), it explodes spontaneously — KNOCK
+    5. Pressure oscillations at 5-15 kHz (the "pinging" sound)
+
+  Factors that increase knock tendency:
+    ↑ Compression ratio:    higher T2 at end of compression
+    ↑ Intake air temp:      higher starting temperature
+    ↑ Spark advance:        more time for end-gas to autoignite
+    ↑ Load (BMEP):          higher peak pressures and temperatures
+    ↓ Engine speed:         more time per cycle for end-gas
+    ↓ Lambda (richer):      actually reduces knock (fuel cooling)
+    ↑ Coolant temp:         higher wall temperatures
+    ↓ Octane number:        less resistance to autoignition
+
+  Fuel octane number:
+    RON (Research Octane):  Measured at mild conditions (600 RPM)
+    MON (Motor Octane):     Measured at severe conditions (900 RPM,
+                            higher intake temp)
+    AKI = (RON + MON)/2     (pump octane, US rating)
+
+    Typical pump gas:  RON 95 / MON 85 / AKI 90
+    Premium pump gas:  RON 98 / MON 88 / AKI 93
+    Race fuel:         RON 102-110 / MON 90-100
+
+  MG1 knock control response:
+    1. KNK_THRESH:  detection threshold (background noise level + margin)
+    2. KZWR:        immediate retard (typically 3-10° CA)
+    3. KNK_RETARD_MAX:  maximum retard allowed (typically 10-20°)
+    4. KNK_ADAPT:   long-term adaptation (learned knock tendency)</code></pre></div>
+<p><strong>Calibration guidance: </strong>The knock controller is calibrated by running the engine at each operating point and advancing spark until knock occurs, then backing off to a safe margin (typically 2-3° before audible knock). The background noise level KNK_BASE is learned during running and varies with engine speed and load. Setting KNK_THRESH too low causes false knock detection (power loss). Setting it too high allows real knock (engine damage).</p>
+
+<h3>31.9.4 Volumetric Efficiency &amp; Air Charge Physics</h3>
+<p>The engine is an air pump. Understanding what limits air flow into the cylinder explains the entire air charge calibration (KF_VE, KFLHFM, throttle control).</p>
+<div class="code-block"><pre><code>  Volumetric efficiency definition:
+    η_vol = (actual air mass drawn into cylinder) / (theoretical max)
+    Theoretical max = ρ_air × V_cyl (air density × cylinder volume)
+
+    η_vol = 2 × MAF / (ρ_air × V_disp × N_ENG / 60)
+           where V_disp = total displacement (m³)
+                 N_ENG  = engine speed (RPM)
+                 MAF    = mass air flow (kg/s)
+
+  Typical η_vol values:
+    Naturally aspirated:
+      Idle:             η_vol ≈ 0.20-0.40 (throttled)
+      Peak torque:      η_vol ≈ 0.85-0.95 (tuned intake)
+      High RPM:         η_vol ≈ 0.75-0.85 (flow losses)
+
+    Turbocharged:
+      Part load:        η_vol ≈ 0.30-0.60 (throttled)
+      Full boost:       η_vol ≈ 1.00-1.30 (boosted, η_vol &gt; 1.0
+                        because intake is above atmospheric)
+
+  Factors affecting η_vol:
+    ↑ Engine speed:        increases up to tuned frequency, then drops
+    ↓ Throttle:            reduces η_vol (pumping loss)
+    ↑ Boost pressure:      increases effective η_vol beyond 1.0
+    ↑ Intake tuning:       pressure waves at specific RPM (tuned runners)
+    ↑ Cam timing:          earlier IVC traps more air (Miller cycle)
+    ↑ Exhaust tuning:      scavenging effect at specific RPM
+    ↑ Intake temperature:  lower density, less air mass
+    ↑ EGR rate:            displaces fresh air, reduces η_vol
+    ↑ Intake restriction:  air filter, throttle, flow losses</code></pre></div>
+<p><strong>MG1 application: </strong>The air charge model (KF_VE, KFLHFM) calibrates the volumetric efficiency characteristic of the specific engine. The model predicts RL_W (cylinder air charge) from MAF, MAP, T_COL, and N_ENG. During transients, when MAF sensor response is slow, the air model provides a faster estimate. This is the foundation of all torque and fuel calculations.</p>
+
+<h3>31.9.5 Turbocharger Thermodynamics</h3>
+<p>Turbocharging recovers exhaust energy to compress intake air, increasing power density. Understanding the turbocharger as a thermodynamic machine is essential for boost control calibration.</p>
+<div class="code-block"><pre><code>  Turbocharger energy balance:
+    Compressor power = Turbine power × Mechanical efficiency
+    ṁ_air × cp_air × (T_out_comp - T_in_comp) =
+        ṁ_exh × cp_exh × (T_in_turb - T_out_turb) × η_mech
+
+  Compressor:
+    Pressure ratio:     Π_c = P_out / P_in (typically 1.5-3.5)
+    Temperature rise:   T_out = T_in × [1 + (Π_c^((γ-1)/γ) - 1) / η_c]
+                        Isentropic efficiency η_c ≈ 0.65-0.78
+    Power:              P_c = ṁ_air × cp × (T_out - T_in)
+                        Can be 10-50 kW at full boost!
+
+  Turbine:
+    Expansion ratio:    Π_t = P_in_turb / P_out_turb
+    Power:              P_t = ṁ_exh × cp × (T_in - T_out)
+    Wastegate:          Bypasses exhaust flow around turbine
+                        to limit boost pressure
+
+  Intercooler:
+    Effectiveness:      ε = (T_comp_out - T_intake) / (T_comp_out - T_amb)
+                        Typically ε = 0.70-0.85
+    Pressure drop:      ΔP ≈ 0.02-0.10 bar across intercooler
+
+  Charge air cooler (CAC) outlet temperature:
+    T_intake = T_comp_out - ε × (T_comp_out - T_amb)
+    Example: T_comp_out = 150°C, T_amb = 25°C, ε = 0.80
+             T_intake = 150 - 0.80 × (150 - 25) = 50°C</code></pre></div>
+<p><strong>Calibration significance: </strong>Boost control calibration (KFPWM_WG, KP_BOOS, KI_BOOS, KD_BOOS) directly manages the turbocharger's energy balance. The wastegate duty cycle controls how much exhaust energy drives the turbine. Boost pressure setpoint PSP_BOOS must be calibrated with the compressor map to stay within the surge line and choke line. The altitude tables (KFLMD_BOOS_ALT, KFPWM_WG_ALT) compensate for lower air density at high altitude where the turbo must work harder to maintain the same boost.</p>
+
+<h2>31.10 Physical Principles of Sensors &amp; Actuators</h2>
+<p>Every calibration parameter is ultimately tied to a physical sensor or actuator. Understanding how these devices work — their principles, limitations, and failure modes — is what separates a button-pusher from a professional calibration engineer.</p>
+
+<h3>31.10.1 Lambda / Oxygen Sensors</h3>
+<p>Two types of lambda sensors are used in MG1: the binary (jump) sensor for post-catalyst monitoring and the wideband (linear) sensor for pre-catalyst control.</p>
+<div class="table-wrap"><table><tr><th>Property</th><th>Binary (Jump) Sensor</th><th>Wideband (Linear) Sensor</th></tr>
+<tr><td>Principle</td><td>Nernst cell: voltage jumps at λ=1.0</td><td>Nernst cell + pump cell: pump current ∝ λ</td></tr>
+<tr><td>Output at λ=1.0</td><td>~450 mV (sudden transition)</td><td>0 μA pump current</td></tr>
+<tr><td>Output at λ&lt;1.0 (rich)</td><td>600-900 mV</td><td>Negative pump current (up to -5 mA)</td></tr>
+<tr><td>Output at λ&gt;1.0 (lean)</td><td>50-150 mV</td><td>Positive pump current (up to +5 mA)</td></tr>
+<tr><td>Response time (τ)</td><td>50-150 ms</td><td>30-100 ms</td></tr>
+<tr><td>Accuracy</td><td>±0.01 λ (only near λ=1)</td><td>±0.003 λ (λ=0.7-1.3), degrades outside</td></tr>
+<tr><td>Operating temp</td><td>350-550°C (internal heater)</td><td>650-850°C (internal heater, more power)</td></tr>
+<tr><td>Lifespan</td><td>~80,000 km (typical)</td><td>~100,000 km (more robust)</td></tr>
+<tr><td>Failure modes</td><td>Slow response (aging), heater failure, lead poisoning, oil ash contamination, thermal shock (water ingress)</td><td>Pump cell degradation, reference air leak, heater failure, controller failure, condensation damage</td></tr></table></div>
+<div class="code-block"><pre><code>  Wideband sensor — Nernst equation:
+    U_ref = (R × T) / (4 × F) × ln(P_O2_ref / P_O2_exh)
+
+    Where:  R = gas constant, T = temperature (K)
+            F = Faraday constant, P_O2 = oxygen partial pressure
+
+    At λ=1.0:  P_O2_exh ≈ 10⁻³ bar (three-way window)
+    At λ=0.8:  P_O2_exh ≈ 10⁻⁸ bar (very low, rich)
+    At λ=1.2:  P_O2_exh ≈ 10⁻² bar (excess oxygen)
+
+  The pump current keeps the Nernst cell at λ=1.0:
+    I_pump ∝ (λ - 1.0) × P_exh_Total
+
+  Calibration relevance:
+    - KF_LAMBDA_LAG:  time constant of sensor response (τ)
+    - DIAG_λ:         diagnostic thresholds for sensor degradation
+    - Sensor aging manifests as: slower response (↑τ), drift in λ
+    - The PI controller gains (KFPI_LAM) should account for the
+      sensor's time constant, especially under transient conditions</code></pre></div>
+
+<h3>31.10.2 Mass Air Flow (MAF / HFM) Sensor</h3>
+<p>The MAF sensor measures the mass of air entering the engine. It is a hot-film anemometer (HFM) in modern MG1 applications.</p>
+<div class="code-block"><pre><code>  Hot-film principle:
+    A heated film is maintained at constant temperature (ΔT ≈ 150°C
+    above intake air temperature).
+    The electrical power required to maintain ΔT is proportional to
+    the air mass flow:
+      P_heat = (h × A × ΔT)  where h = heat transfer coefficient
+      h ∝ ṁ^0.5  (King's law for turbulent flow)
+      Therefore:  U_output ∝ ṁ^0.5 (voltage output)
+      Or:         I_heat ∝ ṁ^0.5 (current output)
+
+  MAF sensor characteristic:
+    ṁ [kg/h]       0    50    100   200   400   800
+    U_out [V]      0.5  1.2   1.8   2.8   4.0   4.8
+    (typical 5V sensor, varies by manufacturer)
+
+  Sensor dynamics:
+    Time constant τ ≈ 10-30 ms at medium flow (fast)
+    At low flow (idle): τ ≈ 50-100 ms (slower, less cooling)
+    Hysteresis: &lt; 1% of reading (negligible)
+    Contamination: oil or dirt on film causes drift (reads low)
+
+  Failure modes:
+    - Contamination (oil, dust): under-reads MAF
+    - Electrical failure: 0 V (open) or 5 V (short)
+    - Asymmetric flow: incorrect installation, inlet restriction
+    - Pulsation error: flow reversals at low RPM/high boost
+
+  Calibration relevance:
+    - KFLHFM:  MAF model correction (for sensor and flow dynamics)
+    - AFS_MAF:  actual MAF reading used for air charge calculation
+    - DIAG_MAF_RANGE:  diagnostic threshold for MAF plausibility</code></pre></div>
+
+<h3>31.10.3 Manifold Absolute Pressure (MAP) Sensor</h3>
+<p>The MAP sensor measures intake manifold pressure. It is used together with MAF for air charge estimation and as a backup in case of MAF failure.</p>
+<div class="code-block"><pre><code>  Piezoresistive principle:
+    A silicon diaphragm with embedded strain gauges deflects under
+    pressure. The resistance change is proportional to pressure:
+      ΔR/R = π × σ
+
+    Where: π = piezoresistive coefficient
+           σ = mechanical stress in diaphragm
+
+  Sensor characteristic:
+    Typical:  0.5 V at 0.2 bar (idle, vacuum)
+              2.5 V at 1.0 bar (atmospheric)
+              4.5 V at 3.0 bar (full boost)
+    Accuracy: ±0.5-1.5% of full scale
+    Response: τ ≈ 1-5 ms (very fast — negligible dynamics)
+
+  MAP vs. MAF for air charge:
+    Speed-density method:  ṁ = η_vol × V_disp × P_man × N / (2 × R × T)
+      Advantage:  No sensor lag, works even with flow reversal
+      Disadvantage: Requires accurate η_vol calibration (KF_VE)
+
+    Direct MAF method:     ṁ = MAF_sensor_reading
+      Advantage:  No model needed, direct measurement
+      Disadvantage: Sensor lag, contamination, pulsation errors
+
+  MG1 uses both: MAF as primary, MAP + KF_VE as backup/fusion.</code></pre></div>
+
+<h3>31.10.4 Knock Sensor</h3>
+<p>The knock sensor is a piezoelectric accelerometer tuned to the engine's knock frequency range.</p>
+<div class="code-block"><pre><code>  Piezoelectric principle:
+    Mechanical vibration → crystal deformation → charge separation
+    Q = d × F    (charge = piezoelectric coefficient × force)
+    U = Q / C    (voltage = charge / sensor capacitance)
+
+  Knock frequency range:
+    Cylinder pressure oscillations during knock: 5-15 kHz
+    Sensor resonance typically tuned to 5-8 kHz or 10-14 kHz
+    depending on bore size (larger bore = lower frequency)
+
+  Signal processing chain:
+    Sensor → Band-pass filter (5-15 kHz) → Rectifier →
+    Integrator → Comparator with threshold (KNK_THRESH)
+
+  Background noise (KNK_BASE):
+    Mechanical noise from: valve train, piston slap, injectors,
+    chain/belt drive, gear rattle
+    Learned over time and stored in NVRAM (KNK_ADAPT)
+
+  Calibration parameters:
+    KNK_THRESH:     detection threshold = KNK_BASE × factor + offset
+    KLR:            raw knock level (for monitoring/diagnosis)
+    KNK_RETARD_MAX: maximum retard allowed
+    KZWR:           current active retard
+    KNK_ADAPT:      long-term adaptation (learned at each operating point)
+    KNK_LSPI_THRESH: LSPI-specific threshold (higher frequency range)
+
+  Physical fact: The knock sensor cannot distinguish which cylinder
+  is knocking — it only knows that knocking occurred. MG1 identifies
+  the knocking cylinder by synchronizing the sensor signal with
+  the crankshaft position (which cylinder is near TDC combustion).</code></pre></div>
+
+<h3>31.10.5 Fuel Injectors</h3>
+<p>Modern MG1 engines use direct injection (DI) with solenoid or piezoelectric injectors. The injector characterization calibration is critical for precise fuel metering.</p>
+<div class="code-block"><pre><code>  Injector flow physics:
+    ΔP = P_rail - P_cylinder (pressure drop across injector)
+    ṁ = Cd × A × √(2 × ρ × ΔP)  (Bernoulli orifice flow)
+
+    Where: Cd = discharge coefficient (~0.7-0.9)
+           A = effective flow area
+           ρ = fuel density (varies with temperature)
+           ΔP = pressure drop (typical 50-350 bar)
+
+  Injector dead time (KF_INJ_DT):
+    The time from electrical trigger to needle opening:
+    - Solenoid:  0.2-0.6 ms (varies strongly with battery voltage)
+    - Piezo:     0.05-0.15 ms (faster, less voltage dependence)
+
+    Opening delay includes: solenoid charge time, needle inertia,
+    hydraulic delay in fuel passage.
+
+  Injector flow rate (KF_INJ_ST_FLO):
+    Static flow at nominal rail pressure and fuel temperature.
+    Variability between injectors: ±2-5% (manufacturing tolerance).
+    MG1 compensates with individual cylinder trim (KF_BAL_INJ).
+
+  Key calibration parameters:
+    KF_INJ_DT:       dead time vs. battery voltage (critical for
+                     accurate small injections at idle)
+    KF_INJ_ST_FLO:   static flow rate (mg/stroke at nominal ΔP)
+    KFP_BAL_CYL:     cylinder balancing correction (per cylinder)
+    KFP_RAIL_BEDN:   rail pressure setpoint (affects ΔP)
+    TI_B:            injection time (base)
+    TI_TOTAL:        injection time (after all corrections)
+
+  Physical limitation:
+    Minimum injection time (at idle): 0.3-0.6 ms
+    Below this: injector enters non-linear region (opening phase
+    dominates, shot-to-shot variation increases significantly)
+    This is why idle stability calibrations are critical</code></pre></div>
+
+<h3>31.10.6 Electronic Throttle Control (ETC)</h3>
+<p>The throttle actuator is a DC motor with position feedback. Understanding its physics helps calibrate the throttle adaptation and diagnostics.</p>
+<div class="code-block"><pre><code>  DC motor physics for throttle:
+    τ_motor = Kt × I    (torque proportional to current)
+    V = I × R + Ke × ω  (back-EMF limits speed)
+    J × dω/dt = τ_motor - τ_load - B × ω
+
+    Where: Kt = torque constant, Ke = back-EMF constant
+           R = winding resistance, J = inertia
+           B = viscous friction
+
+  Throttle plate dynamics:
+    Spring return to limp-home position (~7° open)
+    Two return springs for safety (redundancy)
+    Position sensors: dual Hall effect (APS_POS1, APS_POS2)
+
+  Calibration parameters:
+    KF_DRV_THR:     throttle characteristic (demand → position)
+    ETC_ACT:        actual throttle position
+    ETC_SP:         setpoint position
+    DIAG_THR:       throttle diagnostic thresholds (stuck, slow)
+
+  Failure modes:
+    - Spring failure: limp-home position maintained
+    - Motor failure: stays at last position or limp-home
+    - Sensor failure: detected by APS1 vs APS2 comparison
+    - Carbon buildup: throttle sticks, slow response</code></pre></div>
+
+<h2>31.11 Measurement Methodology &amp; Data Quality</h2>
+<p>Professional calibration depends on good measurements. This section covers how to acquire high-quality data and avoid common measurement pitfalls.</p>
+
+<h3>31.11.1 The Measurement Chain</h3>
+<p>Every measurement is a chain of components, each adding uncertainty:</p>
+<div class="code-block"><pre><code>  Measurement Chain:
+    Physical Quantity → Sensor → Signal Conditioning → ADC → 
+    Digital Filter → Calibration Equation → Displayed Value
+
+    Each link adds error:
+    Sensor:          non-linearity, hysteresis, drift, temperature
+    Signal cond:     amplifier offset, gain error, noise pickup
+    ADC:             quantization error (±0.5 LSB)
+    Digital filter:  phase lag, amplitude attenuation
+    Cal equation:    coefficient error, lookup quantization
+
+  Example: Temperature sensor chain
+    T_col actual → NTC thermistor → voltage divider → ADC (10-bit)
+    → lookup table → temperature display
+
+    Error budget:
+      Sensor tolerance:           ±1.5°C at 90°C
+      Voltage divider resistors:  ±0.5°C
+      ADC quantization (10-bit):  ±0.3°C
+      Lookup table interpolation: ±0.2°C
+      TOTAL (RSS):                ±1.6°C
+      TOTAL (worst case):         ±2.5°C</code></pre></div>
+
+<h3>31.11.2 Data Acquisition Best Practices</h3>
+<div class="table-wrap"><table><tr><th>Principle</th><th>Practice</th><th>Common Mistake</th></tr>
+<tr><td>Steady-state confirmation</td><td>Wait until all relevant signals stabilize before recording. Check dT/dt &lt; threshold for 3+ seconds.</td><td>Recording data while temperatures are still ramping → model mismatch.</td></tr>
+<tr><td>Sufficient sample size</td><td>Minimum 50 cycles per operating point for torque measurement. Minimum 200 cycles for knock threshold.</td><td>Taking 5-10 cycles and averaging. Statistics are meaningless with small n.</td></tr>
+<tr><td>Repeatability check</td><td>Repeat every 5th operating point. Variation should be &lt; 2× measurement uncertainty.</td><td>No repeat measurements. Cannot distinguish drift from real effects.</td></tr>
+<tr><td>Randomization</td><td>Randomize operating point order to avoid confounding drift with the calibration variable.</td><td>Running all low-load points first then high-load → time-of-day effects bias results.</td></tr>
+<tr><td>Sensor conditioning</td><td>Allow sensors to stabilize after power-on. Lambda sensors need 30+ seconds at operating temperature.</td><td>Starting calibration measurements 5 seconds after engine start (sensors not ready).</td></tr>
+<tr><td>Thermal stabilization</td><td>Oil and coolant must reach operating temperature (typically 85-95°C). Can take 10-30 minutes.</td><td>Calibrating on "cold" engine that has reached coolant temp but not oil temp → values shift when fully warm.</td></tr></table></div>
+
+<h3>31.11.3 Sampling Strategies for Calibration</h3>
+<div class="code-block"><pre><code>  Grid-based sampling (traditional):
+    Full factorial:  all combinations of all levels
+      5 speeds × 5 loads = 25 points
+      + 3 lambdas × 3 sparks = 9 × 25 = 225 points
+      + 2 cam positions × 2 EGR rates = 4 × 225 = 900 points
+      TOTAL: 900 steady-state points (impractical!)
+
+  Design of Experiments (DoE) — modern approach:
+    D-optimal design:  minimize the volume of the confidence
+                       ellipsoid of the model coefficients
+    Space-filling:     uniform coverage of the operating space
+                       (Latin Hypercube, Sobol sequences)
+    Model-based:       adaptive sampling guided by model uncertainty
+                       (add points where model uncertainty is highest)
+
+  Typical DoE plan for KFMIOP calibration:
+    Inputs:  N_ENG [1000-6500], RL_W [20-100%], LAM [0.8-1.1],
+             SPK [-10 to +5° from MBT], CAM [0-40°], EGR [0-15%]
+    Design:  Space-filling Latin Hypercube, 150 points
+    Model:   Polynomial response surface (quadratic with interactions)
+    
+  Model-based calibration workflow:
+    1. Design experiment (DoE software: CAMEO, ModelFront, MATLAB)
+    2. Execute on dyno (automated sequence, 150 points × 30s = 75 min)
+    3. Fit model (polynomial, Gaussian process, neural network)
+    4. Validate model (R² check, residual analysis)
+    5. Optimize (find optimal calibration targets within constraints)
+    6. Verify optimum on real engine (confirmatory runs)</code></pre></div>
+
+<h2>31.12 Error Propagation &amp; Measurement Uncertainty</h2>
+<p>A professional calibration engineer understands that every measurement has uncertainty, and that uncertainties compound through calculations. This is the foundation of robust calibration.</p>
+
+<h3>31.12.1 Types of Error</h3>
+<div class="code-block"><pre><code>  Systematic error (bias):
+    Same direction, reproducible.
+    Sources: sensor offset, calibration drift, zero error
+    Detection: cross-check with independent measurement
+    Cannot be reduced by averaging!
+    Example: MAF sensor reads 5% high due to contamination
+
+  Random error (noise):
+    Different direction each measurement.
+    Sources: electrical noise, vibration, flow turbulence
+    Reduction: averaging (standard error = σ / √n)
+    Example: MAF signal varies ±3 kg/h at steady state
+
+  Gross error (mistake):
+    Large, obvious error.
+    Sources: wrong sensor, wiring fault, data processing bug
+    Detection: plausibility checks, visualization
+    Example: temperature sensor connected to wrong channel
+
+  ISO GUM classification:
+    Type A: evaluated by statistical methods (repeated measurements)
+    Type B: evaluated by other means (spec sheet, calibration cert)</code></pre></div>
+
+<h3>31.12.2 Propagation of Uncertainty</h3>
+<p>When a calculated value depends on multiple measurements, their uncertainties combine:</p>
+<div class="code-block"><pre><code>  General formula (ISO GUM):
+    If y = f(x₁, x₂, ..., xₙ)
+    u_c(y) = √[ Σ (∂f/∂xᵢ)² × u(xᵢ)² + 2×Σ Σ (∂f/∂xᵢ)(∂f/∂xⱼ) × u(xᵢ,xⱼ) ]
+
+  Simplified rules for common operations:
+    Addition/Subtraction:  u(y) = √(u₁² + u₂² + ...)
+      y = x₁ + x₂  →  u(y) = √(u₁² + u₂²)
+      (uncertainties add in quadrature, NOT directly)
+
+    Multiplication/Division:  u_rel(y) = √(u_rel₁² + u_rel₂² + ...)
+      y = x₁ × x₂
+      u_rel(y) = u(y)/|y| = √((u₁/x₁)² + (u₂/x₂)²)
+
+    Powers:  u_rel(y) = |p| × u_rel(x)
+      y = x^p  →  u_rel(y) = |p| × u_rel(x)
+
+  Real calibration example — BMEP calculation:
+    BMEP = (2 × π × τ × 4) / V_disp    (4-stroke engine)
+    BMEP = 2 × π × TQ × n_cyl / V_disp for 4-stroke
+
+    Torque measurement uncertainty:  u(TQ) = ±2 Nm (dyno)
+    Displacement uncertainty:        u(V_disp) = ±0.01 L (spec)
+    BMEP uncertainty at 200 Nm, 2.0L:
+      u_rel(TQ) = 2/200 = 1%
+      u_rel(V_disp) = 0.01/2.0 = 0.5%
+      u_rel(BMEP) = √(1² + 0.5²) = 1.12%
+      u(BMEP) = 0.0112 × (2π × 200 × 4 / 2.0 × 10⁻³) ≈ 0.28 bar
+      BMEP = 12.57 ± 0.28 bar (95% confidence)
+
+  TORQUE_MAX safety margin application:
+    Measured max torque:      300 Nm
+    Measurement uncertainty:  ±6 Nm (2%)
+    Temperature variation:    ±9 Nm (3%, hot vs cold)
+    Production variation:     ±15 Nm (5%, engine-to-engine)
+    Combined uncertainty:     u = √(6² + 9² + 15²) = 18.6 Nm
+    TORQUE_MAX = 300 + 2 × 18.6 = 337 Nm (95% confidence limit)
+    Final calibrated TORQUE_MAX = 340 Nm</code></pre></div>
+<div class="note-box"><em>NOTE: This uncertainty analysis is exactly what goes into the safety case validation for TORQUE_MAX, TQ_MON_THRESH, and N_TURBO_MAX. The monitoring thresholds must account for measurement uncertainties to avoid false faults while maintaining safety coverage.</em></div>
+
+<h3>31.12.3 Tolerance Stacking in Calibration</h3>
+<p>Multiple calibration parameters with individual tolerances combine to produce a system-level variation. Understanding this is essential for setting diagnostic thresholds and safety limits.</p>
+<div class="code-block"><pre><code>  Tolerance stacking methods:
+    Worst-case (WC):   T_total = Σ T_i  (all tolerances at limit)
+                       Very conservative, expensive
+    Root-sum-square (RSS):  T_total = √(Σ T_i²)
+                             Statistical, 68% confidence
+    Modified RSS (MRSS):    T_total = C × √(Σ T_i²) 
+                             C = 1.5-2.0 for 95-99.7% confidence
+    Monte Carlo:       Simulate 10,000+ random builds
+                       Most accurate, captures non-normal distributions
+
+  Example — Fuel system tolerance stack:
+    Parameter                    Tolerance     Distribution
+    ──────────────────────────────────────────────────────
+    KF_INJ_ST_FLO (flow)         ±2%           Normal
+    KF_INJ_DT (dead time)        ±0.05 ms      Normal
+    KFP_RAIL_BEDN (pressure)     ±3 bar        Normal
+    Fuel density (temperature)   ±1.5%         Uniform
+    MAF sensor accuracy          ±2%           Normal
+
+    Combined AFR uncertainty:
+    WC:     2 + 1 + 2 + 1.5 + 2 = 8.5% (too conservative)
+    RSS:    √(2² + 1² + 2² + 1.5² + 2²) = 3.9% (too optimistic)
+    MRSS:   1.5 × 3.9% = 5.9% (reasonable, ~99% coverage)
+    Monte Carlo: 95% of builds within ±5.2% (most accurate)
+
+    This means: a calibrated LAM_SP = 1.00 results in actual
+    lambda ranging from 0.948 to 1.052 across the production fleet
+    at the 95% confidence level.
+    The calibrator must ensure this range stays within the
+    catalyst window for emissions compliance.</code></pre></div>
+
+<h2>31.13 Calibration Optimization Methods</h2>
+<p>Calibration is fundamentally an optimization problem: find the parameter values that maximize performance while satisfying constraints. This section covers the mathematical optimization methods every calibrator should know.</p>
+
+<h3>31.13.1 The Calibration Optimization Problem</h3>
+<div class="code-block"><pre><code>  Formal statement:
+    Minimize:   J(x) = w₁ × f₁(x) + w₂ × f₂(x) + ...
+    Subject to: gᵢ(x) ≤ 0    (inequality constraints)
+                hⱼ(x) = 0    (equality constraints)
+                x_lower ≤ x ≤ x_upper  (bounds)
+
+    Where:  x = calibration parameters (spark, lambda, cam, ...)
+            J = cost function (BSFC + NOx + HC + ...)
+            f₁ = objective 1 (e.g., BSFC)
+            f₂ = objective 2 (e.g., NOx emissions)
+            w₁ = weight (relative importance)
+            gᵢ = constraint (e.g., T_exhaust &lt; 950°C)
+
+  Example — full load calibration:
+    Variables:  spark advance, lambda, cam timing
+    Minimize:   BSFC (brake specific fuel consumption)
+    Subject to: NOx &lt; limit, HC &lt; limit, PN &lt; limit
+                T_exhaust &lt; 950°C, knock margin &gt; 3°
+                P_cyl_max &lt; 120 bar, dP/dt_max &lt; 10 bar/°CA
+    Bounds:     spark [-10, +5° from MBT], lambda [0.80, 1.00]
+                cam [0, 40°], WG duty [0, 100%]</code></pre></div>
+
+<h3>31.13.2 Response Surface Methodology (RSM)</h3>
+<p>The most practical method for production calibration optimization:</p>
+<div class="code-block"><pre><code>  RSM workflow:
+    1. Design experiment (DoE) — select test points in parameter space
+    2. Run engine at each point, measure responses (BSFC, NOx, HC, ...)
+    3. Fit response surface model to measurement data:
+       ŷ(x) = β₀ + Σβᵢxᵢ + Σβᵢᵢxᵢ² + ΣΣβᵢⱼxᵢxⱼ
+
+    4. Validate model (R², Q² cross-validation, residual plots)
+    5. Optimize over the response surface (analytical or numerical)
+    6. Verify optimum with confirmatory runs on real engine
+
+  Second-order polynomial (most common):
+    ŷ = β₀ + β₁x₁ + β₂x₂ + β₁₁x₁² + β₂₂x₂² + β₁₂x₁x₂
+
+    This is a quadratic surface in the parameters.
+    The optimum is found where ∂ŷ/∂x₁ = ∂ŷ/∂x₂ = 0.
+
+  Example — spark and lambda optimization:
+    BSFC model:   BSFC = 240 - 3×SPK - 2×LAM + 0.1×SPK² + 5×LAM²
+    (simplified quadratic, actual models have more terms)
+    ∂BSFC/∂SPK = -3 + 0.2×SPK = 0  → SPK_opt = 15° (optimal)
+    ∂BSFC/∂LAM = -2 + 10×LAM = 0    → LAM_opt = 0.2 (but range 0.8-1.0)
+
+    Constrained optimum (LAM ≥ 0.85):
+    At LAM=0.85:  ∂BSFC/∂SPK = 0 → SPK = 15°
+    BSFC = 240 - 45 - 1.7 + 22.5 + 3.6 = 219 g/kWh
+
+    This is a stationary point — the constrained optimum
+    is on the constraint boundary, not at the unconstrained
+    optimum (which was LAM=0.2, physically impossible).</code></pre></div>
+
+<h3>31.13.3 Multi-Objective Optimization &amp; Pareto Fronts</h3>
+<p>Real calibration always involves competing objectives — efficiency vs. emissions, power vs. durability, drivability vs. fuel economy.</p>
+<div class="code-block"><pre><code>  Pareto optimality:
+    A solution x* is Pareto-optimal if no other solution
+    exists that improves one objective without worsening another.
+
+  Pareto front visualization:
+    BSFC [g/kWh]  vs  NOx [g/kWh]  at a single operating point:
+
+                  NOx
+                  ↑
+       High NOx   ················
+       Low BSFC   ·    ·    ·
+                  ·        ·         ← Pareto front
+                  ·           ·       (all optimal trade-offs)
+       Low NOx    ·              ·
+       High BSFC  ··················→ BSFC
+
+    Points INSIDE the front:  sub-optimal (can improve both)
+    Points ON the front:      optimal (must trade off)
+    Points OUTSIDE:           infeasible (cannot achieve)
+
+  Calibration applications:
+    Full load:      Power vs. BSFC vs. T_exhaust vs. knock margin
+    Part load:      BSFC vs. NOx vs. HC vs. combustion noise
+    Cold start:     Start time vs. HC emissions vs. catalyst heating
+    Transient:      Response time vs. overshoot vs. emissions spike
+
+  Weighted sum method:
+    Convert to single objective:  J = w₁×BSFC + w₂×NOx
+    Different weights trace the Pareto front.
+    Each calibration variant (EU, US, China, Japan) may have
+    different weights reflecting different regulatory priorities.</code></pre></div>
+
+<h3>31.13.4 Gradient Descent &amp; Numerical Optimization</h3>
+<p>When the response surface is too complex for analytical optimization, numerical methods are used.</p>
+<div class="code-block"><pre><code>  Gradient descent (steepest descent):
+    x_{k+1} = x_k - α × ∇J(x_k)
+
+    Where:  α = step size (learning rate)
+            ∇J = gradient of cost function
+
+    How it works:
+    1. Start at initial guess x₀
+    2. Compute gradient (direction of steepest increase)
+    3. Take a step in the opposite direction
+    4. Repeat until gradient ≈ 0
+
+  Practical calibration use:
+    Model-based calibration tools (CAMEO, ModelFront) use
+    gradient-based methods internally. The calibrator provides
+    the model, weights, and constraints; the tool finds the optimum.
+
+  Common pitfalls for calibrators:
+    - Local vs. global optimum:  multiple local minima exist
+      (different spark/λ trade-offs). Use multi-start or global
+      optimization to find the true global optimum.
+    - Extrapolation:  optimizer may suggest points outside
+      the calibrated range of the model. Always validate
+      extrapolated optima on the real engine.
+    - Model mismatch:  the optimum on the model may not match
+      the real engine optimum if the model is inaccurate.
+      This is why confirmatory runs are essential.</code></pre></div>
+
+<h2>31.14 System Identification for Calibration</h2>
+<p>System identification is the process of building mathematical models from measured data. It is the foundation of model-based calibration and transient calibration.</p>
+
+<h3>31.14.1 Step Response Testing</h3>
+<p>The simplest and most common method for understanding system dynamics:</p>
+<div class="code-block"><pre><code>  Step test procedure:
+    1. Stabilize system at steady operating point
+    2. Apply a step change to the input (actuator)
+    3. Record the output (sensor) response
+    4. Analyze the response curve to extract model parameters
+
+  First-order step response analysis:
+    y(t) = K × (1 - e^-(t-τd)/τ) × u_step
+
+    Parameters to extract:
+      K = gain (steady-state change / input change)
+      τd = dead time (time before output first changes)
+      τ = time constant (time to reach 63% of final value)
+
+    Graphical method:
+      ┌──── y(t)
+      │     ┌────────────── K (steady state)
+      │    /
+      │   /    63% of K
+      │  /
+      │ / ← τd
+      ┌/───────────────────→ t
+        |--τd--|
+               |---- τ ----|
+
+  MG1 step test examples:
+    System              Input Step          Output Measured     τ (typical)
+    ──────────────────────────────────────────────────────────────────
+    Boost control       WG duty 40→60%      Boost pressure      0.3-1.0 s
+    Lambda control      Inj time +10%       LAM_PRE_CAT         0.1-0.4 s
+    ETC throttle        Demand 10→30%       ETC_ACT             0.05-0.15 s
+    Cam phaser          PWM 30→60%          CAM_ACT_IN          0.1-0.5 s
+    Fuel pressure       PCV duty change     P_RAIL              0.05-0.2 s
+    Catalyst heating    Spark retard 10°    OT_CAT rise         2-10 s
+    Coolant warm-up     Engine start        T_COL rise          30-120 s
+
+  Second-order response (underdamped):
+    y(t) = K × [1 - e^(-ζωnt)/√(1-ζ²) × sin(ωd×t + φ)]
+
+    Parameters: ζ (damping ratio), ωn (natural frequency)
+    ζ &lt; 1: underdamped (oscillates), ζ = 1: critically damped
+    ζ &gt; 1: overdamped (slow, no oscillation)
+    
+    Used for: throttle dynamics, boost pressure, cam phasers</code></pre></div>
+
+<h3>31.14.2 Frequency Response Testing</h3>
+<p>For systems where step testing gives incomplete information (non-minimum phase, resonance):</p>
+<div class="code-block"><pre><code>  Frequency response method:
+    1. Apply sinusoidal input at frequency ω
+    2. Measure output amplitude and phase shift
+    3. Sweep frequencies to build Bode plot
+    4. Fit transfer function to Bode plot data
+
+  Bode plot interpretation:
+    Gain [dB]    │   -20 dB/decade slope = first order
+        0 ──────┤───────  (low frequencies)
+                │        \
+                │         \  -20 dB/dec
+                │          \
+                └───────────→ log ω
+                         1/τ  (corner frequency)
+
+    Phase [°]   │
+         0 ─────┤───────
+                │        \
+         45 ────┤         \  -45°/decade
+                │          \
+         90 ────┤           └──→ log ω
+
+    At ω = 1/τ:  gain = -3 dB, phase = -45°
+    This is the characteristic of a first-order system.
+
+  Calibration relevance:
+    The lambda PI controller gains must be tuned for the
+    combined dynamics of: injector → engine → exhaust transport
+    → lambda sensor → sensor filter.
+    The dominant time constant is the exhaust transport delay
+    (depends on exhaust flow rate, which varies with RPM and load).
+    This is why KFPI_LAM is gain-scheduled (different gains at
+    different operating points).</code></pre></div>
+
+<h3>31.14.3 Transfer Function Fitting from Data</h3>
+<div class="code-block"><pre><code>  Common transfer function structures for engine systems:
+
+    First-order plus dead time (FOPDT):
+      G(s) = K × e^(-τd × s) / (τ × s + 1)
+      Used for: lambda control, temperature, boost (simplified)
+
+    Second-order:
+      G(s) = K × ωn² / (s² + 2ζωn × s + ωn²)
+      Used for: throttle, cam phaser, boost (detailed)
+
+    Integrator plus delay:
+      G(s) = K × e^(-τd × s) / s
+      Used for: catalyst temperature (heat integration),
+                fuel accumulation
+
+  Parameter fitting (least squares):
+    For FOPDT model:  minimize Σ(y_measured - y_model)²
+    Over parameters:  K, τ, τd
+
+    Practical tool:  MATLAB System Identification Toolbox,
+                     or even Excel Solver for simple cases
+
+  MG1 calibration engineers need this for:
+    - Determining KFPI_LAM gains (plant time constant tells you
+      the integral time Ti = τ, Kp = τ/(K × T_settle))
+    - Setting TQ_MON_TIMEOUT (must be longer than plant response
+      time to avoid false faults, shorter than critical time)
+    - Calibrating KF_FILM_TAU (fuel film evaporation time constant
+      extracted from lambda step response during transient)</code></pre></div>
+
+<h2>31.15 Advanced Control Concepts</h2>
+
+<h3>31.15.1 Feedforward Control Design</h3>
+<p>Feedforward control is essential for good transient response. The feedback controller handles errors; the feedforward handles the known dynamics.</p>
+<div class="code-block"><pre><code>  Feedforward + Feedback structure:
+    u_total = u_FF + u_FB
+
+    u_FF = G_FF^-1 × r  (inverse plant model × desired response)
+    u_FB = PI_controller × (r - y)  (error correction)
+
+    If the feedforward model is perfect: u_FB = 0
+    If not perfect: u_FB corrects the residual error
+
+  MG1 feedforward examples:
+    Boost control:
+      u_FF = KFPWM_WG(N_ENG, RL_W)  (base duty from table)
+      u_FB = PID(PSP_BOOS - BOOS_ACT)  (PI correction)
+
+    Lambda control:
+      u_FF = KFLAMBTS(N_ENG, RL_W)  (base fuel target)
+      u_FB = PI(LAM_SP - LAM_ACT)  (lambda PI correction)
+      u_FF_trans = KFLMD_LAM (transient enrichment from pedal)
+
+    Camshaft control:
+      u_FF = KFCAM_SP(N_ENG, RL_W)  (target cam position)
+      u_FB = PID(CAM_SP - CAM_ACT)  (cam PI correction)
+
+  Calibration design rule:
+    Make the feedforward as accurate as possible (this is the
+    steady-state calibration). The feedback should only need
+    to compensate for: component variation, aging, environmental
+    changes, and model error.
+    If the feedback term is large at steady state, the
+    feedforward needs re-calibration.</code></pre></div>
+
+<h3>31.15.2 Gain Scheduling</h3>
+<p>Engine systems are highly nonlinear — their dynamics change dramatically across the operating range. Gain scheduling adapts the controller gains to the current operating condition.</p>
+<div class="code-block"><pre><code>  Gain scheduling principle:
+    Kp(N_ENG, RL_W) = table look up based on operating point
+    Ki(N_ENG, RL_W) = table look up based on operating point
+
+    The controller structure is LINEAR, but the gains change
+    with the operating point, making the overall system
+    effectively nonlinear.
+
+  Why gain scheduling is needed for engines:
+    Operating Point      Plant Gain (K)   Time Constant (τ)
+    ──────────────────────────────────────────────────────
+    Idle (800 RPM)       Low fuel flow     Slow (0.5s)
+    Cruise (2000 RPM)    Medium flow       Medium (0.2s)
+    Full load (5500 RPM) High fuel flow    Fast (0.08s)
+
+    Fixed gains at idle:      work fine
+    Fixed gains at full load: unstable (too high gain → oscillation)
+    Fixed gains for full load at idle: sluggish (too low gain)
+
+    Therefore: gain scheduling is MANDATORY for engine control.
+
+  MG1 gain-scheduled parameters:
+    KFPI_LAM(N_ENG, RL_W):  PI gains for lambda control
+    KP_BOOS(N_ENG, RL_W):   boost control proportional gain
+    KI_BOOS(N_ENG, RL_W):   boost control integral gain
+    KP_CAM_IN(N_ENG, RL_W): intake cam proportional gain
+    KI_CAM_IN(N_ENG, RL_W): intake cam integral gain
+
+  Calibration methodology for gain scheduling:
+    1. Tune gains at 5-8 representative operating points
+    2. Interpolate between them (bilinear interpolation in ECU)
+    3. Verify at intermediate points
+    4. Verify at extreme points (high altitude, cold, hot)
+    5. Verify during transients (passing through gain transitions)</code></pre></div>
+
+<h3>31.15.3 Model Predictive Control (MPC) — Overview for Calibrators</h3>
+<p>MPC is increasingly used in MG1 for transient coordination (torque, air, fuel, spark). While the MPC algorithm is not directly calibrated (it is code-generated), the constraint weights and horizons affect calibration.</p>
+<div class="code-block"><pre><code>  MPC concept (simplified):
+    1. Use plant model to predict future response
+    2. Find control sequence that minimizes cost over horizon
+    3. Apply only the first control action
+    4. Repeat at next time step with updated measurements
+
+  MPC cost function:
+    J = Σ(y_pred[k+i] - r[k+i])² × Q  +  Σ(Δu[k+i])² × R
+        (tracking error)                  (control effort)
+
+    Subject to:  u_min ≤ u ≤ u_max
+                 Δu_min ≤ Δu ≤ Δu_max
+                 y_min ≤ y ≤ y_max
+
+  Where:
+    Np = prediction horizon (how far we look ahead)
+    Nc = control horizon (how many future moves we optimize)
+    Q = output weight (importance of tracking)
+    R = input weight (penalty on actuator movement)
+
+  MG1 applications:
+    - Torque coordination (simultaneous control of throttle,
+      spark, lambda, cam to meet torque demand)
+    - Transient lambda control (coordinate fuel, throttle,
+      and spark during tip-in to minimize emissions spike)
+    - Boost pressure control (coordinate WG and throttle
+      for rapid response without overshoot)
+
+  Calibration parameters that affect MPC behavior:
+    - Rate limits (actuator constraints: how fast can throttle move)
+    - Output targets (lambda targets, torque limits)
+    - Constraint priorities (emissions vs. drivability vs. economy)
+    - These are typically exposed as higher-level calibration
+      parameters that influence the MPC weightings.</code></pre></div>
+
+<h2>31.16 Mechanical &amp; Electrical Fundamentals</h2>
+
+<h3>31.16.1 Torque, Power &amp; Work</h3>
+<p>The fundamental mechanical relationships that every calibration engineer must know:</p>
+<div class="code-block"><pre><code>  Torque (τ) = Force × Moment arm  [Nm]
+  Power (P) = Torque × Angular velocity  [W]
+
+    P = τ × ω = τ × (2π × N_ENG / 60)  for engine speed N_ENG in RPM
+
+    Example: 300 Nm at 5500 RPM
+      P = 300 × 2π × 5500/60 = 172,788 W = 172.8 kW = 232 hp
+
+  Brake Mean Effective Pressure (BMEP):
+    BMEP = 2π × τ × n_r / V_disp
+    where n_r = number of crank revolutions per power stroke
+          n_r = 2 for 4-stroke engine
+
+    For an engine: BMEP = 2π × τ × 4 / V_disp
+    (the factor of 4 comes from: 2 rev/cycle × 2 for total engine)
+
+    Example: 300 Nm from 2.0L engine
+      BMEP = 2π × 300 × 4 / (2.0 × 10⁻³) = 3,769,911 Pa = 18.85 bar
+
+  Friction Mean Effective Pressure (FMEP):
+    FMEP = BMEP_IMEP - BMEP_BMEP
+    where IMEP = indicated mean effective pressure (from cylinder pressure)
+
+    FMEP at 2000 RPM:   ~0.5-1.0 bar (warm engine)
+    FMEP at cold start: ~1.5-3.0 bar (higher oil viscosity)
+    FMEP at 6500 RPM:   ~1.5-2.5 bar  (higher rubbing speed)
+
+  Specific fuel consumption:
+    BSFC = ṁ_fuel / P  [g/kWh]
+    Typical BSFC at best point: 210-240 g/kWh (SI engine)
+    Lower BSFC = higher efficiency
+
+    Example: 15 kg/h fuel, 50 kW power
+      BSFC = 15000 / 50 = 300 g/kWh
+
+    Brake thermal efficiency:
+    η_brake = P / (ṁ_fuel × LHV) = 3600 / (BSFC × LHV)
+    where LHV = lower heating value of fuel ≈ 43 MJ/kg for gasoline
+
+    Example: BSFC = 240 g/kWh
+      η = 3600 / (0.240 × 43000) = 0.349 = 34.9%</code></pre></div>
+
+<h3>31.16.2 Friction &amp; Losses</h3>
+<p>Engine friction is a major calibration consideration — it affects idle speed, fuel economy, and cold-start behavior.</p>
+<div class="code-block"><pre><code>  Sources of engine friction:
+    Component              % of total    Characteristics
+    ─────────────────────────────────────────────────────
+    Piston rings           40-50%        Highest at TDC/BDC
+    Piston skirt           15-25%        Side load from connecting rod
+    Bearings (main + rod)  10-20%        Hydrodynamic, low at speed
+    Valve train            5-10%         Cam/follower, timing chain
+    Oil pump               2-5%          Parasitic, pressure-dependent
+    Water pump             1-3%          Low, constant
+    Alternator             1-3%          Electrical load dependent
+
+  Stribeck curve — friction vs. speed:
+    μ (friction coefficient)
+    │
+    │  Mixed    │ Hydrodynamic
+    │  friction │ (full film)
+    │ ╱         │
+    │╱          │
+    └──────────────────→ Speed
+
+    Boundary (low speed, high load):  metal-to-metal contact
+    Mixed:  partial film, some contact
+    Hydrodynamic:  full oil film, μ increases with speed
+
+  Calibration relevance:
+    - Idle speed must be high enough to avoid boundary friction
+      (rough running). Typical warm idle: 650-750 RPM.
+    - Cold idle (N_IDLE_COLD) is higher (900-1200 RPM) because
+      oil viscosity is higher, increasing friction.
+    - DFSO (deceleration fuel shut-off) relies on engine friction
+      to decelerate the vehicle — if friction is too low, braking
+      feel changes. Calibrated via KFLMD_DFSO.
+    - ISCV_DUTY / throttle opening at idle must overcome the
+      total engine friction at the target idle speed.</code></pre></div>
+
+<h3>31.16.3 Electrical Fundamentals for Sensor Circuits</h3>
+<div class="code-block"><pre><code>  Basic electrical relationships for sensor circuits:
+
+    Ohm's law:        V = I × R
+    Power:            P = V × I = I² × R = V² / R
+    Voltage divider:  V_out = V_in × R₂ / (R₁ + R₂)
+                      (used for NTC temperature sensors)
+
+    RC filter (low-pass):  f_c = 1 / (2π × R × C)
+      Cutoff frequency (-3 dB point)
+      Used for anti-aliasing and noise filtering
+
+  Common sensor circuits in MG1:
+
+    NTC temperature sensor (coolant, intake air, oil):
+      R(T) = R₀ × exp(B × (1/T - 1/T₀))
+      B = temperature coefficient (typical: 3000-4000 K)
+      R₀ = resistance at reference temperature (25°C)
+      Nonlinear: must be linearized in calibration (lookup table)
+
+    Hall effect sensor (crank, cam position):
+      V_out = K_H × I × B × sin(θ)
+      Digital output (0/5V) after comparator
+      Used for position sensing, engine speed
+
+    Piezoresistive pressure sensor (MAP, fuel rail):
+      R(P) = R₀ × (1 + π × P)
+      Wheatstone bridge configuration:
+        V_out = V_in × (ΔR / R) = V_in × π × P
+
+    Reluctance sensor (crank speed — older systems):
+      V_out = -N × dφ/dt   (Faraday's law)
+      Output amplitude varies with speed (no signal at standstill)
+      MG1 uses Hall effect primarily</code></pre></div>
+
+<h3>31.16.4 PWM Actuator Physics</h3>
+<div class="code-block"><pre><code>  Pulse Width Modulation (PWM) is how the ECU drives actuators:
+
+    Duty cycle:       D = t_on / (t_on + t_off) × 100%
+    Average voltage:  V_avg = D × V_battery
+    Average current:  I_avg = (V_avg - V_BEMF) / R_winding
+
+  PWM actuators in MG1:
+    Actuator            PWM Frequency    Purpose
+    ──────────────────────────────────────────────────
+    Wastegate solenoid  100-300 Hz       Boost pressure control
+    Cam phaser solenoid 200-400 Hz       VVT position control
+    Fuel PCV            50-200 Hz        Rail pressure regulation
+    EGR valve           100-300 Hz       EGR rate control
+    Electric thermostat  20-50 Hz        Coolant temperature
+    Cooling fan         20-100 Hz        Fan speed control (if PWM)
+    Injectors           Single shot      Not PWM (pulse width)
+
+  PWM duty-to-physical relationship:
+    Wastegate:  D=0% → WG fully open (spring pressure, ~0.2 bar)
+                D=100% → WG fully closed (max boost)
+    Cam phaser: D=0% → park position (full retard)
+                D=50% → null (hold position)
+                D=100% → full advance
+    Fuel PCV:   D=0% → PCV closed (rail pressure rises)
+                D=100% → PCV open (rail pressure drops)
+
+  Physical effects on calibration:
+    - Hydraulic lag: the PWM signal must overcome fluid inertia
+      in the actuator. This adds phase lag to the system.
+    - Dither: small PWM amplitude modulation keeps the spool
+      valve moving to prevent sticking (important for WG).
+    - Frequency selection: too low → visible pressure ripple.
+      Too high → eddy current losses in solenoid, overheating.
+      The ECU's PWM frequency is typically fixed by the
+      function software, not calibrated.</code></pre></div>
+
+<h2>31.17 Professional Calibration Workflow &amp; Methodology</h2>
+<p>This section integrates all the preceding physics and mathematics into a systematic professional workflow for calibration engineering.</p>
+
+<h3>31.17.1 The Calibration V-Model</h3>
+<div class="code-block"><pre><code>  The V-Model for calibration projects:
+
+    Requirements
+        │
+        ▼
+    System Design ──────────────────────────┐
+        │                                   │
+        ▼                                   ▼
+    Component Calibration ──► Integration ──► Vehicle Validation
+        │                                   │
+        ▼                                   ▼
+    Base Calibration ◄────── Testing ◄─────── Calibration Release
+
+  Each phase has specific deliverables:
+    Phase 1 — Base Calibration:
+      - Sensor characterization (MAF, MAP, temperature)
+      - Actuator characterization (throttle, injectors, WG)
+      - Base air charge model (KF_VE, KFLHFM)
+      - Base torque model (KFMIOP, KFMIRL)
+
+    Phase 2 — Steady-State Calibration:
+      - KFZWOP (MBT timing)
+      - KFLAMBTS (lambda targets)
+      - KFCAM_IN/EX (cam timing)
+      - KFPWM_WG (wastegate duty)
+
+    Phase 3 — Transient Calibration:
+      - Tip-in/tip-out response
+      - Cold start & warm-up
+      - Catalyst heating
+      - Idle speed control
+
+    Phase 4 — OBD & Diagnostics:
+      - Catalyst monitor calibration
+      - Misfire detection calibration
+      - Oxygen sensor diagnosis
+      - Fuel system monitoring
+
+    Phase 5 — Vehicle Validation:
+      - Emissions certification
+      - Drivability assessment
+      - OBD demonstration
+      - Thermal validation
+      - Altitude testing</code></pre></div>
+
+<h3>31.17.2 Design of Experiments Planning Checklist</h3>
+<div class="code-block"><pre><code>  Before starting any calibration campaign:
+    □ Define objectives clearly (minimize BSFC? meet emissions?)
+    □ Identify all factors (spark, lambda, cam, EGR, etc.)
+    □ Define operating range (speeds, loads, temperatures)
+    □ Identify constraints (knock limit, T_exhaust, P_cyl_max)
+    □ Select DoE type (full factorial, space-filling, D-optimal)
+    □ Estimate test time (points × stabilization time)
+    □ Prepare measurement chain (sensors, DAQ, checks)
+    □ Define quality criteria (R², repeatability, residual limits)
+
+  During the test:
+    □ Randomize point order (avoid time bias)
+    □ Monitor sensor health (drift, response time)
+    □ Take reference measurements (repeat every Nth point)
+    □ Log environmental conditions (T_amb, P_amb, humidity)
+    □ Watch for unexpected events (knock, misfire, surge)
+
+  After the test:
+    □ Check data quality (outliers, missing points, trends)
+    □ Fit model, check R² and residuals
+    □ Validate model (cross-validation or separate test data)
+    □ Run optimizer (respect constraints)
+    □ Verify optimum on engine (confirmatory runs)
+    □ Document results (what worked, what didn't, lessons)</code></pre></div>
+
+<h3>31.17.3 Diagnosing Common Calibration Problems</h3>
+<div class="table-wrap"><table><tr><th>Symptom</th><th>Likely Root Cause</th><th>Physics/Math Principle</th><th>Action</th></tr>
+<tr><td>Steady-state lambda oscillates</td><td>PI gains too high (Kp or Ki)</td><td>Closed-loop stability limit. Loop gain &gt; 1 at plant's phase crossover frequency.</td><td>Reduce KFPI_LAM gains. Check transport delay (exhaust lag) — longer delay requires lower gains.</td></tr>
+<tr><td>Boost overshoots target on tip-in</td><td>Integrator windup in boost PI</td><td>Integrator accumulates during turbo lag, overshoots when boost arrives.</td><td>Reduce KI_BOOS, enable anti-windup, check feedforward (KFPWM_WG) accuracy.</td></tr>
+<tr><td>Torque monitoring fault on tip-out</td><td>TQ_MON_THRESH too tight</td><td>Transient torque dip exceeds monitoring threshold. Plant dynamics faster than threshold allows.</td><td>Increase TQ_MON_TIMEOUT or TQ_MON_THRESH. Or calibrate transient fuel/spark to reduce torque dip.</td></tr>
+<tr><td>Cold start HC spike too high</td><td>Wall film dynamics incorrect</td><td>KF_FILM_X and KF_FILM_TAU wrong for cold temperature. Fuel film on cold walls doesn't evaporate.</td><td>Recalibrate fuel film parameters at cold temperatures. Increase injection mass during first cycles.</td></tr>
+<tr><td>Idle speed hunts (oscillates)</td><td>Idle PI gains too high, or throttle dead band wrong</td><td>Phase margin too low at idle speed. Transport delay in air path creates instability.</td><td>Reduce KP_IDLE, KI_IDLE. Check throttle closed position calibration.</td></tr>
+<tr><td>Model R² too low</td><td>Missing factor, nonlinearity, or poor data quality</td><td>Variance unexplained. Either model structure is wrong or measurement noise too high.</td><td>Check for missing interaction terms. Verify measurement repeatability. Add more test points.</td></tr>
+<tr><td>Different results on different dynos</td><td>Measurement system bias</td><td>Systematic error differs between facilities. Each measurement chain has its own calibration.</td><td>Cross-calibrate dynos with reference engine. Document measurement uncertainty per facility.</td></tr>
+<tr><td>Knock at high load but not on dyno</td><td>Higher intake temperature on road</td><td>Intake temperature affects end-gas autoignition. Road: hotter engine bay, heat soak.</td><td>Calibrate knock thresholds with expected worst-case intake temperature. Test in hot weather.</td></tr></table></div>
+
+<h2>31.18 Interpolation &amp; Table Lookup Methods</h2>
+<p>Every calibration map in MG1 — from KFMIOP torque curves to KFZWOP spark tables — is stored as discrete data points. The ECU must interpolate between these points to produce a value at any arbitrary operating condition. Understanding how interpolation works is essential for knowing how fine your breakpoint grid needs to be and when you can trust the result.</p>
+
+<h3>31.18.1 Linear Interpolation (1D Curves)</h3>
+<p>A 1D curve maps one input (e.g., engine speed) to one output (e.g., torque). Between breakpoints, the ECU draws a straight line:</p>
+<div class="code-block"><pre><code>  Given two points (x₁, y₁) and (x₂, y₂), the value at x is:
+
+      y = y₁ + (y₂ - y₁) × (x - x₁) / (x₂ - x₁)
+
+  Example — KFMIOP torque at 2250 RPM:
+    Breakpoints:      2000 RPM → 180 Nm  (x₁=2000, y₁=180)
+                      2500 RPM → 220 Nm  (x₂=2500, y₂=220)
+
+    At 2250 RPM:  y = 180 + (220-180) × (2250-2000) / (2500-2000)
+                  y = 180 + 40 × 250/500 = 180 + 20 = 200 Nm
+
+  The interpolation is piecewise linear — each segment between
+  breakpoints is an independent straight line.</code></pre></div>
+<p><strong>Calibration significance: </strong>If the engine's true torque curve has significant curvature (e.g., near torque peak), a coarse breakpoint grid will introduce interpolation error. The calibrator must add breakpoints where the function changes rapidly (high curvature) and can use fewer points where it is linear.</p>
+
+<h3>31.18.2 Bilinear Interpolation (2D Tables)</h3>
+<p>2D tables map two inputs to one output — for example, KFZWOP(spark) = f(N_ENG, RL_W). The ECU performs bilinear interpolation: two 1D interpolations on one axis, then one 1D interpolation on the other axis.</p>
+<div class="code-block"><pre><code>  Given a 2D grid with axes x (speed) and y (load):
+
+      f(x₁,y₁) ───── f(x₂,y₁)        Step 1: Interpolate along x-axis
+        │               │               at y₁ and y₂:
+        │               │                 f(x,y₁) = f(x₁,y₁) + (f(x₂,y₁)-f(x₁,y₁)) × (x-x₁)/(x₂-x₁)
+        │               │                 f(x,y₂) = f(x₁,y₂) + (f(x₂,y₂)-f(x₁,y₂)) × (x-x₁)/(x₂-x₁)
+      f(x₁,y₂) ───── f(x₂,y₂)
+                                      Step 2: Interpolate between y₁ and y₂:
+                                        f(x,y) = f(x,y₁) + (f(x,y₂)-f(x,y₁)) × (y-y₁)/(y₂-y₁)
+
+  The ECU finds the four grid points surrounding the operating
+  point and applies this two-step interpolation.</code></pre></div>
+<p><strong>Calibration significance: </strong>The breakpoint distribution should follow the function's gradient. Where torque changes rapidly with load (e.g., near full load), use more load breakpoints. Where it changes slowly (e.g., idle to low load), fewer suffice. A well-designed breakpoint grid is as important as the table values themselves.</p>
+
+<h3>31.18.3 Extrapolation &amp; Edge Behavior</h3>
+<p>When the operating point falls outside the defined breakpoint range, the ECU must extrapolate. MG1 typically uses one of two strategies:</p>
+<div class="code-block"><pre><code>  Strategy 1 — Clamp (most common):
+      If x &lt; x_min:   y = y_min  (use first grid value)
+      If x &gt; x_max:   y = y_max  (use last grid value)
+
+  Strategy 2 — Extend slope:
+      If x &lt; x_min:   y = y₁ + (y₂-y₁) × (x - x₁) / (x₂-x₁)
+                       using the first two breakpoints
+      If x &gt; x_max:   same using the last two breakpoints
+
+  MG1 uses clamp for most torque and limit tables (safe default).
+  Extend slope is used for some diagnostic thresholds where a
+  trend must continue beyond the calibrated range.</code></pre></div>
+<p><strong>Calibration significance: </strong>Always check the edge behavior of your tables during calibration validation. If the engine operates at a point near or beyond the breakpoint limits, the clamp value may cause an abrupt torque step or diagnostic threshold crossing. Ensure the outer breakpoints cover all plausible operating conditions.</p>
+
+<h3>31.18.4 Breakpoint Design Rules of Thumb</h3>
+<div class="code-block"><pre><code>  General guidelines for breakpoint placement:
+    - Use 8-12 breakpoints per axis for engine speed
+    - Use 6-10 breakpoints per axis for load
+    - Place more points where the function curvature is highest
+    - Avoid extreme ratio between adjacent breakpoints (&gt;3:1)
+    - Ensure monotonic breakpoints (strictly increasing)
+    - Cover at least ±10% beyond expected operating range
+    - Consider logarithmic spacing for exponential relationships
+      (e.g., temperature sensors, fuel vapor pressure)
+
+  Example — good vs. poor breakpoint distribution:
+    Poor:    [500, 1000, 2000, 4000, 8000]  — too sparse near peak torque
+    Better:  [500, 1000, 1500, 2000, 2500, 3000, 4000, 5000, 6500]
+              — tighter spacing in the mid-range where torque varies most</code></pre></div>
+
+<h2>31.19 Boolean Logic &amp; State Machines</h2>
+<p>MG1 function descriptions are full of enable conditions, mode selections, and state transitions. These are expressed using boolean logic (AND, OR, NOT) and state machines. Understanding these is essential for reading DAMOS/MDX function documentation.</p>
+
+<h3>31.19.1 Basic Boolean Operations</h3>
+<div class="code-block"><pre><code>  Truth tables for basic operations (A, B are conditions):
+
+    AND (A &amp; B):    Both must be true
+      A  B  │  OUT
+      ──────┼──────
+      0  0  │  0
+      0  1  │  0
+      1  0  │  0
+      1  1  │  1
+
+    OR (A ∨ B):     At least one must be true
+      A  B  │  OUT
+      ──────┼──────
+      0  0  │  0
+      0  1  │  1
+      1  0  │  1
+      1  1  │  1
+
+    NOT (¬A):       Inverts the condition
+      A  │  OUT
+      ────┼──────
+      0  │  1
+      1  │  0
+
+    XOR (A ⊕ B):    Exactly one must be true
+      A  B  │  OUT
+      ──────┼──────
+      0  0  │  0
+      0  1  │  1
+      1  0  │  1
+      1  1  │  0</code></pre></div>
+<p><strong>MG1 application: </strong>Enable conditions for lambda control often use AND logic: "Closed-loop lambda is enabled IF engine is running AND coolant temperature is above threshold AND lambda sensor is ready AND no diagnostic fault." If any single condition is false (0), the entire expression is false and the system runs open-loop.</p>
+
+<h3>31.19.2 Enable Conditions in MG1</h3>
+<p>Every MG1 function has a set of enable conditions documented in the function description (Funktionsrahmen). These are boolean expressions that must be TRUE for the function to activate:</p>
+<div class="code-block"><pre><code>  Example — Boost pressure control enable (simplified):
+    BOOS_ENABLE = (N_ENG &gt; N_IDLE)           — engine above idle
+               AND (T_COL &gt; T_COL_MIN)       — coolant warm enough
+               AND (P_RAIL &gt; P_RAIL_MIN)     — fuel pressure OK
+               AND (NOT E_TC_DIAG)           — no turbocharger fault
+               AND (DRV_REQ &gt; BOOS_OFF_REQ)  — driver demand above threshold
+
+  Each term is a comparison (e.g., N_ENG &gt; N_IDLE) that evaluates
+  to TRUE (1) or FALSE (0). The AND chain means ALL must be TRUE.
+
+  Example — Diagnostic threshold enable:
+    MON_ENABLE = (T_AMB &gt; T_AMB_MIN)      — ambient temperature OK
+             AND (T_COL &gt; T_COL_WARM)     — engine warm enough
+             AND (NOT E_SSI_DIAG)         — no sensor fault
+             AND (T_DRV &gt; T_DRV_MIN)      — drive time sufficient
+             AND (N_ENG &gt; N_MON_MIN)      — speed above monitor minimum
+
+  If enable condition is false, the diagnostic is suppressed
+  (prevents false fault detection during transient phases).</code></pre></div>
+
+<h3>31.19.3 State Machines in Calibration</h3>
+<p>State machines model systems that pass through distinct phases. Each state has defined transitions. Calibration-relevant state machines include engine start behavior, catalyst heating modes, and diagnostic sequences.</p>
+<div class="code-block"><pre><code>  Engine start state machine (simplified):
+                    ┌─────────────┐
+         ──────────&gt;│  CRANKING   │
+                    └──────┬──────┘
+                           │ N_ENG &gt; N_FIRE
+                           ▼
+                    ┌─────────────┐
+                    │  RUN-UP     │  ── high idle speed,
+                    └──────┬──────┘     rich mixture, late cat heating
+                           │
+                     ┌─────┴──────┐
+                     │            │
+                     ▼            ▼
+              ┌──────────┐  ┌──────────┐
+              │  WARM-UP │  │  CATCH   │  ── if engine stalls
+              └────┬─────┘  └──────────┘
+                   │
+                   │ T_COL &gt; T_RUN
+                   ▼
+              ┌──────────┐
+              │  RUNNING │  ── normal idle, closed-loop lambda
+              └──────────┘
+
+  Each state corresponds to a set of calibration parameters:
+    CRANKING:   KF_INJ_CRK, KFZW_CRK
+    RUN-UP:     KF_IDLE_RUNUP, KFLAM_RUNUP
+    WARM-UP:    KF_IDLE_WARM, KFLAM_WARM, KF_CAT_HEAT
+    RUNNING:    KF_IDLE, KFLAM_SP</code></pre></div>
+<p><strong>Calibration significance: </strong>The state machine determines which set of calibration values is active. When troubleshooting a transient issue, always verify which state the engine is in — wrong state selection is a common root cause of calibration problems.</p>
+
+<h3>31.19.4 Bit Masks &amp; Status Bytes</h3>
+<p>ECU diagnostic and status information is often packed into bit fields to save memory. Each bit represents a boolean flag:</p>
+<div class="code-block"><pre><code>  Example — Diagnostic status byte (8 bits):
+    Bit 7  │ Bit 6  │ Bit 5  │ Bit 4  │ Bit 3  │ Bit 2  │ Bit 1  │ Bit 0
+    ───────┼────────┼────────┼────────┼────────┼────────┼────────┼────────
+    E_TC   │ E_SEN  │ E_FUEL │ E_MIS  │ E_CAT  │ E_O2   │ E_EGR  │ E_EVP
+
+  Status byte = 0x8C = 10001100 binary means:
+    Bit 7 = 1:  Turbocharger fault active
+    Bit 3 = 1:  Catalyst efficiency fault
+    Bit 2 = 1:  O2 sensor fault
+    All others: no fault
+
+  Common bitwise operations in calibration:
+    Check flag:   status &amp; MASK          (AND with bit mask)
+    Set flag:     status |= MASK         (OR with bit mask)
+    Clear flag:   status &amp;= ~MASK        (AND with inverted mask)
+    Toggle flag:  status ^= MASK         (XOR with bit mask)
+
+  In INCA/MDA, you can view status bytes as hexadecimal and
+  decode individual bits using the A2L bit-mask definitions.</code></pre></div>
+
+<h2>31.20 Transfer Functions &amp; Frequency Response</h2>
+<p>Transfer functions describe how a system responds to inputs in the frequency domain. They are the foundation of control system analysis and explain why certain calibration changes cause oscillation, sluggish response, or instability.</p>
+
+<h3>31.20.1 What is a Transfer Function?</h3>
+<p>A transfer function G(s) is the ratio of output to input in the Laplace domain (s = jω, where ω is frequency in rad/s):</p>
+<div class="code-block"><pre><code>  G(s) = output(s) / input(s)
+
+  Common MG1 transfer functions:
+    First-order lag (sensor, actuator):
+      G(s) = K / (τ × s + 1)
+      K = steady-state gain, τ = time constant
+
+    Integrator (accumulation, I-term):
+      G(s) = K / s
+      Pure integrator — infinite gain at DC, unstable alone
+
+    PI controller:
+      G(s) = Kp + Ki/s = Kp × (1 + 1/(τ_i × s))
+      τ_i = Ki / Kp = integral time constant
+
+    Second-order system (boost pressure, mass-spring):
+      G(s) = ω_n² / (s² + 2ζω_n × s + ω_n²)
+      ω_n = natural frequency, ζ = damping ratio
+
+  The Laplace variable s = jω represents frequency:
+    Low frequency (ω→0):   steady-state behavior
+    High frequency (ω→∞):  transient / fast behavior</code></pre></div>
+
+<h3>31.20.2 Bode Plots — Magnitude &amp; Phase</h3>
+<p>A Bode plot shows how a system responds across frequencies — two graphs: magnitude (gain) and phase shift.</p>
+<div class="code-block"><pre><code>  Bode plot of a first-order lag (τ = 0.1s):
+
+    Magnitude (dB):
+    0 dB ────┐
+             │                  ─20 dB/decade
+   -20 dB    └──────────────────────
+             │               │
+             0.1    1      10     100  Frequency (rad/s)
+             ω_c = 1/τ = 10 rad/s  (corner frequency)
+
+    Phase (degrees):
+      0° ────┐
+             │
+     -45°    │
+             │
+     -90°    └──────────────────────
+             0.1    1      10     100  Frequency (rad/s)
+
+    Below corner frequency (ω &lt;&lt; 1/τ):  gain ≈ 1 (0 dB), phase ≈ 0°
+    At corner frequency (ω = 1/τ):      gain = 0.707 (-3 dB), phase = -45°
+    Above corner frequency (ω &gt;&gt; 1/τ):  gain drops 20 dB/decade, phase → -90°
+
+    Physical meaning: fast inputs (high frequency) are attenuated
+    and delayed. This is why sensor response time matters — a slow
+    sensor cannot accurately measure fast transients.</code></pre></div>
+
+<h3>31.20.3 Stability Margins — Why Loops Oscillate</h3>
+<p>A closed-loop control system becomes unstable when the phase shift reaches -180° AND the gain is still ≥ 1 (0 dB). This is the Nyquist stability criterion.</p>
+<div class="code-block"><pre><code>  Gain Margin (GM): how much gain can increase before instability.
+    GM (dB) = -|G(jω)| at phase = -180°
+    Rule of thumb: GM &gt; 6 dB (factor of 2) for robust tuning.
+    If GM &lt; 6 dB: loop may oscillate as components age or vary.
+
+  Phase Margin (PM): how much additional phase lag before instability.
+    PM (°) = 180° + ∠G(jω) at gain = 0 dB
+    Rule of thumb: PM &gt; 45° for good transient response.
+    PM &lt; 30°:  oscillatory response, significant overshoot
+    PM &gt; 60°:  sluggish but stable, minimal overshoot
+    PM ≈ 45°:  good balance for engine control loops
+
+  Example — lambda control loop tuning:
+    Problem:    Lambda oscillates at 2-3 Hz during steady-state.
+    Root cause: Phase margin too low due to exhaust transport delay.
+    Fix:        Reduce KFPI_LAM integral gain (Ki) → lower gain at
+                the oscillation frequency → increases phase margin.
+
+    The exhaust transport delay adds pure phase lag:
+      G_delay(s) = e^(-T_d × s)
+      where T_d = exhaust transport time (0.1-0.5s depending on RPM)
+      Phase lag at frequency ω:  φ = -T_d × ω × 180°/π
+
+    At 3 Hz (ω = 18.85 rad/s) with T_d = 0.2s:
+      Phase lag from transport = -0.2 × 18.85 × 180/π = -216°
+      This alone exceeds the -180° stability limit!
+      The PI controller must provide enough phase lead to compensate.</code></pre></div>
+<p><strong>Calibration significance: </strong>Understanding stability margins explains why:</p>
+<ul>
+<li>PI gains must be reduced when transport delay increases (e.g., low RPM = longer exhaust lag)</li>
+<li>Some RPM/load regions oscillate while others don't — the plant dynamics change with operating point</li>
+<li>Gain scheduling (different Kp/Ki per operating region) is needed for stable control across the full range</li>
+<li>Aggressive calibration (high gains) gives faster response but lower stability margin — always a trade-off</li>
+</ul>
+
+<h3>31.20.4 Second-Order System Behavior</h3>
+<p>Many engine subsystems behave as second-order systems — boost pressure, camshaft phasers, fuel pressure regulation:</p>
+<div class="code-block"><pre><code>  Second-order system response to a step input:
+
+    ζ = 0.2 (underdamped):    large overshoot, oscillates, slow settling
+    ζ = 0.7 (optimal):        ~5% overshoot, fastest settling
+    ζ = 1.0 (critically damped): no overshoot, slower rise
+    ζ = 2.0 (overdamped):     very sluggish, no overshoot
+
+                              ┌───────────────────────┐
+                              │  ζ=0.2  ╱╲   ╱╲       │
+    Output                   │   ╱    ╲ ╱  ╲         │
+     1.6 ┤                   │  ╱      ╲    ╲        │
+     1.4 ┤                   │ ╱       ╲     ╲       │
+     1.0 ┤ ζ=0.7 ───────────│─╱────────╲──────╲──────│
+     0.8 ┤                  │ ╱ ζ=1.0   ╲             │
+         └──────────────────┴─────────────────────────┘
+                              Time
+
+    Natural frequency ω_n determines response speed:
+      Higher ω_n = faster response (but less stability margin)
+      ω_n is determined by plant inertia (turbo inertia, fuel mass)
+
+    Calibration insight:
+      - Boost pressure response (turbo): ω_n ≈ 5-15 rad/s (slow)
+      - Lambda response (exhaust): ω_n ≈ 10-30 rad/s (medium)
+      - Fuel pressure (HP pump): ω_n ≈ 50-200 rad/s (fast)</code></pre></div>
+
+<h2>31.21 Unit Conversions &amp; Dimensional Analysis</h2>
+<p>Calibration engineers constantly convert between measurement units — dynos report in Nm and kW, fuel consumption in kg/h, emissions in g/km. This section provides a practical quick reference.</p>
+
+<h3>31.21.1 Pressure</h3>
+<div class="code-block"><pre><code>  Base unit: Pascal (Pa) = 1 N/m²
+
+  Common conversions:
+    1 bar    = 100,000 Pa = 100 kPa = 0.1 MPa
+    1 bar    = 14.504 PSI
+    1 bar    = 750.06 mmHg
+    1 hPa    = 1 mbar = 100 Pa
+    1 kPa    = 10 hPa = 0.01 bar
+    1 PSI    = 6.895 kPa = 0.06895 bar
+    1 atm    = 1.01325 bar = 101.325 kPa
+
+  MG1 typical ranges:
+    Atmospheric pressure:         0.8-1.1 bar (altitude dependent)
+    Boost pressure (gasoline):    0.3-2.5 bar relative (MAP = 1.3-3.5 bar abs)
+    Fuel rail pressure (GDI):     50-350 bar (depending on injection strategy)
+    Oil pressure:                 1-5 bar (warm), up to 8 bar (cold)
+    MAP sensor range:             0.3-4.0 bar absolute</code></pre></div>
+
+<h3>31.21.2 Torque &amp; Power</h3>
+<div class="code-block"><pre><code>  Torque:
+    1 Nm        = 0.7376 lb-ft
+    1 lb-ft     = 1.3558 Nm
+    1 kg-m      = 9.80665 Nm (kilogram-force meter)
+
+  Power:
+    1 kW        = 1.3410 hp (mechanical horsepower)
+    1 kW        = 1.3596 PS (metric horsepower, DIN)
+    1 hp        = 0.7457 kW
+    1 PS        = 0.7355 kW
+
+  Key relationship:
+    P_kW = TQ_Nm × N_RPM / 9550
+    9550 = 60 × 1000 / (2π)  — the conversion constant
+
+    Quick mental math: P_kW ≈ TQ_Nm × N_RPM / 10000 (underestimate by ~5%)
+    Example: 300 Nm × 5500 RPM / 9550 = 172.8 kW</code></pre></div>
+
+<h3>31.21.3 Fuel Consumption</h3>
+<div class="code-block"><pre><code>  BSFC (Brake Specific Fuel Consumption):
+    BSFC [g/kWh] = ṁ_fuel [g/h] / P [kW]
+                  = ṁ_fuel [kg/h] × 1000 / P [kW]
+
+    Typical values:
+      SI engine best point:  210-240 g/kWh
+      SI engine full load:   240-300 g/kWh
+      Diesel engine:         190-230 g/kWh
+
+    Conversion to efficiency:
+      η = 3600 / (BSFC × LHV)  where LHV ≈ 43 MJ/kg for gasoline
+      η = 3600 / (240 × 43) = 0.349 = 34.9%
+
+  Flow rates:
+    1 kg/h      = 0.2778 g/s
+    1 g/s       = 3.6 kg/h
+    1 kg/h      = 0.01667 kg/min
+    1 lb/h      = 0.4536 kg/h
+
+  Injection mass:
+    1 mg/stroke = ṁ_fuel [mg/min] / (N_RPM × n_cyl / 2)
+    Example: 60 kg/h fuel at 5500 RPM, 4-cylinder:
+      mg/stroke = 60000 [mg/min] / (5500 × 4 / 2) = 5.45 mg/stroke
+
+  Volumetric:
+    1 l/100km   ≈ 8.5-9.5 g/kWh at typical highway speed
+                  (very approximate, depends on vehicle mass)</code></pre></div>
+
+<h3>31.21.4 Temperature</h3>
+<div class="code-block"><pre><code>  Conversions:
+    °C = (°F - 32) × 5/9
+    °F = °C × 9/5 + 32
+    K  = °C + 273.15
+
+  Key temperatures in MG1 calibration:
+    Coolant warm (closed-loop enable):    30-50°C
+    Coolant fully warm:                    85-105°C
+    Intake air temperature (typical):     -20 to +80°C
+    Exhaust gas temperature (pre-turbo):  800-1000°C (gasoline)
+    Catalyst light-off:                    300-400°C
+    Catalyst operating:                    400-800°C
+    Oil temperature (warm):                90-110°C
+    Fuel temperature:                      -10 to +60°C
+
+  Note: Always check whether calibration parameters use °C or °F.
+  European ECUs (Bosch, Continental) use °C; US Fords sometimes use °F.
+  Thermodynamic calculations always use Kelvin.</code></pre></div>
+
+<h3>31.21.5 Air Mass &amp; Flow</h3>
+<div class="code-block"><pre><code>  Mass air flow:
+    1 g/s       = 3.6 kg/h
+    1 kg/h      = 0.2778 g/s
+    1 lb/min    = 0.4536 kg/min = 27.22 kg/h
+    1 g/s       = 0.1323 lb/min
+
+  Air charge per cylinder:
+    mg/cyl = MAF [mg/s] × (60 / (N_RPM × n_cyl)) × 2
+    Example: MAF = 100 g/s, N_RPM = 2000, 4 cylinders
+      mg/cyl = 100000 × 60 / (2000 × 4) × 2 = 1500 mg/cyl
+
+  Volumetric efficiency:
+    η_vol = ṁ_air_actual / ṁ_air_theoretical
+    ṁ_air_theoretical = V_disp × N_RPM × ρ_air / (2 × 60)
+    where ρ_air = P_intake / (R_specific × T_intake)
+
+    Typical η_vol at high lift (VVL open): 95-105%
+    Typical η_vol at low lift (VVL closed): 70-85%</code></pre></div>
+
+<h3>31.21.6 Quick Conversion Factors (Cheat Sheet)</h3>
+<div class="table-wrap"><table><tr><th>From</th><th>To</th><th>Multiply by</th></tr>
+<tr><td>bar</td><td>kPa</td><td>100</td></tr>
+<tr><td>kPa</td><td>bar</td><td>0.01</td></tr>
+<tr><td>bar</td><td>PSI</td><td>14.504</td></tr>
+<tr><td>PSI</td><td>bar</td><td>0.06895</td></tr>
+<tr><td>Nm</td><td>lb-ft</td><td>0.7376</td></tr>
+<tr><td>lb-ft</td><td>Nm</td><td>1.3558</td></tr>
+<tr><td>kW</td><td>hp</td><td>1.3410</td></tr>
+<tr><td>hp</td><td>kW</td><td>0.7457</td></tr>
+<tr><td>g/s</td><td>kg/h</td><td>3.6</td></tr>
+<tr><td>kg/h</td><td>g/s</td><td>0.2778</td></tr>
+<tr><td>°C</td><td>°F</td><td>°C × 9/5 + 32</td></tr>
+<tr><td>°F</td><td>°C</td><td>(°F - 32) × 5/9</td></tr>
+<tr><td>mg/stroke</td><td>kg/h</td><td>mg/s × N_RPM × n_cyl / 2 × 0.0036</td></tr>
+<tr><td>P_kW</td><td>TQ_Nm, N_RPM</td><td>TQ_Nm × N_RPM / 9550</td></tr>
+<tr><td>TQ_Nm</td><td>P_kW, N_RPM</td><td>P_kW × 9550 / N_RPM</td></tr></table></div>
+
+<h3>31.21.7 Dimensional Analysis</h3>
+<p>Before trusting a formula or calibration value, verify that the units are consistent. Dimensional analysis catches errors that numbers alone cannot:</p>
+<div class="code-block"><pre><code>  Power equation check:
+    P = τ × ω
+    [P] = [Nm] × [rad/s] = [N·m/s] = [J/s] = [W] ✓
+
+    P_kW = TQ_Nm × N_RPM / 9550
+    [kW] = [Nm] × [RPM] / (60 × 1000 / 2π)
+         = [Nm × rev/min] × [2π rad/rev × min/60s × kW/1000W]
+         = [Nm × rad/s × 1/1000] = [kW] ✓
+
+  BSFC equation check:
+    BSFC = ṁ_fuel / P
+    [g/kWh] = [g/h] / [kW] = [g/kWh] ✓
+
+  mg/stroke check:
+    mg/cyl = MAF × 60 / (N_RPM × n_cyl) × 2
+    [mg/s] × [s/min] / ([rev/min] × [cyl]) × [2 rev/cycle]
+    = [mg/min] / [rev/min × cyl] × [2 rev/cycle]
+    = [mg / (cyl × cycle)] = [mg/cyl per cycle] ✓
+
+  Rule: If the units don't cancel to give the expected result,
+        the formula is wrong. Trust dimensional analysis over
+        remembered numbers.</code></pre></div>
+
+<h2>31.22 Summary &amp; Quick Reference</h2>
+
+<h3>31.22.1 Key Formulas for Daily Calibration Work</h3>
+<div class="code-block"><pre><code>  PI Controller:          u = Kp × e + Ki × ∫ e dt
+  First-order lag:        y[k] = α × u[k] + (1-α) × y[k-1]
+  Kalman filter gain:     K = P_pred / (P_pred + R)
+  Statistical threshold:  limit = x̄ ± k × s
+  Torque efficiency:      TQ = KFMIOP × ETAZW × ETALAM × ETACAM
+  Lambda control:         INJ_CORR = LAM_SP / LAM_ACT
+  Sampling theorem:       fs ≥ 2 × f_max
+  Error propagation:      δf = √(Σ(∂f/∂xi × δxi)²)
+  Power from torque:      P_kW = TQ_Nm × N_RPM / 9550
+  Mechanical power:       P = F × v = τ × ω
+  Electrical power:       P = U × I = I² × R = U²/R
+  Otto efficiency:        η = 1 - 1/r^(γ-1)
+  BSFC:                   BSFC = m_fuel / P_kW × 3600
+  Linear interpolation:   y = y₁ + (y₂-y₁) × (x-x₁)/(x₂-x₁)
+  Bode stability:         GM &gt; 6 dB, PM &gt; 45°
+  Boolean enable:         OUT = A AND B AND C (all must be TRUE)
+
+  Where common calibration parameters appear:
+    Kp, Ki:     KFPI_LAM, KP_BOOS/KI_BOOS, KP_CAM_IN/KI_CAM_IN
+    τ (time constant):  KF_FILM_TAU, TQ_MON_TIMEOUT
+    k (statistical):    DIAG_FRA_LIMIT, TQ_MON_THRESH
+    Sensor noise (σ):   Implicit in diagnostic thresholds
+    Sampling time (Ts): Usually fixed per MCU task</code></pre></div>
+
+<h3>31.22.2 Block-to-Calibration-Parameter Quick Reference</h3>
+<div class="table-wrap"><table><tr><th>Simulink Block</th><th>Calibration Parameter(s)</th><th>Function</th></tr>
+<tr><td>Integrator (1/s)</td><td>KI_xxx (integral gains)</td><td>I-term in PI controllers. Eliminates steady-state error.</td></tr>
+<tr><td>Gain (K)</td><td>KP_xxx, KFLMD_xxx (multipliers)</td><td>Proportional gain or scaling factor.</td></tr>
+<tr><td>1st Order Lag (1/(τs+1))</td><td>KF_FILM_TAU, sensor time constants</td><td>Signal filtering, plant dynamics, sensor response.</td></tr>
+<tr><td>2D Lookup Table</td><td>KFMIOP, KFZWOP, KFLAMBTS, KFPWM_WG, ...</td><td>Steady-state calibration maps.</td></tr>
+<tr><td>Rate Limiter</td><td>TQ_MON_DT_LIMIT, ramp rates</td><td>Limits how fast a signal can change.</td></tr>
+<tr><td>Saturation</td><td>TORQUE_MAX, KFP_RAIL_MAX, limits</td><td>Hard limits on actuator or output range.</td></tr>
+<tr><td>Dead Zone</td><td>Pedal dead band, throttle closed zone</td><td>Ignoring small deviations near zero.</td></tr>
+<tr><td>Hysteresis/On-Off</td><td>KFFAN_ON, KFFAN_OFF</td><td>Prevents oscillation around threshold.</td></tr>
+<tr><td>Sum/Product</td><td>Implicit in torque structure</td><td>Combines multiple paths or corrections.</td></tr>
+<tr><td>Switch/Mux</td><td>Mode-dependent enable flags</td><td>Selects between normal and fallback paths.</td></tr>
+<tr><td>Transfer Fcn (PID)</td><td>KP_xxx, KI_xxx, KD_xxx</td><td>PID controller in s-domain. Derivative term for transient damping.</td></tr>
+<tr><td>Pulse Generator</td><td>KFPWM_WG frequency/duty</td><td>PWM output for wastegate, EGR, camshaft actuators.</td></tr>
+<tr><td>Boolean Logic</td><td>Enable conditions, diagnostic masks</td><td>AND/OR/NOT gates for function enable and status decoding.</td></tr>
+<tr><td>State Machine</td><td>Mode-dependent parameter sets</td><td>Defines calibration phase (cranking, warm-up, running).</td></tr></table></div>
+
+<h3>31.22.3 Recommended Learning Path</h3>
+<p>For calibration engineers who want to deepen their understanding of the mathematics and physics behind MG1:</p>
+<ul>
+<li><strong>Level 1 — Practical calibrator: </strong>Understand PI controller tuning (31.4), first-order lag behavior (31.6.4), how to read 2D tables (31.2), interpolation (31.18), and the torque/power relationship (31.16.1). This covers 80% of daily calibration work.</li>
+<li><strong>Level 2 — Advanced calibrator: </strong>Add Kalman filter intuition (31.5), statistical threshold setting (31.3.2), anti-windup concepts (31.4.5), sensor physics (31.10), measurement methodology (31.11), boolean logic &amp; enable conditions (31.19). Important for diagnostic calibration, sensor fusion, and reading function documentation.</li>
+<li><strong>Level 3 — Senior / Lead calibrator: </strong>Add thermodynamics &amp; combustion (31.9), turbocharger physics (31.9.5), error propagation (31.12), optimization methods (31.13), system identification (31.14), advanced control concepts (31.15), transfer functions &amp; stability analysis (31.20), and unit conversions (31.21). Necessary for model-based calibration workflow design, stability analysis, safety validation, and leading a calibration team.</li>
+</ul>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>PI Controller Tuning:</strong> Use gain scheduling — Kp and Ki must decrease at high load due to faster plant response. Start tuning with Ki=0, increase Kp to oscillation threshold, then halve it and add Ki.</li>
+<li><strong>Extrapolation Danger:</strong> Always calibrate breakpoints to cover ±10% beyond the expected operating range. The ECU clamps to the nearest grid value when operating outside the calibrated range.</li>
+<li><strong>First-Order Lag:</strong> The most common dynamic block in MG1 — τ determines 63% response at 1τ, 95% at 3τ. Always check that time constants match the physical plant dynamics.</li>
+<li><strong>Statistical Thresholds:</strong> Use k=6 (six sigma) for safety-critical monitoring paths (TQ_MON_THRESH), k=3 for diagnostic thresholds. Validate with ≥50 samples per operating point.</li>
+</ul></div>
+
+</div>

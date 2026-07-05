@@ -1,0 +1,383 @@
+<div class="chapter" data-chapter="88">
+<h1 id="ch88" data-chapter="88" class="chapter-heading">88. Observers &amp; Estimators for Virtual Sensing in Engine Control</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> Many critical engine states cannot be measured directly with production sensors. Cylinder pressure (torque), air charge, catalyst oxygen storage, and exhaust temperature must be <strong>estimated</strong> from available measurements. Observers are mathematical algorithms that combine a physics model with available sensor data to produce real-time estimates that are more accurate and less noisy than either the model or the sensor alone. Every MG1 ECU runs 10-20 observers simultaneously. This chapter builds the physical intuition — from the concept through the math to the calibration tables.</div>
+
+<h2>88.1 Why Virtual Sensing?</h2>
+
+<h3>Physical Limitations of Sensors</h3>
+<div class="table-wrap"><table>
+<tr><th>Quantity</th><th>Production Sensor Available?</th><th>Why Not?</th></tr>
+<tr><td>Cylinder pressure (torque)</td><td>No — too expensive, too fragile</td><td>Cylinder pressure sensors cost &gt; $100/cylinder and have limited life. Used only in R&amp;D.</td></tr>
+<tr><td>Air charge (mass per cylinder)</td><td>No — no direct sensor</td><td>Estimated from intake MAP, MAF, and speed-density model.</td></tr>
+<tr><td>Catalyst oxygen storage</td><td>No — no production sensor</td><td>Estimated from pre/post catalyst lambda sensor signals.</td></tr>
+<tr><td>Exhaust temperature at turbine</td><td>No — too hot for production sensor</td><td>Modeled from air-fuel ratio, spark timing, and mass flow.</td></tr>
+<tr><td>NOx concentration</td><td>Optional — very expensive, unreliable</td><td>Used only for diesel SCR control. Estimated for gasoline.</td></tr>
+<tr><td>Individual cylinder torque</td><td>No</td><td>Estimated from crankshaft speed variation (combustion quality).</td></tr>
+</table></div>
+
+<p><strong>The observer principle:</strong> A measurement is worth 1000 model parameters. A simple model with feedback from even an imperfect sensor produces better estimates than an elaborate model alone. The observer uses the sensor to "correct" the model in real time — this is the Kalman filter insight.</p>
+
+<h2>88.2 The Observer Concept — Physical Intuition</h2>
+
+<h3>Open-Loop vs Closed-Loop Estimation</h3>
+
+<div class="code-block"><pre><code>  Open-loop estimator (model without feedback):
+  
+  inputs ──→ [Physics Model] ──→ estimated_state
+              ↑
+              errors DRIFT over time:
+              - Model inaccuracies accumulate
+              - Initial condition errors never corrected
+              - No way to know if estimate is correct
+  
+  Closed-loop observer (model + sensor feedback):
+  
+  inputs ──→ [Physics Model] ──→ estimated_state ──→ (+) ──→ corrected_estimate
+              ↑                        │                 ↑
+              │                        ▼                 │
+              │                [Sensor Model]            │
+              │                        │                 │
+              └────────────────────────┴─── error ───────┘
+                      
+  The observer compares:
+    - What the sensor SHOULD read (from model)
+    - What the sensor DOES read (actual measurement)
+    - The difference (innovation) is fed back to correct the model</code></pre></div>
+
+<h3>A Physical Example: The Battery State of Charge Observer</h3>
+<p>Battery SOC estimation is the clearest physical example of an observer:</p>
+
+<ul>
+<li><strong>Model (open-loop prediction):</strong> SOC_new = SOC_old + ∫I·dt / Q_max. This is Coulomb counting. It is accurate over short periods but drifts due to current sensor offset and noise.</li>
+<li><strong>Measurement (correction):</strong> At rest, battery terminal voltage correlates to SOC (OCV-SOC curve). This is accurate but only available when the battery is not loaded.</li>
+<li><strong>Observer (combined):</strong> During driving, use Coulomb counting (model). When the battery rests (regeneration event or stop), use voltage measurement to correct the SOC estimate. The observer blends the two optimally based on their respective uncertainties.</li>
+</ul>
+
+<h2>88.3 The Luenberger Observer</h2>
+
+<h3>Simplest Observer — Fixed Gain</h3>
+<p>The Luenberger observer uses a fixed gain L to blend model prediction and measurement:</p>
+
+<div class="code-block"><pre><code>  Luenberger observer equation:
+  
+  dx̂/dt = f(x̂, u) + L × (y - ŷ)
+            │           │       │
+          model     gain × measurement error
+  
+  Where:
+  x̂ = estimated state
+  y = actual sensor measurement
+  ŷ = predicted sensor measurement (from model)
+  L = observer gain (calibration parameter!)
+  
+  Physical meaning of L:
+  - L = 0: open-loop (ignore sensor, trust model completely)
+  - L = 1: ignore model, set state from sensor immediately
+  - L = 0.1: blend — 90% model, 10% sensor correction per time step
+  
+  Calibration trade-off:
+  - High L: fast correction but noisy estimate (sensor noise passes through)
+  - Low L: smooth estimate but slow to correct model errors
+  - Optimal L: balances sensor noise rejection vs model error correction</code></pre></div>
+
+<h3>Calibration of Observer Gain L</h3>
+
+<div class="code-block"><pre><code>  Practical observer gain calibration:
+  
+  Step 1: Determine the model accuracy.
+    - Model RMS error: e_model (from validation data)
+    - Sensor RMS noise: n_sensor (from logged sensor signal at steady state)
+  
+  Step 2: Calculate optimal gain (steady-state Kalman).
+    For a first-order system:
+    L = e_model² / (e_model² + n_sensor²)
+    
+    If model error = 5% and sensor noise = 1%:
+    L = 0.05² / (0.05² + 0.01²) = 0.0025 / 0.0026 = 0.96
+    → Trust the sensor heavily (model is inaccurate)
+    
+    If model error = 1% and sensor noise = 5%:
+    L = 0.01² / (0.01² + 0.05²) = 0.0001 / 0.0026 = 0.04
+    → Trust the model (sensor is too noisy)
+  
+  Step 3: Verify on transient data.
+    - Apply a step change in operating condition
+    - Log: actual state (from research sensor), estimated state
+    - Settling time should be 3-5 time constants of the observer
+    - Adjust L if convergence is too slow or estimate is too noisy</code></pre></div>
+
+<h2>88.4 The Kalman Filter — Optimal Observer</h2>
+
+<h3>Physical Intuition</h3>
+<p>The Kalman filter is a Luenberger observer where the gain L is recomputed at every time step based on the estimated uncertainty of the model and the sensor. When the model has high uncertainty (e.g., during a transient when the model assumptions are violated), the Kalman gain increases to rely more on the sensor. When the sensor is noisy (e.g., at idle when exhaust flow is low), the Kalman gain decreases to rely more on the model.</p>
+
+<div class="code-block"><pre><code>  Kalman filter structure (discrete):
+  
+  Prediction step (model):
+    x̂ₖ|ₖ₋₁ = A × x̂ₖ₋₁|ₖ₋₁ + B × uₖ       (state prediction)
+    Pₖ|ₖ₋₁ = A × Pₖ₋₁|ₖ₋₁ × Aᵀ + Q        (uncertainty prediction)
+  
+  Correction step (measurement):
+    Kₖ = Pₖ|ₖ₋₁ × Hᵀ × (H × Pₖ|ₖ₋₁ × Hᵀ + R)⁻¹   (Kalman gain)
+    x̂ₖ|ₖ = x̂ₖ|ₖ₋₁ + Kₖ × (zₖ - H × x̂ₖ|ₖ₋₁)      (state update)
+    Pₖ|ₖ = (I - Kₖ × H) × Pₖ|ₖ₋₁                 (uncertainty update)
+  
+  Calibration parameters for Kalman filter:
+  Q = process noise covariance (model uncertainty)
+    - Higher Q = trust model less → faster convergence, noisier estimate
+    - Q is the PRIMARY calibration parameter for Kalman filters
+    - Q = f(operating condition): higher during transients, lower at steady state
+    - Stored as KF_x_Q[nspeed][nload] in MG1
+  
+  R = measurement noise covariance (sensor uncertainty)
+    - Higher R = trust sensor less → smoother estimate, slower convergence
+    - R is usually fixed (known sensor characteristics)
+    - For lambda sensor: R = (0.01 lambda)² = 1e-4 (at lambda=1.0)
+  
+  Rule of thumb: Q/R ratio determines filter behavior
+    Q/R → 0: filter ignores measurement (smooth but biased)
+    Q/R → ∞: filter ignores model (fast but noisy)
+    Typical: Q/R = 0.1 - 1.0 for engine observers</code></pre></div>
+
+<h2>88.5 Air Charge Estimation — The Most Critical Observer</h2>
+
+<h3>Physical Problem</h3>
+<p>The ECU must know the air mass trapped in each cylinder to calculate the required fuel mass for lambda=1.0. There is no production sensor that measures trapped air mass directly. Two complementary approaches are used in parallel, and their outputs are blended:</p>
+
+<h3>Speed-Density Method (Primary)</h3>
+<p><strong>Physics:</strong> Volumetric efficiency relates the actual air mass trapped to the theoretical maximum based on displacement and air density:</p>
+
+<div class="code-block"><pre><code>  Speed-Density air charge estimation:
+  
+  m_air = η_vol × ρ_man × V_disp / n_cyl
+  
+  Where:
+  η_vol = volumetric efficiency [0-1] — CALIBRATION TABLE
+  ρ_man = intake manifold air density [kg/m³]
+         = P_man / (R × T_man)  (from MAP and IAT sensors)
+  V_disp = engine displacement per cycle [m³]
+  n_cyl = number of cylinders
+  
+  Calibration table: KF_x_VE[nspeed][nload]
+  - η_vol as a function of engine speed and load
+  - Measured on engine dyno: log actual air flow (MAF sensor),
+    log P_man, T_man, RPM, calculate η_vol
+  - Typical η_vol: 0.75-0.95 at mid-speed, drops at high speed
+  - For turbo engines: η_vol &gt; 1.0 when boost pressure raises density</code></pre></div>
+
+<h3>MAF-Based Method (Direct)</h3>
+<p>If a MAF (Mass Air Flow) sensor is available, the air charge is calculated by integrating the MAF signal between intake events. This is more direct but the MAF sensor has slower dynamics than MAP and can be contaminated by oil vapor.</p>
+
+<h3>Observer Blend of Speed-Density and MAF</h3>
+
+<div class="code-block"><pre><code>  MG1 air charge observer blends both methods:
+  
+  m_air_est = α × m_air_SD + (1-α) × m_air_MAF
+  
+  α = blending factor — FUNCTION of operating condition
+    - At steady state: α = 0.3 (trust MAF more — it is direct)
+    - During transients: α = 0.8 (trust SD more — MAF is slow)
+    - At high altitude: α = 0.9 (MAF reading drifts with altitude)
+    - At low flow (idle): α = 0.7 (MAF accuracy is poor at low flow)
+  
+  Calibration parameter: KF_x_AIR_BLEND[nspeed][nload]
+    Blend factor stored as a calibration table.
+  
+  The observer also uses the lambda sensor as a correction:
+    - If actual lambda ≠ target lambda consistently
+    - The air charge estimate is biased
+    - Long-term learning adjusts η_vol via KFLFS_ADAP_AIR
+    - This closes the loop: lambda feedback → air charge correction</code></pre></div>
+
+<h2>88.6 Torque Estimation Observer</h2>
+
+<h3>Physical Problem</h3>
+<p>Torque monitoring (ISO 26262 ASIL-C/D) requires the ECU to estimate actual engine torque independently from the torque demand path. This estimate is used for: driveline protection (transmission torque limit), OBD torque monitoring (Path 1 vs Path 3 comparison), and boost control (torque-based air demand).</p>
+
+<h3>Torque Observer Structure in MG1</h3>
+
+<div class="code-block"><pre><code>  MG1 torque estimation:
+  
+  T_indicated = T_ideal × η_comb × η_phasing
+  
+  Where:
+  T_ideal = ideal torque from injected fuel energy
+          = m_fuel × LHV / (4π) × η_ideal
+  η_comb = combustion efficiency (function of lambda and EGR)
+          = f(lambda, EGR_rate) — calibration table KF_x_ETA_COMB
+  η_phasing = combustion phasing efficiency (function of spark timing)
+            = f(CA50) — calibration table KF_x_ETA_PHASE
+  
+  Friction torque:
+  T_friction = T_base + T_speed × N + T_temp × (90 - T_coolant)
+             = KF_x_FRIC_BASE + KF_x_FRIC_SPD × N
+               + KF_x_FRIC_TMP × (90 - T_coolant)
+  
+  Net torque:
+  T_net = T_indicated - T_friction - T_pumping
+  
+  The observer is corrected by:
+  - Crankshaft acceleration measurement
+    T_net_actual = J × dω/dt + T_load (from wheel torque)
+    Difference → adjust η_comb calibration</code></pre></div>
+
+<h2>88.7 Catalyst Oxygen Storage Observer</h2>
+
+<h3>Physical Problem</h3>
+<p>Catalyst conversion efficiency depends on the amount of oxygen stored in the ceria. If too much oxygen is stored (lean bias), NOx breakthrough occurs. If too little (rich bias), HC/CO breakthrough occurs. The optimal is 50-60% of maximum oxygen storage capacity (OSC). There is no direct sensor for catalyst oxygen storage — it must be estimated.</p>
+
+<h3>Catalyst Observer</h3>
+
+<div class="code-block"><pre><code>  Catalyst oxygen storage observer:
+  
+  dOSC/dt = λ_pre × m_exh × 0.23 - λ_post × m_exh × 0.23 - r_consumption
+  
+  Where:
+  OSC: estimated oxygen storage [g O₂]
+  λ_pre: pre-catalyst lambda deviation from 1.0
+  λ_post: post-catalyst lambda deviation from 1.0
+  m_exh: exhaust mass flow [g/s]
+  r_consumption: oxygen consumption rate for HC/CO oxidation
+  0.23: mass fraction of oxygen in air
+  
+  Correction path:
+  - Post-catalyst lambda sensor → if λ_post ≠ 1.0, the OSC estimate
+    is wrong → adjust the oxygen storage model
+  
+  Calibration parameters:
+  KF_x_OSC_MAX: maximum oxygen storage capacity [g O₂]
+    - Function of: catalyst temperature, fuel sulfur content, aging
+    - Fresh catalyst: 300-600 mg O₂
+    - Aged 150k km: 100-200 mg O₂
+  KF_x_OSC_GAIN: observer correction gain [1/s]
+    - How fast the observer corrects the OSC estimate based
+      on post-catalyst lambda error
+    - Typical: 0.05-0.2 (slow correction — 5-20 seconds)</code></pre></div>
+
+<h2>88.8 Exhaust Temperature Observer</h2>
+
+<h3>Physical Problem</h3>
+<p>Exhaust temperatures at the turbine inlet can exceed 1000°C during high-load operation. No production sensor survives these temperatures for extended periods. The ECU must estimate exhaust temperature for: catalyst protection (limit temperature to 950°C), component protection (turbocharger, O₂ sensor), and catalyst light-off detection.</p>
+
+<h3>Exhaust Temperature Model</h3>
+
+<div class="code-block"><pre><code>  Exhaust temperature observer:
+  
+  T_exh = T_base + ΔT_AFR + ΔT_spark + ΔT_EGR
+  
+  Where:
+  T_base = base exhaust temperature from combustion
+         = f(speed, load) — calibration table KF_x_EXH_T_BASE
+  ΔT_AFR = temperature increase from rich operation
+         = KF_x_EXH_AFR × (1.0 - lambda) × T_base
+         Rich mixtures burn slower → higher exhaust temp
+  ΔT_spark = temperature increase from retarded spark
+           = KF_x_EXH_SPK × (MBT_spark - actual_spark)
+           Late combustion → higher exhaust temp
+  ΔT_EGR = temperature reduction from EGR
+          = -KF_x_EXH_EGR × EGR_rate
+          EGR dilutes charge → lower combustion temp
+  
+  Observer correction from:
+  - Post-catalyst temperature sensor (if equipped, slow response)
+  - Turbocharger speed sensor (correlates with exhaust enthalpy)
+  
+  Calibration parameters:
+  KF_x_EXH_T_BASE[nspeed][nload]: base exhaust temperature map
+  KF_x_EXH_AFR: AFR sensitivity coefficient [°C/0.1 lambda]
+  KF_x_EXH_SPK: spark sensitivity coefficient [°C/° retard]
+  KF_x_EXH_TC: thermal time constant [s]
+    - Accounts for thermal inertia of exhaust manifold
+    - Typical: 20-60 seconds (metal heats slowly)</code></pre></div>
+
+<h2>88.9 Combustion Quality Observer (Misfire Detection)</h2>
+
+<h3>Physical Problem</h3>
+<p>Misfire detection is a legal OBD requirement. The ECU must detect a single misfire event within a running engine. Misfire detection is fundamentally a <strong>crankshaft speed observer</strong> — a misfire causes a characteristic deceleration of the crankshaft that can be detected from the crank sensor signal.</p>
+
+<div class="code-block"><pre><code>  Crankshaft speed-based misfire detection:
+  
+  Normal combustion:
+  ┌───────────────────────────────────────────┐
+  │  Speed variation vs crank angle           │
+  │  at each cylinder firing:                 │
+  │  ┌──┐    ┌──┐    ┌──┐    ┌──┐           │
+  │  │  │    │  │    │  │    │  │           │
+  │  └──┴────┴──┴────┴──┴────┴──┴──         │
+  │  Cyl1   Cyl2   Cyl3   Cyl4              │
+  │  (small, uniform acceleration)          │
+  └───────────────────────────────────────────┘
+  
+  Misfire at cylinder 2:
+  ┌───────────────────────────────────────────┐
+  │  ┌──┐    ┌┐    ┌──┐    ┌──┐           │
+  │  │  │    ││    │  │    │  │           │
+  │  └──┴────┴┴────┴──┴────┴──┴──         │
+  │  Cyl1   Cyl2   Cyl3   Cyl4              │
+  │         (large deceleration — misfire) │
+  └───────────────────────────────────────────┘
+  
+  Observer structure:
+  - Expected speed profile: from known engine dynamics
+    (J × dω/dt = T_expected)
+  - Measured speed: from crank sensor (60-2 teeth)
+  - Residual: measured_speed - expected_speed
+  - If residual &lt; threshold for specific cylinder = misfire
+  
+  Calibration parameters:
+  KF_x_MIS_THR[nspeed][nload]: misfire detection threshold [RPM drop]
+    - Too sensitive: false misfire detection (rough road, gear shift)
+    - Too insensitive: misses actual misfire (OBD non-compliance)
+    - Threshold varies with: speed, load, engine temperature
+  KF_x_MIS_WINDOW: observation window [°CA]
+    - Crank angle window around TDC where misfire is evaluated
+  KF_x_MIS_RR: rough road detection threshold
+    - Disables misfire detection when road is too bumpy</code></pre></div>
+
+<h2>88.10 Observer Calibration Procedure</h2>
+
+<div class="code-block"><pre><code>  General observer calibration procedure:
+  
+  Phase 1 — Model Identification
+  1. Log actual state from research-grade sensor (e.g., cylinder pressure
+     transducer for torque, fast exhaust thermocouple for temperature)
+  2. Log available production sensors (MAP, MAF, RPM, lambda, etc.)
+  3. Identify a physics-based model: y_actual = f(sensor_signals)
+  4. Model structure is fixed by ECU software — you calibrate the
+     coefficients (KF_x tables)
+  
+  Phase 2 — Open-Loop Validation
+  1. Disable observer feedback (set L = 0 or K = 0)
+  2. Run the model across all operating conditions
+  3. Compare model output to actual measurement
+  4. Identify conditions where model error is largest
+  5. Adjust model parameters (KF_x tables) to minimize error
+  
+  Phase 3 — Observer Gain Calibration
+  1. Enable observer feedback
+  2. Set initial observer gain low (L = 0.05)
+  3. Apply step changes in operating condition
+  4. Measure: observer settling time, steady-state error
+  5. Increase gain until sensor noise becomes visible in estimate
+  6. Back off gain by 30% from noise-appearance threshold
+  7. This is the optimal gain for the observer
+  
+  Phase 4 — Validation
+  1. Run complete drive cycle (WLTC, RDE)
+  2. Compare estimated vs actual (research sensor) at 100 Hz
+  3. Metrics: RMS error, maximum error, 95th percentile error
+  4. Target: RMS error &lt; 5% of full scale, max error &lt; 10%
+  5. If target not met: revisit model parameters in Phase 2</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Observers are model + sensor fusion</strong> — the model predicts, the sensor corrects. The observer gain determines which to trust more. No observer works without both.</li>
+<li><strong>The Kalman filter is automatic gain scheduling</strong> — it adjusts the observer gain in real time based on the estimated uncertainty. Higher uncertainty → trust sensor more.</li>
+<li><strong>Air charge estimation is the most critical observer</strong> — it affects fuel control, torque estimation, and EGR control. MG1 blends speed-density (MAP-based) and MAF measurements with speed/load-dependent weighting.</li>
+<li><strong>Torque estimation is safety-critical</strong> — ISO 26262 requires two independent torque estimates (Path 1 and Path 2/3) to detect faults. The torque observer is part of the safety concept.</li>
+<li><strong>Catalyst oxygen storage observer enables lambda control</strong> — the outer cascade loop uses the estimated OSC to set the lambda dither target. Without this observer, the catalyst cannot be kept at peak efficiency.</li>
+<li><strong>Observer calibration is a two-step process</strong> — first tune the model parameters (KF_x tables) to minimize open-loop error, then tune the observer gain to balance convergence speed vs noise rejection.</li>
+<li><strong>Every observer has a time constant</strong> — the calibration engineer must know: is this observer fast enough to detect the fault within legal OBD timelines? Is it slow enough to avoid false detection?</li>
+</ul></div>
+
+</div>

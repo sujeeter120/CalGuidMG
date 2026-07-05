@@ -1,0 +1,63 @@
+<div class="chapter" data-chapter="28">
+<h1 id="ch28" data-chapter="28" class="chapter-heading">28. Calibration Case Studies &amp; Worked Examples</h1>
+<p>This chapter provides worked calibration examples that demonstrate the application of MG1 calibration principles to real-world scenarios. Each example includes initial conditions, calibration actions, results, and lessons learned.</p>
+<h2>28.1 Example 1: Torque Model Round-Trip Verification</h2>
+<p>Scenario: After calibrating KFMIOP from dyno data for a 2.0L TGDI engine, verify that KFMIRL produces a consistent round-trip torque estimate. <span class="cal-note"><strong>KFMIOP/KFMIRL round-trip:</strong> always verify that the KFMIOP→KFMIRL→KFMIOP round-trip error is &lt; 2% before proceeding to torque monitoring calibration — a 3% error guarantees false P0601 faults later.</span> The engine produces 350 Nm peak torque. MDNORM = 420 Nm (350 + 20% margin).</p>
+<div class="code-block"><pre><code>  Step 1: MDNORM = 420 Nm
+    KFMIOP at 2000 RPM, 85% charge = 82% torque
+    i.e., 85% cylinder charge produces 82% of MDNORM = 0.82 * 420 = 344 Nm
+  Step 2: Build KFMIRL as inverse of KFMIOP
+    KFMIRL at 2000 RPM, 82% torque request = 85% target charge
+    Target charge = KFMIRL(2000 RPM, 82%) = 85%
+  Step 3: Round-trip verification
+    Target torque: 82% (344 Nm)
+    KFMIRL -&gt; target charge: 82% -&gt; 85% charge (RLSOL_W = 85%)
+    Throttle/boost achieve actual charge: RL_W = 85%
+    KFMIOP(2000, 85% charge) = 82% torque -&gt; back to torque!
+    Error = |82% - 82%| = 0% -&gt; PASS &lt; 2% requirement
+  Step 4: Repeat for all operating points
+    Failure at 1500 RPM, 60% torque:
+    KFMIRL(1500, 60%) = 66% charge
+    KFMIOP(1500, 66% charge) = 57% (should be 60%) -&gt; ERROR = 3%
+    Action: adjust KFMIRL at 1500 RPM/60% to yield 63% charge, fixing the inverse.
+  Lesson: KFMIOP must be smooth (no local peaks/valleys) or the inverse will
+  produce systematic errors. Use polynomial fitting, not point-by-point editing.</code></pre></div>
+<h2>28.2 Example 2: Cold Start Calibration Optimization</h2>
+<p>Scenario: A 1.5L TGDI engine fails Euro 7 PN cold start target at -7C. Current PN is 4.5e11 #/km (target: &lt; 1.0e11 #/km within 30 seconds).</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Current Value</th><th>Optimized Value</th><th>Rationale</th></tr>
+<tr><td>KFCSTR_FUEL_BASE at -7C</td><td>45 mg/injection</td><td>35 mg/injection</td><td>Reduce fuel mass to avoid over-fueling. Measured lambda was 0.78 (too rich for PN). Target lambda 0.88.</td></tr>
+<tr><td>KFCSTR_INJ_END at -7C</td><td>320 deg BTDC</td><td>280 deg BTDC</td><td>Later injection reduces wall wetting on cold piston. Later injection improves air-fuel mixing despite reduced mixing time.</td></tr>
+<tr><td>KFCSTR_PN_SPLIT</td><td>Single injection</td><td>Pilot 15% @ 300 deg, Main 85% @ 275 deg</td><td>Split injection reduces fuel film formation by 40%. Pilot injection pre-conditions charge for main injection.</td></tr>
+<tr><td>KFCSTR_PN_PRESS</td><td>120 bar</td><td>200 bar</td><td>Higher injection pressure improves atomization at cold temperatures. Rail pressure target increased during start phase.</td></tr>
+<tr><td>KFCSTR_CAT_RETARD</td><td>15 deg</td><td>20 deg for first 10s, then 15 deg</td><td>More retard increases EGT for faster catalyst light-off, but increases HC. Acceptable HC increase traded off for PN reduction via split injection.</td></tr></table></div>
+<p>Result: PN reduced from 4.5e11 to 0.8e11 #/km within 30 seconds. Catalyst light-off time improved from 28s to 22s due to higher retard. Cold start HC increased by 8% but remained within Euro 7 limits. Lesson: split injection + higher rail pressure is the most effective PN reduction combination for cold start.</p>
+<h2>28.3 Example 3: RDE NOx Optimization</h2>
+<p>Scenario: Euro 6d RDE test shows NOx CF = 1.38 (limit = 1.43, target &lt; 1.20 for margin). High NOx during rural phase (medium load, 2000-4000 RPM, 40-70% load).</p>
+<div class="table-wrap"><table><tr><th>Calibration Change</th><th>Before</th><th>After</th><th>NOx Reduction</th></tr>
+<tr><td>EGR rate at 3000 RPM, 60% load</td><td>5%</td><td>12%</td><td>-35% NOx</td></tr>
+<tr><td>Lambda at medium load</td><td>1.02 lean</td><td>1.00 stoichiometric</td><td>-20% NOx</td></tr>
+<tr><td>Spark retard (MFB50)</td><td>6 deg ATDC</td><td>10 deg ATDC</td><td>-15% NOx</td></tr>
+<tr><td>VVT overlap (internal EGR)</td><td>10 deg overlap</td><td>25 deg overlap</td><td>-10% NOx</td></tr>
+<tr><td>Cumulative NOx reduction</td><td></td><td></td><td>-60% (estimated)</td></tr></table></div>
+<p>Result: NOx CF reduced from 1.38 to 1.08 (well within target). Fuel consumption increased by 1.5% due to spark retard and reduced EGR pumping loss improvement partially offset the BSFC penalty. Lesson: EGR + VVT are the most effective NOx reduction levers at medium load with minimal fuel penalty. Lambda should be kept at 1.0 for RDE NOx compliance; lean operation is not viable for Euro 6d RDE without dedicated NOx aftertreatment.</p>
+<h2>28.4 Example 4: Turbocharger Overspeed at Altitude</h2>
+<p>Scenario: A 2.0L TGDI with a Mitsubishi TD04 turbo experiences turbo overspeed at 3000m altitude during high-load testing. Turbo speed reaches 195,000 RPM (limit = 180,000 RPM).</p>
+<p><strong>Root cause: </strong>Root cause: KFPLDR_LAD set to 1.0 (no derating) at 700 mbar atmospheric pressure. Boost target of 2200 mbar was achievable at sea level but at 3000m required 1.35x turbo shaft speed for same boost.</p>
+<p><strong>Corrective action: </strong>Corrective action: Modify KFPLDR_LAD: at P_atm &lt; 850 mbar, reduce LDRXN by (1000 - P_atm) / 1000 * 0.3. At 700 mbar (3000m), KFPLDR_LAD = 0.79, reducing max boost to 1700 mbar.</p>
+<p><strong>Validation: </strong>Validation: Re-test at 3000m simulated altitude. Turbo speed at full load = 168,000 RPM (15% margin to limit). Torque reduced by 22% (from 350 Nm to 273 Nm) but turbo protected.</p>
+<p><strong>Lesson: </strong>Lesson: Always calibrate KFPLDR_LAD from turbocharger manufacturer speed data, not from dyno measurements alone. A turbo that operates safely at sea level can fail catastrophically at altitude within minutes.</p>
+<h2>28.5 Example 5: LSPI Countermeasure Activation</h2>
+<p>Scenario: A 2.0L TGDI with 0W-20 oil (Ca content 1200 ppm) shows LSPI events at 2000 RPM, 90% load, 95C coolant during high-speed validation testing.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Before</th><th>After</th><th>LSPI Event Rate</th></tr>
+<tr><td>Lambda in LSPI zone</td><td>0.95 (lambda)</td><td>0.82 lambda</td><td>-70% LSPI events</td></tr>
+<tr><td>Spark timing</td><td>12 deg BTDC (MBT)</td><td>5 deg BTDC (7 deg retard)</td><td>-40% additional reduction</td></tr>
+<tr><td>Boost limit</td><td>90% load</td><td>80% load</td><td>-50% additional reduction</td></tr>
+<tr><td>Cumulative LSPI reduction</td><td></td><td></td><td>95% reduction (3 events/hr -&gt; 0.15 events/hr)</td></tr></table></div>
+<p>Result: LSPI event rate reduced from 3 events/hr to 0.15 events/hr. Customer rating: no perceivable drivability impact with combined countermeasures. Validated over 200 hours of LSPI-prone operation. Lesson: Lambda enrichment is the single most effective LSPI countermeasure. Combined strategies are needed only for the most severe cases. Long-term solution: switch to low-Ca oil (&lt; 1000 ppm Ca) to reduce LSPI trigger sources.</p>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Round-trip verification:</strong> always verify KFMIOP→KFMIRL→KFMIOP error &lt; 2% before proceeding — systematic inverse errors guarantee false torque monitoring faults (P0601).</li>
+<li><strong>Cold start PN:</strong> split injection (pilot + main) combined with higher rail pressure (200 bar) is the most effective PN reduction combination — reduces PN by 80% at -7°C.</li>
+<li><strong>RDE NOx levers:</strong> EGR rate increase + stoichiometric lambda + VVT overlap are the most effective NOx reduction tools at medium load with minimal fuel penalty.</li>
+<li><strong>KFPLDR_LAD from turbo data:</strong> always calibrate altitude boost derating from turbocharger manufacturer speed data, not dyno measurements alone — a safe sea-level turbo can fail at altitude within minutes.</li>
+</ul></div>
+</div>

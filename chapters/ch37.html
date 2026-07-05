@@ -1,0 +1,184 @@
+<div class="chapter" data-chapter="37">
+<h1 id="ch37" data-chapter="37" class="chapter-heading">37. Start-Stop System Calibration</h1>
+<p>Conventional (non-hybrid) start-stop automatically shuts off the engine when the vehicle is stationary and restarts it when the driver signals intent to move. In MG1, start-stop calibration spans start conditions, restart strategy, starter protection, NVH optimization, fuel cut coordination, and battery management interface. Calibration effort is significant because start-stop directly affects fuel consumption (5-8% NEDC benefit), emissions (cold restart events), and customer satisfaction (restart speed, vibration).</p>
+
+<h2>37.1 Start-Stop System Architecture</h2>
+<p>MG1 implements start-stop as a coordinated function between the ECU (MG1), the battery management system (BMS), and — where equipped — the DC-DC converter or auxiliary power module. The ECU controls the engine stop and restart; BMS determines whether the battery has sufficient state of charge (SOC) and state of health (SOH) for reliable restart.</p>
+<div class="code-block"><pre><code>  Start-stop coordination:
+    Driver action           ECU decision           Actuation
+    ─────────────           ───────────           ─────────
+    Vehicle stopped         Check enable          Fuel cut
+    Brake applied           conditions:           Spark off
+    Gear in Neutral/Drive    - SOC &gt; KFFS_SOC_MIN  Starter not engaged
+    (MT: clutch released)    - Coolant temp range   (re-engagement
+    (AT: brake held)         - Intake temp range     prevention logic)
+                              - HVAC demand OK
+                              - Brake vacuum OK
+                              - Engine at idle
+                              - No inhibit flags
+
+    Driver action           Restart trigger        Restart sequence
+    ─────────────           ──────────────         ────────────────
+    MT: clutch pressed      REQ_START signal       1. Prime fuel rail
+    AT: brake released      from clutch/brake      2. Engage starter
+    or torque converter     sensor                 3. Synchronization
+    slip detected                                 4. First injection
+                                                  5. Start verification
+                                                  6. Torque ramp-in</code></pre></div>
+<p>Calibration parameters are organized under the FS (Funktion Start-Stopp) function group in MG1. The key SWCs are ICM_START (start coordination), ICM_STOP (stop coordination), and FS_BAT (battery management interface).</p>
+
+<h2>37.2 Enable / Inhibit Conditions</h2>
+<p>The ECU evaluates a list of enable conditions before authorizing an engine stop. Each condition has a calibrated threshold. If any condition is not met, start-stop is inhibited, and a driver-accessible display shows the inhibit reason.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Consideration</th></tr>
+<tr><td>KFFS_SOC_MIN</td><td>Minimum battery SOC for stop enable</td><td>40-70%</td><td>Higher value = fewer stops but safer restart. Lower value = more stops but risk of no-start. Must coordinate with BMS SOC estimation accuracy (±5%).</td></tr>
+<tr><td>KFFS_T_COOL_MIN</td><td>Minimum coolant temperature</td><td>20-40°C</td><td>Cold engine: oil viscosity increases starter drag. Below threshold, inhibit stop to ensure reliable restart.</td></tr>
+<tr><td>KFFS_T_COOL_MAX</td><td>Maximum coolant temperature</td><td>100-110°C</td><td>Hot engine: risk of vapor lock in fuel rail, cranking difficulty. Above threshold, restart cannot be guaranteed.</td></tr>
+<tr><td>KFFS_T_INT_MIN</td><td>Minimum intake air temperature</td><td>-10 to -5°C</td><td>Very cold air: poor mixture formation, misfire risk during cold restart.</td></tr>
+<tr><td>KFFS_T_INT_MAX</td><td>Maximum intake air temperature</td><td>45-55°C</td><td>Hot air: reduced charge density, hot-start enrichment may cause HC emissions.</td></tr>
+<tr><td>KFFS_BRAKE_VAC_MIN</td><td>Minimum brake vacuum level</td><td>-200 to -400 mbar</td><td>Engine-off means no vacuum generation. Must have sufficient reserve for 1-2 brake applications before restart. Calibrate per vehicle braking demand.</td></tr>
+<tr><td>KFFS_P_BAT_MIN</td><td>Minimum battery voltage during crank</td><td>7.5-9.0 V</td><td>Quality check on battery health. If voltage drops below threshold during cranking, battery may be weak. This is checked during the first crank of each drive cycle.</td></tr>
+<tr><td>KFFS_AUX_LOAD_MAX</td><td>Maximum auxiliary electrical load</td><td>50-80 A</td><td>High electrical load (rear defrost, blower max) may cause voltage dip below ECU reset threshold. Measure peak load with all consumers ON.</td></tr></table></div>
+<p><strong>Calibration approach: </strong>Enable conditions are typically set per vehicle program based on worst-case restart testing. The calibrator runs restart tests at temperature extremes (cold: -30°C, hot: 5 min after engine shutdown at 40°C ambient). The minimum SOC for reliable restart is determined by running SOC sweep tests: discharge battery to 30%, 35%, 40%, ... 70% SOC and attempt restart at each level. The SOC where restart fails 3/3 attempts becomes the minimum threshold with margin added.</p>
+
+<h2>37.3 Stop Sequence Calibration</h2>
+<p>When all enable conditions are met and the vehicle stops, the ECU executes a controlled engine shutdown. The stop sequence must be smooth (no driveline oscillations) and must guarantee that the engine stops in a position allowing rapid restart.</p>
+<div class="code-block"><pre><code>  Stop sequence (typical timing):
+    T+0 ms:    ECU receives "stationary" signal (wheelspeed = 0)
+              Verify all enable conditions → START_STOP_ALLOWED = 1
+    T+50 ms:   Begin stop preparation
+              - Close throttle (KFFS_THR_CLOSE_RATE)
+              - Disable fuel injection immediately
+              - Disable ignition after last combustion event
+    T+100 ms:  Engine speed decays from idle (NMOT_IDL_BASE) toward 0
+              - Air path remains closed (no throttle)
+              - Actuators held at current position
+    T+300 ms:  Engine speed &lt; 100 RPM
+              - Generator field disabled (reduce electrical load)
+              - Record engine stop position (crank angle sensor)
+    T+800 ms:  Engine at rest
+              - Verify stop via NMOT &lt; KFFS_STOP_DETECT (20-50 RPM)
+              - Enter STOP state
+              - Monitor battery voltage (trickle load from ECU)
+              - Maintain CAN communication for BMS, HVAC, cluster
+
+  Calibration parameters for stop:
+    KFFS_THR_CLOSE_RATE:   throttle closure ramp [%/s]
+    KFFS_FUEL_CUT_DELAY:   fuel cut delay after stop detection [ms]
+    KFFS_STOP_DETECT:      RPM threshold for "engine stopped" [RPM]
+    KFFS_STOP_MON_TIMEOUT: max wait time for engine to stop [ms]</code></pre></div>
+<p><strong>Critical: </strong>The engine should stop at a crankshaft position that simplifies restart. For 4-cylinder engines, the ECU may apply brief generator load or throttle opening to influence the final stop position. On engines with variable valve lift, the cam profile can be shifted during the deceleration phase to ensure optimal restart cylinder position. The stop position is recorded and used by the restart strategy to select the first-firing cylinder.</p>
+
+<h2>37.4 Restart Strategy</h2>
+<p>The restart sequence is the most customer-visible aspect of start-stop calibration. A slow or rough restart causes customer complaints and may lead to start-stop disable requests from vehicle manufacturers. <span class="cal-note"><strong>KFFS_ZW_RESTART:</strong> the first ignition angle at restart (5-15° BTDC) is the most critical trade-off — too advanced risks knock and starter strain, too retarded causes slow restart visible to the customer. Calibrate for 300-500ms to reach idle speed.</span></p>
+<div class="code-block"><pre><code>  Restart sequence (AT vehicle, brake release):
+    T+0 ms:    Brake pressure drops below KFFS_BRAKE_REL_THR
+              or torque converter slip &gt; KFFS_TC_SLIP_THR
+    T+10 ms:   Detect restart request (hardware signal)
+              - Wake fuel pump (if not already running)
+              - Set starter relay ON (KFFS_START_RELAY_ON)
+    T+50 ms:   Begin cranking (starter pinion engaged)
+              - Monitor battery voltage for quality check
+              - Set injection enable flag (KFFS_INJ_ENABLE)
+    T+100 ms:  First injection event (based on recorded stop position)
+              - Fuel rail pressure must be &gt; KFFS_RAIL_PRESS_MIN
+              - Injector selection: cylinder with intake stroke first
+    T+150 ms:  First ignition event
+              - Ignition angle: KFFS_ZW_RESTART (typically 5-15° BTDC)
+              - Lambda: KFFS_LAM_RESTART (typically 0.85-0.95)
+    T+200 ms:  First combustion detected via RPM increase
+              - If NMOT &lt; KFFS_START_DETECT within KFFS_START_TIMEOUT
+                → abort, retry with extended cranking
+    T+300 ms:  Engine speed &gt; 400 RPM
+              - Disengage starter (KFFS_START_RELAY_OFF)
+              - Begin torque ramp-in
+    T+500 ms:  Engine stabilized at target post-start idle
+              - NMOT &gt; KFFS_POSTSTART_IDLE
+              - Torque coordination handed back to IDLE module
+              - Start-stop system returns to ENABLE monitoring</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Effect</th></tr>
+<tr><td>KFFS_BRAKE_REL_THR</td><td>Brake pressure threshold for restart (AT)</td><td>5-15 bar</td><td>Too high: customer feels delay. Too low: false restart during stop.</td></tr>
+<tr><td>KFFS_TC_SLIP_THR</td><td>Torque converter slip threshold (AT)</td><td>20-50 RPM</td><td>Detects driver intent to move from creep. Lower value = faster restart hesitation.</td></tr>
+<tr><td>KFFS_ZW_RESTART</td><td>First ignition angle at restart</td><td>5-15° BTDC</td><td>Advanced (15°): fast torque buildup but knock risk on restart. Retarded (5°): smooth but slow. Calibrate for 300-500 ms to idle.</td></tr>
+<tr><td>KFFS_LAM_RESTART</td><td>Lambda at first combustion</td><td>0.85-0.95</td><td>Rich ensures reliable combustion from cold restart. Leaner (0.95) reduces HC spike but may misfire in cold.</td></tr>
+<tr><td>KFFS_RAIL_PRESS_MIN</td><td>Minimum fuel rail pressure for injection</td><td>30-80 bar</td><td>Must maintain rail pressure during stop. If pressure drops below threshold (leaking injector, temperature), restart is delayed until HPFP builds pressure.</td></tr>
+<tr><td>KFFS_START_TIMEOUT</td><td>Maximum cranking time for start detection</td><td>2-5 s</td><td>If combustion not detected within timeout, abort and revert to extended cranking (as in ignition-on start).</td></tr>
+<tr><td>KFFS_POSTSTART_IDLE</td><td>Target idle speed after restart</td><td>800-1200 RPM</td><td>Higher = faster recovery but more fuel and NVH. Lower = fuel saving but stall risk. Typically 100-200 RPM above normal idle for 2-5 s.</td></tr></table></div>
+
+<h2>37.5 Starter Protection & Duty Cycle Management</h2>
+<p>The starter motor is designed for start-stop duty (typically 200,000-350,000 starts over vehicle life). The ECU must limit starter engagement duration, cool-down between starts, and total starts per hour to avoid overheating and premature failure.</p>
+<div class="code-block"><pre><code>  Starter protection model:
+    Starter temperature model (virtual sensor):
+      T_starter = T_amb + ∫ (KFFS_STR_HEAT × I_starter² × t_on) dt
+                  - ∫ (KFFS_STR_COOL × (T_starter - T_amb) × t_off) dt
+
+    Parameters:
+      KFFS_STR_HEAT:    heating factor during cranking [K/A²s]
+      KFFS_STR_COOL:    cooling rate when not cranking [1/s]
+      KFFS_STR_T_MAX:   maximum allowed starter temperature [°C]
+      KFFS_STR_T_MIN_COOL: temperature to cool to before restart [°C]
+      KFFS_STR_T_ON_MAX:   maximum single crank duration [s]
+      KFFS_STR_STARTS_PER_HOUR: max starts per hour [1/h]
+
+  Typical limits:
+    - Max crank duration: 2-5 seconds
+    - Min time between cranks: 3-10 seconds
+    - Max starts per hour: 30-60 (warm), 10-20 (cold)
+    - Starter temperature derating: if T_starter &gt; 200°C, inhibit start-stop
+
+  Duty cycle calibration:
+    1. Measure starter temperature rise during 5-second crank
+       at -20°C, 0°C, 25°C, 60°C ambient
+    2. Fit KFFS_STR_HEAT for each condition
+    3. Measure starter cooling curve after crank
+    4. Fit KFFS_STR_COOL
+    5. Define T_max based on starter specification (typically 200-250°C)
+    6. Set starts-per-hour limit (KFSTR_STARTS_PER_HOUR)
+       based on worst-case urban driving test (e.g., Tokyo, Paris, London)
+    7. Verify that starter protection does not trigger during homologation cycles</code></pre></div>
+
+<h2>37.6 Coasting / Sailing Mode</h2>
+<p>Many MG1 applications support coasting mode (also called sailing or freewheel): the engine is shut off while the vehicle is moving (not just at standstill) to maximize fuel savings. Coasting extends start-stop operation from 0 km/h to speeds below 130-160 km/h.</p>
+<div class="code-block"><pre><code>  Coasting modes:
+    Passive coasting: driver releases accelerator, ECU shuts off engine,
+      vehicle coasts with engine off (no compression braking).
+      - Fuel saving: 3-8% additional over standstill-only start-stop
+      - Restart on: accelerator pedal pressed OR brake applied
+                   OR vehicle speed drops below KFFS_COAST_V_MIN
+
+    Active coasting (predictive): navigation data predicts deceleration
+      zone (roundabout, junction, speed limit reduction). ECU preemptively
+      shuts off engine before the driver lifts off.
+      - Requires GPS/nav data (production from 2020+)
+      - Calibration: coasting zone prediction confidence threshold
+
+  Calibration parameters for coasting:
+    KFFS_COAST_V_MAX:    maximum speed for coasting [km/h]
+    KFFS_COAST_V_MIN:    minimum speed (below this, restart) [km/h]
+    KFFS_COAST_INCLINE_MAX: maximum downhill grade for coasting [%]
+    KFFS_COAST_DECEL_MAX:   maximum deceleration for coasting [m/s²]
+    KFFS_COAST_BRAKE:    brake detection threshold (no restart
+                         until driver touches brake, unless speed
+                         drops below V_MIN) [bar]
+
+  Safety constraints:
+    - Coasting disabled if brake vacuum &lt; KFFS_VAC_COAST_MIN
+    - Coasting disabled if ESP intervention active
+    - Coasting disabled on steep downhill (incline &gt; KFFS_COAST_INCLINE_MAX)
+    - Restart must complete within 500 ms for accelerator tip-in</code></pre></div>
+
+<h2>37.7 OBD & Start-Stop Diagnostics</h2>
+<p>Start-stop system faults are monitored for OBD. The primary monitors are stop function plausibility and restart reliability.</p>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>Engine stop failure</td><td>Engine does not stop within KFFS_STOP_TIMEOUT after commanded stop (measured via NMOT sensor)</td><td>NMOT &gt; KFFS_STOP_DETECT after KFFS_STOP_TIMEOUT</td><td>KFFS_STOP_TIMEOUT, KFFS_STOP_DETECT</td></tr>
+<tr><td>Restart failure</td><td>Engine does not reach idle speed within KFFS_RESTART_TIMEOUT after commanded restart</td><td>NMOT &lt; KFFS_POSTSTART_IDLE after KFFS_RESTART_TIMEOUT</td><td>KFFS_RESTART_TIMEOUT, KFFS_POSTSTART_IDLE</td></tr>
+<tr><td>Starter overheat</td><td>Starter temperature model exceeds critical threshold</td><td>T_starter &gt; KFFS_STR_T_CRIT</td><td>KFFS_STR_CRIT_TEMP</td></tr>
+<tr><td>Coasting plausibility</td><td>Coasting engages but vehicle does not decelerate as predicted (potential engine still running)</td><td>Deceleration &lt; KFFS_MON_COAST_DECEL_MIN during commanded coast</td><td>KFFS_MON_COAST_DECEL_MIN</td></tr></table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Enable Conditions:</strong> Validate each inhibit threshold (SOC, coolant temp, brake vacuum) at worst-case extremes through SOC sweeps and temperature testing. Add margin above the no-start threshold.</li>
+<li><strong>Restart Speed:</strong> The restart sequence is the most customer-visible parameter — target 300-500ms to idle. First ignition angle (KFFS_ZW_RESTART) and lambda (KFFS_LAM_RESTART) are the critical levers.</li>
+<li><strong>Starter Protection:</strong> Max crank duration 2-5s, max 30-60 starts/hour (warm). Calibrate starter temperature model from measured temperature rise curves at multiple ambient conditions.</li>
+<li><strong>Coasting Calibration:</strong> Provides 3-8% additional fuel saving. Verify brake vacuum reserve and restart capability within 500ms of accelerator tip-in at all coasting speeds.</li>
+</ul></div>
+
+</div>

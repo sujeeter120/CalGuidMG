@@ -1,0 +1,166 @@
+<div class="chapter" data-chapter="39">
+<h1 id="ch39" data-chapter="39" class="chapter-heading">39. Fuel Quality Detection &amp; Octane Adaptation</h1>
+<p>MG1 adapts calibration to the detected fuel quality (Research Octane Number / RON and Motor Octane Number / MON) to maximize torque on high-octane fuel while protecting the engine on low-octane fuel. This is distinct from knock control (which reacts to knock events in real time): fuel quality detection is a slower, learning function that adjusts the base calibration to the prevailing fuel. Octane adaptation affects ignition timing, lambda targets, boost limits, and torque limits. Modern MG1 applications can detect fuel quality within 10-30 minutes of driving and adapt calibration within 1-3 drive cycles.</p>
+
+<h2>39.1 Octane Number Fundamentals</h2>
+<p>The octane number describes a fuel's resistance to auto-ignition (knock). Higher octane allows more aggressive spark advance and/or higher boost for increased torque at full load.</p>
+<div class="code-block"><pre><code>  Fuel octane effects on calibration:
+    ┌──────────────┬───────────────────┬─────────────────────┐
+    │ Property     │ Low Octane (91 RON)│ High Octane (98 RON)│
+    ├──────────────┼───────────────────┼─────────────────────┤
+    │ MBT timing   │ Later (knock-limited) │ Earlier (full MBT) │
+    │ Torque @ WOT │ 100% (reference)  │ 103-108%            │
+    │ Boost limit  │ Lower (prevent LSPI) │ Higher (no LSPI)   │
+    │ Lambda WOT   │ 0.85-0.90 (rich)  │ 0.90-1.00 (leaner)  │
+    │ EGR tolerance │ Lower             │ Higher              │
+    │ Exhaust temp │ Higher (retarded) │ Lower (advanced)    │
+    └──────────────┴───────────────────┴─────────────────────┘
+
+  Global fuel quality variation:
+    Europe:  95-100 RON (premium), 91-95 RON (regular)
+    USA:     91-93 RON (premium, (R+M)/2 method = ~98-99 RON)
+             87-89 RON (regular, (R+M)/2 = ~91-93 RON)
+    China:   92-98 RON (regional variation, poor quality control)
+    Japan:   100 RON (premium), 91 RON (regular)
+    India:   91-97 RON (high variability, metropolitan vs rural)
+
+    MG1 must handle the full range for global platforms.</code></pre></div>
+
+<h2>39.2 Octane Detection Method</h2>
+<p>MG1 uses an indirect octane detection method based on knock behavior at calibrated test conditions. The engine does not have a fuel composition sensor; instead, it performs self-diagnostic knock tests at specific operating points and infers octane from the observed knock margin. <span class="cal-note"><strong>KFOCT_TEST_RPM, KFOCT_TEST_LOAD:</strong> test point selection is critical — choose operating points where knock sensitivity to octane is highest (typically 2000-3000 RPM, 80-100% load, λ=1.0). Wrong test points will fail to distinguish octane grades and cause incorrect adaptation.</span></p>
+<div class="code-block"><pre><code>  Octane detection algorithm:
+    Step 1: Test condition selection
+      The ECU selects one or more test points where knock
+      behavior is most sensitive to octane.
+      Typical test point: 2000-3000 RPM, 80-100% load,
+      lambda = 1.00 (stoichiometric), standard ignition timing.
+      KFOCT_TEST_RPM:      test point engine speed [RPM]
+      KFOCT_TEST_LOAD:     test point load [%]
+      KFOCT_TEST_LAM:      test point lambda [-]
+
+    Step 2: Knock test execution
+      At the test point, the ECU advances ignition timing
+      by KFOCT_TEST_ZW_ADVANCE (e.g., 2-5° beyond normal timing)
+      and measures the knock intensity.
+      KFOCT_TEST_ZW_ADVANCE:  ignition advance for test [°]
+      KFOCT_TEST_DURATION:    test duration [s]
+
+    Step 3: Octane score calculation
+      OCTANE_SCORE = f(knock_intensity, RPM, load, IAT, coolant temp)
+
+      Scoring function parameters:
+        KFOCT_INTENSITY_HIGH:  knock intensity for low octane [digits]
+          If knock intensity &gt; KFOCT_INTENSITY_HIGH → low octane
+        KFOCT_INTENSITY_LOW:   knock intensity for high octane [digits]
+          If knock intensity &lt; KFOCT_INTENSITY_LOW → high octane
+        KFOCT_INTENSITY_MID:   intermediate thresholds [digits]
+
+      Intermediate score is interpolated between thresholds:
+        OCTANE_SCORE = 100 - (KI - LOW) × (100 - 91) / (HIGH - LOW)
+        where KI = measured knock intensity [digits]
+        91 = minimum octane floor, 100 = maximum octane ceiling
+
+    Step 4: Low-pass filtering
+      OCTANE_FILTERED[n] = KFOCT_ALPHA × OCTANE_SCORE +
+                          (1 - KFOCT_ALPHA) × OCTANE_FILTERED[n-1]
+      KFOCT_ALPHA:    filter coefficient (0.05-0.20)
+        Lower = slower adaptation but more robust to noise
+        Higher = faster detection but may false-detect on transient
+
+    Step 5: Octane classification
+      OCTANE_CLASS = classify(OCTANE_FILTERED)
+        Class 1: 91-93 RON (regular/low)
+        Class 2: 94-96 RON (mid/medium)
+        Class 3: 97-100 RON (premium/high)
+
+      KFOCT_CLASS_THR_12:   threshold between Class 1 and 2
+      KFOCT_CLASS_THR_23:   threshold between Class 2 and 3
+      KFOCT_CLASS_HYST:     hysteresis between classes (avoid oscillation)</code></pre></div>
+
+<h2>39.3 Octane-Dependent Calibration Adaptation</h2>
+<p>Once the octane class is determined, the ECU applies offset maps to ignition timing, lambda, boost, and torque limits.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Low Octane Value</th><th>High Octane Value</th></tr>
+<tr><td>KFOCT_ZW_OFFS_1/2/3</td><td>Ignition timing offset per octane class [°]</td><td>-3 to -5° (retarded)</td><td>0° (MBT)</td></tr>
+<tr><td>KFOCT_LAM_OFFS_1/2/3</td><td>Lambda enrichment offset per class [-]</td><td>+0.03 to +0.05 (richer)</td><td>0.00 (no enrichment)</td></tr>
+<tr><td>KFOCT_BOOST_OFFS_1/2/3</td><td>Boost pressure limit offset per class [hPa]</td><td>-100 to -300 hPa</td><td>0 hPa</td></tr>
+<tr><td>KFOCT_TQ_OFFS_1/2/3</td><td>Torque limit offset per class [Nm]</td><td>-10 to -30 Nm</td><td>0 Nm</td></tr>
+<tr><td>KFOCT_EGR_OFFS_1/2/3</td><td>EGR rate limit offset per class [%]</td><td>-5 to -10%</td><td>0%</td></tr></table></div>
+<div class="code-block"><pre><code>  Adaptation application:
+    The offset maps are 2D (RPM × load) in MED17-style ECUs or
+    model-based coefficients in MG1. For MG1, the offsets modify
+    the base maps:
+
+      ZW_EFFECTIVE = KFZWOP + KFOCT_ZW_OFFS_CLASS
+      LAM_EFFECTIVE = LAMBAS + KFOCT_LAM_OFFS_CLASS
+      BOOST_LIMIT = LDRXN_MAX + KFOCT_BOOST_OFFS_CLASS
+
+    The offsets are blended over RPM and load ranges to avoid
+    discontinuities at the test point boundaries. Linear
+    interpolation is used between breakpoints.
+
+  Torque recovery on high-octane fuel:
+    On 98 RON fuel vs 91 RON fuel, the torque recovery is:
+      - Ignition advance: +5-10° at full load → +3-5% torque
+      - Lambda enrichment reduced: from 0.85 to 0.95 → +1-3%
+      - Boost limit increased: +100-300 hPa → +2-5% torque
+      Total: 103-110% torque at WOT (high-octane vs low-octane)</code></pre></div>
+
+<h2>39.4 Octane Memory & Drive Cycle Persistence</h2>
+<p>Octane class is stored in NVRAM (N-Werte / learning values) and persists across drive cycles. The ECU uses the stored class at next key-on, then verifies the fuel quality within the first few full-load accelerations.</p>
+<div class="code-block"><pre><code>  Memory strategy:
+    Key-ON: load octane class from NVRAM
+    If stored class exists:
+      Apply stored offsets immediately
+      Verify within KFOCT_VERIFY_TIME (e.g., 300 s of driving)
+      If verification fails (detected octane differs by &gt; 2 classes):
+        → Re-learn with new fuel (refueling detected)
+    If no stored class (first drive, or NVRAM reset):
+      → Start with conservative (low octane) class
+      → Run detection test at first opportunity
+      → Store result
+
+  Refueling detection:
+    The ECU detects refueling events to trigger re-learning:
+      Method 1: Fuel level sensor — if fuel level increases
+        by more than KFOCT_REFUEL_DELTA (e.g., 15% of tank)
+        while engine is off, new fuel detected.
+      Method 2: Time-based — if engine-off time &gt; KFOCT_REFUEL_TIME
+        (e.g., 180 s), assume possible refueling.
+      Method 3: Knock behavior — if knock pattern changes
+        abruptly (different from stored adaptation), trigger
+        re-evaluation.
+
+    KFOCT_REFUEL_DELTA:    minimum fuel level increase [%]
+    KFOCT_REFUEL_TIME:     minimum key-off time for refueling [s]
+    KFOCT_REFUEL_HYST:     hysteresis to avoid false detection [-]
+
+  Drive cycle persistence:
+    Octane class is stored with validity checking:
+      KFOCT_STORE_VALID:    number of consecutive consistent
+                            detections before storing [count]
+      KFOCT_STORE_CONFIDENCE: confidence threshold for storage [-]
+      KFOCT_ERASE_AGE:      maximum age of stored value [drive cycles]
+        If the stored value is older than KFOCT_ERASE_AGE cycles,
+        erase and re-learn (fuel quality may have changed gradually).</code></pre></div>
+
+<h2>39.5 Fuel Quality Beyond Octane</h2>
+<p>MG1 also detects other fuel properties that affect calibration: ethanol content, fuel volatility, and fuel contaminants.</p>
+<div class="table-wrap"><table><tr><th>Detection</th><th>Method</th><th>Calibration Effect</th><th>MG1 Parameter</th></tr>
+<tr><td>Ethanol content (flex-fuel)</td><td>Oxygen sensor measures λ deviation from commanded λ. Ethanol contains oxygen → leaner actual λ at same injection quantity. Longer-term adaptation (fuel trim) indicates ethanol content up to E85.</td><td>Lambda target, injection timing, cold start enrichment (ethanol requires richer cold start), ignition timing (ethanol has higher octane ~100-105 RON).</td><td>KFETH_LAM_OFFS, KFETH_INJ_COLD, KFETH_ZW_ADV</td></tr>
+<tr><td>Fuel volatility (RVP)</td><td>Measured via crank-to-run transition: vapor pressure affects mixture formation at cold start. Low volatility → longer crank time, more misfire. High volatility → vapor lock risk.</td><td>Cranking fuel mass, post-start enrichment duration, canister purge flow rate.</td><td>KFVOL_CRANK_FUEL, KFVOL_POST_START</td></tr>
+<tr><td>Fuel contamination (water)</td><td>Detected via fuel pressure behavior: water in fuel causes HPFP cavitation → rail pressure drop during high demand. Secondary: misfire detection at specific cylinders.</td><td>MIL illumination (OBD), fuel quality warning to driver, HPFP protection derating.</td><td>KFCONT_PRESSURE_THR, KFCONT_MISFIRE_THR</td></tr></table></div>
+
+<h2>39.6 OBD & Octane Adaptation</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>Octane adaptation plausibility</td><td>Compare knock intensity across cylinders. If knock pattern is inconsistent with stored octane class, potential adaptation fault.</td><td>Cylinder-to-cylinder knock variation &gt; KFOCT_MON_CYL_VAR</td><td>KFOCT_MON_CYL_VAR</td></tr>
+<tr><td>Octane learning timeout</td><td>If octane class not determined within KFOCT_MON_TIMEOUT drive cycles, set pending DTC for incomplete adaptation.</td><td>No octane class stored after KFOCT_MON_TIMEOUT cycles</td><td>KFOCT_MON_TIMEOUT</td></tr>
+<tr><td>Ethanol content adaptation</td><td>If long-term fuel trim indicates ethanol content change &gt; KFETH_MON_DELTA within one drive cycle, sensor plausibility check.</td><td>Fuel trim change &gt; KFETH_MON_DELTA without refueling event</td><td>KFETH_MON_DELTA</td></tr></table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Octane Detection:</strong> Knock test at specific operating points where knock sensitivity is highest (2000-3000 RPM, 80-100% load, λ=1.0). Test point selection is critical — wrong points fail to distinguish octane grades.</li>
+<li><strong>Adaptation Offsets:</strong> Low-octane fuel requires retard 3-5°, richer λ, boost reduction 100-300 hPa. Torque difference between 91 RON and 98 RON can be 3-10% at WOT.</li>
+<li><strong>Refueling Detection:</strong> Fuel level increase &gt;15% or key-off time &gt;180s triggers re-learning. Octane class stored in NVRAM with confidence-based validation across drive cycles.</li>
+<li><strong>Ethanol Content:</strong> λ deviation from commanded indicates ethanol content (oxygen in fuel). Ethanol has higher octane (100-105 RON) and requires richer cold start enrichment.</li>
+</ul></div>
+
+</div>

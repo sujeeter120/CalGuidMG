@@ -1,0 +1,316 @@
+<div class="chapter" data-chapter="30">
+<h1 id="ch30" data-chapter="30" class="chapter-heading">30. ISO 26262 Functional Safety &amp; Calibration Constraints</h1>
+<p>ISO 26262 "Road Vehicles — Functional Safety" is the international standard governing safety-related E/E systems in production vehicles. For MG1 calibrators, functional safety defines constraints on calibration values, validation requirements, monitoring path architecture, and the safety case that justifies every calibration dataset. This chapter bridges ISO 26262 concepts with MG1-specific implementation.</p>
+
+<h2>30.1 ISO 26262 Overview &amp; ASIL Classification</h2>
+<p>ISO 26262 defines Automotive Safety Integrity Levels (ASIL A through D) based on three parameters: Severity (S), Exposure (E), and Controllability (C). MG1 as an engine ECU is typically rated:</p>
+<div class="table-wrap"><table><tr><th>Safety Goal</th><th>ASIL</th><th>Rationale</th></tr>
+<tr><td>Prevent unintended acceleration &gt; 0.3 g</td><td>ASIL D</td><td>Severity S3 (life-threatening), Exposure E4 (high probability), Controllability C3 (average driver cannot control) — highest criticality</td></tr>
+<tr><td>Prevent engine overspeed exceeding mechanical limit</td><td>ASIL C</td><td>S2 (severe injury from debris), E4 (occurs at any sustained high-power operation), C2 (controllable with clutch/ignition cut)</td></tr>
+<tr><td>Prevent catalytic converter overtemperature damage</td><td>ASIL B</td><td>S1 (minor — component damage, no occupants at risk), E4 (frequent events), C1 (easily controllable by limp-home)</td></tr>
+<tr><td>Prevent loss of braking assist (vacuum) due to engine control</td><td>ASIL B</td><td>S3 (crash risk from no brake boost), E3 (moderate — demand on engine braking), C2 (driver can still brake with more force)</td></tr>
+<tr><td>Maintain OBD monitoring integrity (emissions-related)</td><td>QM/ASIL A</td><td>Regulatory requirement (OBD II / EOBD). Not safety-motivated directly, but ASIL A for impact on other safety functions.</td></tr></table></div>
+<div class="note-box"><em>NOTE: ASIL decomposition is used extensively in MG1. An ASIL D requirement can be decomposed into ASIL B(D) + ASIL B(D) — meaning two independent ASIL B components together meet ASIL D. This is the theoretical basis for the three-path torque monitoring concept described below.</em></div>
+
+<h2>30.2 MG1 Safety Architecture: Three-Path Torque Monitoring</h2>
+<p>The three-path torque monitoring concept is MG1's primary safety mechanism. It is a direct implementation of ISO 26262's ASIL decomposition principle applied to engine torque control.</p>
+<div class="code-block"><pre><code>  MG1 Torque Monitoring — Three Independent Paths:
+  ================================================================
+  Functional Path (PF, ASIL-A(B)):
+    Driver Demand (pedal) -&gt; KFPA -&gt; TQ_REQ
+      -&gt; Air:       RL_SP (ETC/CAM) -&gt; KFMIOP -&gt; TQ_AIR
+      -&gt; Ignition:  KFZWOP x ETAZW -&gt; TQ_SPK
+      -&gt; Fuel:      KFLAMBTS x ETALAM -&gt; TQ_LAM
+    Final torque = TQ_AIR x TQ_SPK x TQ_LAM
+
+  Monitoring Path 1 (PM1, ASIL-C(D)):
+    Air Model (independent):
+      MAF, MAP, T_COL -&gt; RL_MON (independent air model)
+      -&gt; KFMIOP_MON x ETAZW_MON x ETALAM_MON
+    Comparison: |TQ_AIR - TQ_AIR_MON| &lt; TQ_MON_THRESH
+    If exceeded: Torque intervention within 10 ms
+
+  Monitoring Path 2 (PM2, ASIL-C(D)):
+    Ignition &amp; Lambda (independent):
+      Actual spark angle + lambda -&gt; ETAZW_PHYS x ETALAM_PHYS
+      -&gt; TQ_IGN_MON = KFMIOP_MON x ETAZW_PHYS x ETALAM_PHYS
+    Comparison: |TQ_IGN_MON - TQ_AIR_MON| &lt; TQ_MON_THRESH
+    If exceeded: Fuel/ignition cut within 20 ms
+
+  Monitoring Path 3 (PM3, ASIL-D):
+    Mechanical model (fully independent):
+      RPM, MAF, Lambda, Spark timing
+      -&gt; TQ_MECH = f(RPM, RL_W, LAM_ACT, KNK_RETARD)
+      -&gt; KFMIOP_NORM (normalized reference)
+    Comparison: |TQ_MECH - TQ_AIR_MON| &lt; TQ_MON_FACTOR * BMEP
+    If exceeded: Immediate fuel cut within 5 ms
+    This is the highest-integrity path (ASIL-D).
+  ================================================================</pre></div>
+<p><strong>Key safety concept: </strong>Each path is independent — different measurements, different software implementations, different memory regions, different MCU cores. A single fault cannot corrupt more than one path simultaneously. If two paths disagree, the ECU defaults to a safe state (fuel/ignition cut).</p>
+
+<h2>30.3 ISO 26262 Work Products Relevant to Calibration</h2>
+<p>A calibration dataset is treated as a configurable safety element in ISO 26262-6. The following work products are directly relevant to the calibration engineer:</p>
+<div class="table-wrap"><table><tr><th>ISO 26262-6 Clause</th><th>Work Product</th><th>Calibration Relevance</th></tr>
+<tr><td>6.4.3 / 6.4.7</td><td>Software Safety Requirements Specification (SSRS)</td><td>Lists calibration parameters that affect safety (e.g., KFMIOP maximum, TQ_MON_THRESH range). The calibrator must not exceed these ranges.</td></tr>
+<tr><td>6.5.1 / 6.5.4</td><td>Software Architectural Design</td><td>Documents the monitoring path architecture (PF/PM1/PM2/PM3). Shows which parameters belong to which path. Parameters marked MON are monitoring copies and must equal their functional counterparts.</td></tr>
+<tr><td>6.5.6 / 6.5.9</td><td>Software Integration and Verification</td><td>Requires verification that the calibration dataset does not violate safety constraints. Includes automated checks on calibration ranges, plausibility limits, and monitoring path consistency.</td></tr>
+<tr><td>6.6.1 / 6.6.5</td><td>Software Safety Validation</td><td>Requires validation that the calibrated system meets safety goals under all defined fault conditions. Includes worst-case analysis: if TQ_MON_THRESH is set at its maximum, can PM3 still catch a Path 1 fault in time?</td></tr>
+<tr><td>8.5.1 / 8.5.4 / 8.5.7</td><td>Software Configuration Assurance</td><td>Calibration dataset identification (checksum, CVN, version). Links calibration dataset to the specific safety case version it was validated against.</td></tr>
+<tr><td>8.6.1</td><td>Change Management</td><td>Any calibration change that affects a safety-related parameter requires re-validation. The safety impact analysis must be documented.</td></tr></table></div>
+
+<h2>30.4 ASIL Decomposition in MG1 Calibration Parameters</h2>
+<p>MG1 parameters are assigned to safety paths. Parameters labelled MON are monitoring copies and must track their functional counterpart exactly during nominal operation. The decomposition follows ISO 26262-9 (ASIL decomposition):</p>
+<div class="table-wrap"><table><tr><th>Parameter Group</th><th>Path</th><th>ASIL</th><th>Constraint</th></tr>
+<tr><td>KFMIOP, KFMIOP_MON, KFMIRL</td><td>PF + PM1</td><td>PF: ASIL-A(B), PM1: ASIL-C(D)</td><td>KFMIOP_MON must equal KFMIOP within calibration tolerance (typically &plusmn;1%). Monitored at startup and periodically during operation.</td></tr>
+<tr><td>KFZWOP, KFZWOP_MON</td><td>PF + PM2</td><td>PF: ASIL-A(B), PM2: ASIL-C(D)</td><td>KFZWOP_MON is the functional copy used by PM2. Must be validated to match KFZWOP at all calibrated operating points.</td></tr>
+<tr><td>ETAZW, ETAZW_MON</td><td>PF + PM2</td><td>PF: ASIL-A(B), PM2: ASIL-C(D)</td><td>ETAZW_MON is used by PM2 to compute expected torque from current ignition angle. Calibration must ensure the efficiency model in PM2 matches the functional path.</td></tr>
+<tr><td>ETALAM, ETALAM_MON</td><td>PF + PM2</td><td>PF: ASIL-A(B), PM2: ASIL-C(D)</td><td>Lambda efficiency factor in monitoring path. Calibration must ensure the lambda-to-torque conversion is consistent between PF and PM2.</td></tr>
+<tr><td>ETACAM, ETACAM_MON</td><td>PF + PM2</td><td>PF: ASIL-A(B), PM2: ASIL-C(D)</td><td>Camshaft efficiency factor used in torque estimation for monitoring path.</td></tr>
+<tr><td>KFMIOP_NORM, TQ_MON_FACTOR, TQ_MON_DT_LIMIT</td><td>PM3</td><td>ASIL-D</td><td>Mechanical model parameters used in Path 3 torque estimation. These are ASIL-D rated. Any calibration change requires full re-validation of the mechanical torque model.</td></tr>
+<tr><td>TQ_MON_THRESH</td><td>PM1 + PM2</td><td>ASIL-C(D)</td><td>Threshold for torque discrepancy detection. Setting too high reduces safety coverage. Setting too low causes false positives. Typical range: 5-20 Nm (application-dependent).</td></tr>
+<tr><td>TQ_MON_TIMEOUT</td><td>PM1 + PM2</td><td>ASIL-C(D)</td><td>Maximum time allowed for torque discrepancy before fault reaction. Must be shorter than the time for torque to reach dangerous levels. Typical: 10-50 ms.</td></tr>
+<tr><td>TORQUE_MAX</td><td>All paths</td><td>ASIL-D</td><td>Absolute maximum torque limit. Hard limit — cannot be exceeded by any control action. Must be flashed; no online calibration changes allowed.</td></tr></table></div>
+
+<h2>30.5 Calibration Constraints Driven by ISO 26262</h2>
+<p>Safety requirements impose specific constraints on calibration values, processes, and tools. These constraints are non-negotiable and must be respected regardless of calibration objectives.</p>
+<h3>30.5.1 Range Constraints</h3>
+<p>Every safety-related parameter has a calibrated range defined in the A2L file under the COMPU_METHOD or via a separate safety constraint file. Examples:</p>
+<div class="code-block"><pre><code>  Typical Safety Range Constraints (MG1):
+  ================================================================
+  Parameter            |  Min   |  Max   |  Unit   |  ASIL
+  -----------------------------------------------------------
+  KFMIOP               |  0.0   |  1.2   |  Nm/RL  |  A(B)
+  KFMIOP_MON           |  0.0   |  1.2   |  Nm/RL  |  C(D)
+  TQ_MON_THRESH        |  2.0   |  25.0  |  Nm     |  C(D)
+  TQ_MON_TIMEOUT       |  5     |  100   |  ms     |  C(D)
+  TQ_MON_FACTOR        |  1.0   |  2.5   |  —      |  D
+  TORQUE_MAX           |  150   |  650   |  Nm     |  D
+  KFZWOP (retard)      |  -30   |  0     |  deg CA |  A(B)
+  KFZWOP_MON (retard)  |  -30   |  0     |  deg CA |  C(D)
+  KFLAMBTS             |  0.65  |  1.20  |  λ      |  A(B)
+  ETALAM               |  0.50  |  1.10  |  —      |  A(B)
+  N_TURBO_MAX          |  0     |  250e3 |  RPM    |  C</pre></div>
+<p>The calibrator must ensure that every parameter value in the calibration dataset falls within these authorized ranges. Automated range checking tools (part of the validation workflow) verify compliance before release.</p>
+
+<h3>30.5.2 Monitoring Path Consistency Constraints</h3>
+<p>Functional path parameters and their MON counterparts must satisfy consistency equations. The calibrator cannot change KFMIOP without updating KFMIOP_MON to match. <span class="cal-note"><strong>KFMIOP_MON:</strong> this is the most frequently violated safety constraint in MG1 calibration — always update the MON copy simultaneously with the functional parameter. Use INCA's dataset comparison to verify KFMIOP == KFMIOP_MON before every flash.</span> Specifically:</p>
+<ul>
+<li><strong>Equality constraints: </strong>KFMIOP_MON = KFMIOP (within &plusmn;1%), KFZWOP_MON = KFZWOP (within &plusmn;0.5° CA). Violating these constraints will cause a torque monitoring fault when the ECU detects the mismatch.</li>
+<li><strong>Proportionality constraints: </strong>ETAZW_MON must be a calibrated function that models the torque effect of ignition retard in PM2. If the functional path spark retard strategy changes, ETAZW_MON must be recalibrated to match.</li>
+<li><strong>Update coupling: </strong>A parameter change on the functional path must always be accompanied by the corresponding change on the monitoring path. The calibration toolchain should enforce this coupling.</li>
+</ul>
+
+<h3>30.5.3 Validation Constraints for Calibration Changes</h3>
+<p>ISO 26262-8 clause 8.6 (Change Management) requires that calibration changes be classified by safety impact:</p>
+<div class="table-wrap"><table><tr><th>Change Category</th><th>Definition</th><th>Validation Effort</th></tr>
+<tr><td>Category 0 (No safety impact)</td><td>Changes to parameters not referenced in any safety requirement. Example: display text, diagnostic timer for non-safety DTC.</td><td>Standard validation. Existing safety case unaffected.</td></tr>
+<tr><td>Category 1 (Low impact)</td><td>Changes to QM or ASIL A parameters within previously validated ranges. Example: adjusting a lambda target within the calibrated operating window.</td><td>Regression test + range verification. Impact analysis documentation required.</td></tr>
+<tr><td>Category 2 (Medium impact)</td><td>Changes to ASIL B/C parameters or changes to ASIL A parameters outside validated ranges. Example: modifying TQ_MON_THRESH within its authorized range.</td><td>Full regression test + worst-case analysis. Safety case appendix updated.</td></tr>
+<tr><td>Category 3 (High impact)</td><td>Changes to ASIL D parameters, monitoring path parameters, or any change affecting ASIL decomposition. Example: changing KFMIOP_MON or TQ_MON_FACTOR.</td><td>Full re-validation of affected safety goal(s). Safety case amendment required. May require hardware-in-the-loop (HIL) testing.</td></tr></table></div>
+
+<h3>30.5.4 Tool &amp; Process Constraints</h3>
+<ul>
+<li><strong>Signed calibration: </strong>MG1 production calibrations must be digitally signed. The ECU verifies the signature at startup. Unsigned calibration datasets are rejected (ECU will not start or may enter limp-home mode).</li>
+<li><strong>Calibration Verification Number (CVN): </strong>Each calibration dataset has a CVN computed over all safety-related parameters. The OBD scanner reports the CVN to verify that the ECU is running an approved calibration version. CVN mismatch triggers a diagnostic trouble code.</li>
+<li><strong>Flash protection: </strong>Safety-related parameters in the monitoring path (particularly PM3 parameters) may be located in a protected flash region that cannot be modified via online calibration (XCP). Only full dataset flashing can change these.</li>
+<li><strong>Two-person rule: </strong>For Category 3 calibration changes, a two-person rule is typically enforced by the calibration management system: one calibrator proposes the change, a second calibrator (safety officer) reviews and approves. The system logs both approvals.</li>
+<li><strong>Change traceability: </strong>Every calibration parameter change must be linked to a change request in the project's configuration management system (e.g., IBM DOORS, Polarion, Codebeamer). The link must reference the safety impact analysis.</li>
+</ul>
+
+<h2>30.6 Freedom from Interference (FFI)</h2>
+<p>ISO 26262-6 clause 7.4 requires Freedom from Interference between software partitions of different ASIL levels. In MG1, this has specific calibration implications:</p>
+<h3>30.6.1 Core Separation</h3>
+<p>On multi-core MG1 variants (AURIX TC2xx/TC3xx, SPC5777), the functional path runs on core 0 (ASIL-B) and the monitoring paths run on core 1 or 2 (ASIL-D). Calibration data for each path must reside in separate memory regions to prevent a fault on core 0 from corrupting core 1's data:</p>
+<div class="code-block"><pre><code>  MG1 Core Separation for Safety:
+  ================================================================
+  Core 0 (ASIL-B):     Functional path (PF)
+    CalRAM: KFMIOP, KFZWOP, KFLAMBTS, KFPWM_WG, ...
+  
+  Core 1 (ASIL-C(D)):  Monitoring Paths 1 &amp; 2 (PM1/PM2)
+    CalRAM: KFMIOP_MON, KFZWOP_MON, ETAZW_MON, ...
+    Independent RAM region — core 0 cannot write here
+    Shared via inter-core communication protocol (IOC/IPC)
+  
+  Core 2 (ASIL-D):     Monitoring Path 3 (PM3) + Safety Supervisor
+    CalRAM: KFMIOP_NORM, TQ_MON_FACTOR, TQ_MON_DT_LIMIT
+    Protected flash region — read-only during runtime
+  
+  Safety Supervisor Core:
+    Watchdog: Core health monitoring
+    CalRAM: TORQUE_MAX, N_TURBO_MAX (hard limits)
+    Independent of engine control function entirely</pre></div>
+
+<h3>30.6.2 Memory Protection</h3>
+<p>MG1 uses the MPU (Memory Protection Unit) and/or MMU of the AURIX architecture to enforce FFI. Calibration memory is divided into regions with access permissions:</p>
+<ul>
+<li><strong>Functional path calibration (Core 0): </strong>Read-write from Core 0 only. Cores 1, 2 have read-only access (for comparison only). Online calibration (XCP) writes only to this region.</li>
+<li><strong>Monitoring path calibration (Core 1): </strong>Read-write from Core 1 only during startup validation. Locked to read-only during normal operation. Written only by full dataset flash.</li>
+<li><strong>PM3 calibration (Core 2): </strong>Read-only always. Never modified after production flash.</li>
+<li><strong>Hard limits (Safety Supervisor): </strong>Protected flash with ECC. Write-once during ECU production. Cannot be changed by any calibration tool.</li>
+</ul>
+
+<h2>30.7 Safety Mechanisms Driven by Calibration</h2>
+<p>Several MG1 safety mechanisms are directly controlled by calibration parameters. The calibrator must understand how their values affect safety coverage:</p>
+<h3>30.7.1 Torque Monitoring Threshold (TQ_MON_THRESH)</h3>
+<p>This is the most safety-critical calibration parameter. It defines the maximum allowed discrepancy between the functional path (PF) and monitoring paths (PM1/PM2) before fault reaction.</p>
+<p><strong>Calibration guidance: </strong>TQ_MON_THRESH should be set as low as possible while avoiding false positives from normal transient effects (e.g., wall film dynamics, sensor noise). Typical values are 5-15 Nm for naturally aspirated engines, 10-25 Nm for turbocharged. Setting TQ_MON_THRESH too high reduces the ECU's ability to detect torque faults. Setting it too low causes drivability issues from false interventions.</p>
+
+<h3>30.7.2 Torque Monitoring De-Rate (TQ_MON_DT_LIMIT)</h3>
+<p>Limits the rate of change of torque that the monitoring path will accept. Prevents sudden unintended acceleration from being masked by a slow monitoring response.</p>
+<p><strong>Calibration guidance: </strong>Must be set based on the physical torque rate limit of the engine (maximum torque rise rate from the combustion system). A typical value is 500-2000 Nm/s depending on engine power density. Setting this higher than the engine's physical limit creates a safety gap.</p>
+
+<h3>30.7.3 Torque Monitoring Factor (TQ_MON_FACTOR)</h3>
+<p>Used in Path 3 (mechanical model) comparison. Because the mechanical model has higher uncertainty than the air/ignition models, a scaling factor is applied to the threshold. ASIL-D parameter.</p>
+<p><strong>Calibration guidance: </strong>TQ_MON_FACTOR is determined from measurement uncertainty analysis during base engine calibration. Typical range: 1.5-2.5. Must be validated against worst-case measurement tolerances (MAF, MAP, lambda sensors, etc.).</p>
+
+<h3>30.7.4 Maximum Torque Limit (TORQUE_MAX)</h3>
+<p>Hard limit on engine torque. Both functional and monitoring paths independently check against this limit. Cannot be modified via online calibration.</p>
+<p><strong>Calibration guidance: </strong>Set to maximum engine torque (including tolerances for cold operation, altitude compensation) plus a safety margin of 10-15%. Must not exceed the mechanical design limit of the engine, transmission, or driveline.</p>
+
+<h3>30.7.5 Injector Safety (KF_INJ_DT, KFP_RAIL_MAX)</h3>
+<p>Injector dead time and maximum rail pressure are safety-related because over-fueling can cause catalyst damage, engine overspeed, or LSPI.</p>
+<p><strong>Calibration guidance: </strong>KF_INJ_DT must be characterized across the full battery voltage range (6-16 V) and fuel pressure range. Extrapolation beyond characterized data is prohibited. KFP_RAIL_MAX must be below the mechanical burst pressure of the injectors, fuel rail, and high-pressure pump with a safety factor of at least 1.5x.</p>
+
+<h3>30.7.6 Overspeed Protection (N_TURBO_MAX)</h3>
+<p>Turbocharger overspeed is an ASIL C safety goal. N_TURBO_MAX must be calibrated to the mechanical overspeed limit of the specific turbocharger, with margin for sensor error and transient overshoot.</p>
+<p><strong>Calibration guidance: </strong>Set N_TURBO_MAX to 105-110% of the turbocharger's certified maximum continuous speed. The calibration dataset must include boost pressure and exhaust backpressure limits that prevent the turbo from reaching this speed under any combination of ambient conditions (altitude, temperature) and engine operating points.</p>
+
+<h2>30.8 Safety Case &amp; Calibration Validation Workflow</h2>
+<p>The safety case is the structured argument that the ECU is safe for its intended use with a specific calibration dataset. For MG1 calibrators, the safety case includes:</p>
+<h3>30.8.1 Calibration Safety Case Elements</h3>
+<div class="code-block"><pre><code>  MG1 Calibration Safety Case Outline:
+  ================================================================
+  1. Safety Goals Allocated to Calibration
+     - List of safety goals that the calibration affects
+     - ASIL rating per goal
+  
+  2. Safety-Related Parameter Inventory
+     - Each parameter with its ASIL level, valid range, and
+       functional description
+     - Relationship to safety goal and monitoring path
+  
+  3. Range Validation Evidence
+     - Proof that all parameters are within authorized ranges
+     - Automated check results (tool output)
+  
+  4. Monitoring Path Consistency Validation
+     - Evidence that MON copies equal functional counterparts
+     - Test cases demonstrating agreement across temperature,
+       altitude, and dynamic operating conditions
+  
+  5. Worst-Case Analysis
+     - TQ_MON_THRESH: what is the maximum torque discrepancy
+       before fault detection under worst-case sensor tolerances?
+     - TQ_MON_TIMEOUT: can torque reach dangerous levels before
+       the monitoring path reacts?
+     - N_TURBO_MAX: under worst-case altitude + temperature,
+       can boost overshoot occur before the monitor acts?
+  
+  6. Calibration Change Impact Analysis
+     - Classification of each change per the Category system
+     - Re-validation evidence for Category 2+ changes
+     - Traceability to change requests
+  
+  7. Tool Qualification
+     - Calibration tools used (INCA, ECU-specific tools)
+     - Qualification level per ISO 26262-8 clause 11
+     - Evidence that tools produce correct calibration datasets</pre></div>
+
+<h3>30.8.2 Validation Gates in the Calibration Process</h3>
+<p>The calibration process defines validation gates where safety compliance is checked before proceeding to the next phase:</p>
+<div class="table-wrap"><table><tr><th>Gate</th><th>Entry Criteria</th><th>Safety Checks Performed</th><th>Exit Deliverable</th></tr>
+<tr><td>G1: Base Dataset</td><td>All sensors and actuators characterized. Base calibrations populated.</td><td>Range compliance check on all parameters. Automated range tool report.</td><td>Range compliance report signed by safety engineer.</td></tr>
+<tr><td>G2: Steady-State</td><td>KFMIOP, KFZWOP, KFLAMBTS, KFCAM calibrated. BMEP accuracy within 5%.</td><td>KFMIOP vs KFMIOP_MON consistency check. ETAZW/ETAZW_MON correlation verified.</td><td>Monitoring path consistency report.</td></tr>
+<tr><td>G3: Transient</td><td>Torque response, transient fuel, boost dynamics calibrated within targets.</td><td>TQ_MON_THRESH validation under all transient conditions. False positive rate &lt; 0.1% of operating time.</td><td>Dynamic monitoring validation report.</td></tr>
+<tr><td>G4: Full Calibration</td><td>All systems calibrated. Emissions, drivability, performance targets met.</td><td>Worst-case analysis (sensor tolerance stacking). TQ_MON_TIMEOUT validated at extreme operating points.</td><td>Worst-case analysis report.</td></tr>
+<tr><td>G5: Production Release</td><td>All validation complete. Safety case reviewed.</td><td>Full calibration safety case review. CVN verification. Signature verification.</td><td>Signed calibration dataset + safety case certificate.</td></tr></table></div>
+
+<h2>30.9 Common Safety Pitfalls in MG1 Calibration</h2>
+<p>Based on field experience and audit findings, the following calibration safety issues are frequently encountered:</p>
+<div class="table-wrap"><table><tr><th>Issue</th><th>Root Cause</th><th>Consequence</th><th>Prevention</th></tr>
+<tr><td>KFMIOP_MON not updated with KFMIOP</td><td>Calibrator changes KFMIOP during optimization and forgets to update the MON copy. The manual coupling of functional + monitoring parameters is error-prone.</td><td>Torque monitoring fault on next engine start. ECU flags P06A3 (torque monitoring plausibility). Vehicle enters limp-home mode.</td><td>Automated tool that detects KFMIOP vs KFMIOP_MON mismatch. Enforce coupling in calibration workspace (same experiment file).</td></tr>
+<tr><td>TQ_MON_THRESH set to maximum range to avoid false positives</td><td>Calibrator increases threshold during transient calibration to eliminate nuisance faults. Safety coverage is unknowingly reduced.</td><td>Monitoring path cannot detect partial torque faults. A 50 Nm unintended torque discrepancy may go undetected.</td><td>Define project-specific TQ_MON_THRESH limits (narrower than ECU range) based on engine type. Gate G3 must pass with the final threshold.</td></tr>
+<tr><td>PM3 parameters modified without re-validation</td><td>KFMIOP_NORM or TQ_MON_FACTOR changed during steady-state optimization. Calibrator does not classify this as Category 3 change.</td><td>PM3 torque estimation diverges from actual torque. Monitoring path comparison may not detect faults reliably.</td><td>Tool support: any change to ASIL-D parameter triggers mandatory re-validation workflow in the calibration management system.</td></tr>
+<tr><td>Calibration change without impact analysis</td><td>Small parameter change made directly in INCA online calibration. Change management process bypassed.</td><td>Safety case no longer reflects the actual calibration dataset. During an audit, the change cannot be traced to an approved impact analysis.</td><td>INCA experiment files must track calibration changes. Integration with Polarion/DOORS workflow to enforce impact analysis for any safety-related parameter change.</td></tr>
+<tr><td>Unsigned calibration dataset used in production</td><td>CVN or signature check disabled during development. Calibration released without signature. Or bench flashing bypasses signature check.</td><td>ECU may reject calibration at startup (start inhibition). Or if signature check is disabled, tamper detection is lost.</td><td>Signature check must be enabled in production ECU configuration. Calibration release process must include signature generation as a mandatory step.</td></tr></table></div>
+
+<h2>30.10 ISO 26262 Compliance Checklist for Calibrators</h2>
+<p>The following checklist summarizes the minimum safety compliance activities that every MG1 calibrator must complete before releasing a calibration dataset:</p>
+<div class="code-block"><pre><code>  ISO 26262 Calibration Compliance Checklist:
+  ================================================================
+  [ ] 1. Parameter Range Validation
+       All safety-related parameters within authorized ranges
+       Automated range check tool executed and passed
+       Report saved to project repository
+  
+  [ ] 2. Monitoring Path Consistency
+       KFMIOP_MON = KFMIOP within tolerance
+       KFZWOP_MON = KFZWOP within tolerance
+       ETAZW_MON calibrated to match functional ETAZW
+       ETALAM_MON calibrated to match functional ETALAM
+       ETACAM_MON calibrated to match functional ETACAM
+  
+  [ ] 3. TQ_MON_THRESH Validation
+       Threshold set below maximum allowed value
+       No false positives during standard drive cycles
+       Worst-case analysis shows adequate safety coverage
+  
+  [ ] 4. TORQUE_MAX and N_TURBO_MAX Verification
+       Limits within mechanical design specifications
+       Safety margin applied (10-15% typical)
+       Cannot be exceeded under any validated condition
+  
+  [ ] 5. ASIL Decomposition Integrity
+       Monitoring parameters on separate memory/core
+       MPU/MMU configuration verified
+       IOC/IPC communication verified for correct data transfer
+  
+  [ ] 6. Calibration Change Management
+       All changes linked to change requests
+       Category classification documented for each change
+       Safety impact analysis reviewed and approved
+  
+  [ ] 7. Tool Qualification
+       Calibration tools (INCA, flashing tools) qualified per ISO 26262-8
+       Tool output verified (hex file matches calibration database)
+       All tool versions documented in safety case
+  
+  [ ] 8. CVN and Signature
+       CVN computed and verified
+       Calibration dataset signed with production key
+       Signature verified on target ECU (startup test)
+  
+  [ ] 9. Safety Case Documentation
+       Calibration safety case updated with current dataset version
+       All validation evidence attached
+       Signed by calibration engineer and safety officer
+  
+  [ ] 10. Final Validation Run
+        Full validation drive cycle completed with final calibration
+        No torque monitoring faults triggered
+        No DTCs related to safety monitoring
+        Fuel consumption and emissions within targets
+  ================================================================</pre></div>
+<div class="critical-box"><strong>CRITICAL: </strong>The items in this checklist are not optional. Releasing an MG1 calibration dataset without completing these checks violates ISO 26262 compliance requirements and may expose the vehicle manufacturer to legal liability in the event of a safety incident. All checklist evidence must be archived with the calibration dataset for the production lifetime of the vehicle plus 15 years (ISO 26262-10 clause 9.4 retention requirement).</div>
+
+<h2>30.11 References &amp; Further Reading</h2>
+<ul>
+<li>ISO 26262-1:2018 — Road vehicles — Functional safety — Vocabulary</li>
+<li>ISO 26262-4:2018 — Product development at the system level</li>
+<li>ISO 26262-6:2018 — Product development at the software level</li>
+<li>ISO 26262-8:2018 — Supporting processes</li>
+<li>ISO 26262-9:2018 — Automotive Safety Integrity Level (ASIL)-oriented and safety-oriented analyses</li>
+<li>ISO 26262-10:2018 — Guidelines on ISO 26262</li>
+<li>Bosch MG1 Safety Concept (internal Bosch application note)</li>
+<li>INTACS — ISO 26262 Process Assessment Guidelines</li>
+<li>AUTOSAR — Specification of Memory Protection</li>
+<li>AURIX TC3xx — Safety Manual (Infineon Application Note AP32436)</li>
+</ul>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Three-path monitoring:</strong> PF (ASIL-B), PM1/PM2 (ASIL-C/D), PM3 (ASIL-D) are independent paths with separate measurements, cores, and memory regions — a single fault cannot corrupt more than one path.</li>
+<li><strong>MON parameters must match:</strong> KFMIOP_MON must equal KFMIOP within ±1%, KFZWOP_MON must equal KFZWOP within ±0.5° — violating this causes immediate torque monitoring faults and limp-home mode.</li>
+<li><strong>TQ_MON_THRESH balance:</strong> set as low as possible without false positives — typical 5-15 Nm NA, 10-25 Nm turbo. Too high = reduced safety coverage; too low = drivability complaints from false interventions.</li>
+<li><strong>Compliance checklist mandatory:</strong> all 10 items in §30.10 must be completed and archived before production release — including range validation, path consistency, worst-case analysis, CVN, and signature verification.</li>
+</ul></div>
+</div>

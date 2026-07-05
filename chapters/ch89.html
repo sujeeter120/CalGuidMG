@@ -1,0 +1,369 @@
+<div class="chapter" data-chapter="89">
+<h1 id="ch89" data-chapter="89" class="chapter-heading">89. Model Predictive Control in Powertrain Calibration</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> Model Predictive Control (MPC) is the most advanced control methodology used in production engine ECUs. Unlike PID controllers that react to past errors, MPC <strong>plans future actuator commands</strong> to optimize a performance objective over a prediction horizon while respecting hard constraints (boost limits, temperature limits, knock limits). MPC is the natural control framework for calibration optimization because it directly incorporates: the physics model, the constraints you calibrate, and the objective (emissions, fuel consumption, drivability). This chapter builds MPC from first principles using powertrain examples.</div>
+
+<h2>89.1 Why MPC? The Limitations of PID</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Capability</th><th>PID</th><th>MPC</th></tr>
+<tr><td><strong>Constraint handling</strong></td><td>Cannot enforce constraints directly. Must use gain scheduling + separate limit logic (boost limit, temperature limit). Each limit requires its own calibration.</td><td>Constraints are built into the optimization. Boost limit, temperature limit, knock limit — all handled automatically by the MPC optimizer.</td></tr>
+<tr><td><strong>Multivariable control</strong></td><td>One PID per actuator. Interactions between actuators (spark affects both torque AND temperature) are ignored — must be handled by feedforward decoupling.</td><td>Single MPC controls all actuators simultaneously. Trade-offs are optimized — not decoupled.</td></tr>
+<tr><td><strong>Anticipatory action</strong></td><td>Reactive — waits for error before acting. Feedforward must be calibrated separately for each known disturbance.</td><td>Proactive — if a disturbance is known (by gear shift, hill ahead from GPS), MPC adjusts actuators before the disturbance arrives.</td></tr>
+<tr><td><strong>Calibration effort</strong></td><td>Each loop: K_p, K_i, anti-windup, feedforward, limits. For 5 loops: 25+ parameters.</td><td>Single tuning matrix (Q, R weights). All actuator coordination handled by the optimizer.</td></tr>
+</table></div>
+
+<h2>89.2 MPC Intuition — The Physical Idea</h2>
+
+<h3>Think Like a Driver on a Twist Road</h3>
+<p>Imagine you drive a car approaching a corner. A PID controller would: see the road curving (error), steer a bit, see it is still curving, steer more, overshoot, correct. An MPC controller would: look ahead at the entire corner (prediction horizon), plan the optimal steering + braking + acceleration trajectory, execute the plan, re-plan at the next time step.</p>
+
+<div class="code-block"><pre><code>  MPC concept illustrated:
+  
+  At time k, the MPC solves:
+  
+  minimize  Σ (predicted_error² × Q + actuator_movement² × R)
+  subject to:
+    boost_pressure &lt; 2.5 bar    ← hard constraint
+    exhaust_temp &lt; 950°C        ← hard constraint
+    spark_delta &lt; 5° per step   ← actuator rate limit
+    throttle_delta &lt; 10% per step
+  
+  The solution is a sequence of N future actuator commands.
+  Only the FIRST command is applied to the engine.
+  At time k+1, the entire optimization is repeated (receding horizon).
+  
+  The engine never executes the full plan — it only executes the
+  first step, then re-plans. This makes MPC robust to model errors
+  and disturbances (the feedback is built into the re-planning).</code></pre></div>
+
+<h2>89.3 MPC Components — Physical Meaning</h2>
+
+<h3>Prediction Model</h3>
+<p>The model predicts how the engine outputs (torque, lambda, temperature, boost) respond to actuator commands (throttle, spark, injection, wastegate) over the next N time steps. The model is typically a simplified linear or linearized version of the actual engine dynamics.</p>
+
+<div class="code-block"><pre><code>  Linearized engine model for MPC:
+  
+  At each operating point (speed, load), the engine dynamics are
+  approximated as a linear state-space model:
+  
+  x(k+1) = A × x(k) + B × u(k)
+  y(k)   = C × x(k)
+  
+  Where:
+  x = engine states [boost_pressure, exhaust_temp, lambda, ...]
+  u = actuator commands [throttle, spark, wastegate, injection]
+  y = controlled outputs [torque, NOx, BSFC]
+  
+  The matrices A, B, C are OBTAINED from step tests or system
+  identification at the operating point — these are the "model
+  calibration" for the MPC.
+  
+  Calibration parameter: KF_x_MPC_A, KF_x_MPC_B
+    - Stored as lookup tables indexed by speed and load
+    - Each operating point has its own linearized dynamics
+    - Model accuracy directly determines MPC performance</code></pre></div>
+
+<h3>Cost Function</h3>
+<p>The cost function defines what "good" means for the MPC. It typically has two terms:</p>
+
+<div class="code-block"><pre><code>  MPC cost function:
+  
+  J = Σ (y_ref - y_pred)² × Q + Σ Δu² × R
+  
+  Term 1 — Output tracking (Q): penalize deviation from target
+    - Q_torque: how important is torque accuracy (drivability)
+    - Q_lambda: how important is lambda accuracy (emissions)
+    - Q_temperature: how important is temperature tracking
+    - Higher Q = tighter tracking = more actuator effort
+    - Lower Q = looser tracking = smoother actuator movement
+  
+  Term 2 — Actuator effort (R): penalize rapid actuator changes
+    - R_throttle: penalize fast throttle movements (wear, NVH)
+    - R_spark: penalize spark changes (efficiency)
+    - R_wastegate: penalize wastegate movement (boost response)
+    - Higher R = smoother actuation = slower response
+  
+  Calibration parameters:
+  KF_x_MPC_Q[ny]: output weight vector (one per controlled output)
+  KF_x_MPC_R[nu]: input rate weight vector (one per actuator)
+  
+  Tuning guide:
+  - Start with all Q = 1, all R = 0.1
+  - Increase Q for outputs that must track tightly
+  - Increase R for actuators that should move gently
+  - The Q/R ratio determines the closed-loop bandwidth</code></pre></div>
+
+<h3>Constraints — The Key Advantage</h3>
+
+<div class="code-block"><pre><code>  MPC constraints in powertrain calibration:
+  
+  Hard constraints (MUST NOT be violated):
+    - Maximum boost pressure (KF_x_MPC_BS_MAX)
+      → Component protection: turbocharger overspeed
+    - Maximum exhaust temperature (KF_x_MPC_T3_MAX)
+      → Component protection: turbine + catalyst
+    - Maximum NOx emission (KF_x_MPC_NOX_MAX)
+      → Legal compliance: emission regulation
+    - Minimum lambda (KF_x_MPC_LA_MIN)
+      → Combustion stability: rich misfire limit
+    - Maximum cylinder pressure (KF_x_MPC_PCYL_MAX)
+      → Mechanical integrity: head gasket, pistons
+  
+  Soft constraints (should avoid, penalty if violated):
+    - Fuel consumption (KF_x_MPC_BSFC_MAX)
+      → Efficiency target
+    - NVH metrics (KF_x_MPC_NVH_MAX)
+      → Drivability target
+  
+  The MPC will NEVER violate a hard constraint, even if it means
+  not achieving the target. This is fundamentally different from
+  PID + separate limiter — which can have limit cycles and
+  windup issues.</code></pre></div>
+
+<h2>89.4 Boost Pressure Control with MPC</h2>
+
+<h3>Physical Problem</h3>
+<p>Boost pressure control is a MIMO (multi-input, multi-output) problem: the wastegate actuator and the throttle both affect boost pressure AND intake manifold pressure. A PID controller tuned for boost response may cause the intake manifold to overshoot (torque surge). MPC handles this naturally by controlling both actuators simultaneously.</p>
+
+<div class="code-block"><pre><code>  Boost MPC example:
+  
+  Actuators:
+    u1 = wastegate duty cycle [0-100%]
+    u2 = throttle position [°]
+  
+  Outputs:
+    y1 = boost pressure [bar] — target from pedal map
+    y2 = intake manifold pressure [bar] — affects torque
+    y3 = turbocharger speed [RPM] — safety constraint
+  
+  Constraints:
+    - Turbo speed &lt; 200,000 RPM (hard constraint)
+    - Exhaust temperature &lt; 950°C (hard constraint)
+    - Wastegate &gt; 0% and &lt; 100% (actuator limits)
+  
+  MPC behavior at tip-in (driver presses accelerator):
+    t=0:   Driver requests torque increase (higher boost target)
+    t=0:   MPC receives new boost target
+    t=0-50ms: MPC computes optimal plan over N=20 steps (1 sec)
+    t=50ms: MPC closes wastegate AND opens throttle simultaneously
+            → Wastegate closing increases turbine speed (boost rises)
+            → Throttle opening prepares to accept higher boost
+    t=200ms: Boost nears target, turbo speed approaches limit
+    t=200ms: MPC adjusts: reduce wastegate closing rate, adjust throttle
+    t=500ms: Boost at target, steady state
+    t=500ms: MPC transitions to steady-state regulation
+  
+  Without MPC (PID + separate throttle control):
+    t=0:   PID sees boost error → closes wastegate
+    t=0:   Separate throttle controller sees boost increase → opens throttle
+    t=200ms: Wastegate fully closed, throttle fully open → boost overshoots
+    t=200ms: PID reduces boost → opens wastegate → but throttle is already
+             fully open → intake manifold over-fills → torque surge
+    t=500ms: Everything settles — but with an uncomfortable torque surge
+  
+  MPC eliminates the torque surge by coordinating wastegate AND throttle
+  simultaneously, respecting the turbo speed constraint.</code></pre></div>
+
+<h2>89.5 Hybrid Torque Split with MPC</h2>
+
+<h3>Physical Problem</h3>
+<p>In a P2 hybrid (ch.83), the HCU must split torque between the engine and the electric motor to minimize fuel consumption while respecting: battery power limits, motor temperature limits, engine efficiency limits, and drivability smoothness. This is a constrained optimization problem at every time step — a natural MPC application.</p>
+
+<div class="code-block"><pre><code>  Hybrid MPC torque split:
+  
+  State x:
+    - Battery SOC [%]
+    - Motor temperature [°C]
+    - Catalyst temperature [°C] (for engine-on decisions)
+  
+  Actuators u:
+    - Engine torque request [Nm]
+    - Motor torque request [Nm]
+    - Engine on/off command
+  
+  Disturbances d (known from route preview):
+    - Road gradient ahead (from GPS)
+    - Speed limit changes (from navigation)
+    - Traffic prediction (from cloud)
+  
+  MPC objective over prediction horizon (10-30 seconds):
+    Minimize:
+      Σ fuel_consumption × w_fuel
+      + Σ NOx_emission × w_nox
+      + Σ (SOC - SOC_target)² × w_soc
+      + Σ torque_change_rate² × w_drivability
+  
+  Subject to:
+    SOC_min &lt; SOC &lt; SOC_max
+    Motor_torque &lt; f(motor_temp, battery_SOC)
+    Engine_torque &lt; f(speed, knock_limit)
+    Catalyst_temp &gt; light_off_temp (to restart engine if cooling)
+  
+  Horizon = 200 steps × 100 ms = 20 seconds prediction
+  
+  With navigation preview:
+    - 2 km before a hill: battery is charged (load point shift)
+    - Before a low-emission zone: battery is reserved for EV mode
+    - Before a highway entrance: battery charged for merge power
+    - At a known traffic jam: maximize EV usage
+  
+  This is MPC with PREVIEW — uses future information to improve
+  current decisions. The calibration parameters are the weights
+  (w_fuel, w_nox, w_soc, w_drivability).</code></pre></div>
+
+<h2>89.6 MPC for Cold Start Catalyst Heating</h2>
+
+<h3>Physical Problem</h3>
+<p>During cold start, the calibration must balance: catalyst light-off time (must reach 350°C quickly), raw emissions before light-off (high during heating), fuel consumption (spark retard increases fuel use), and drivability (cold engine response).</p>
+
+<p>MPC provides the optimal trade-off by planning the entire cold-start trajectory:</p>
+
+<div class="code-block"><pre><code>  Cold-start MPC formulation:
+  
+  States: catalyst temperature, coolant temperature, engine speed
+  Actuators: spark timing, throttle position, injection timing
+  Objective: minimize (time_to_lightoff + raw_emissions + fuel_use)
+  
+  MPC solution:
+    Phase 1 (0-5 seconds):
+      - Maximum spark retard, high idle speed
+      - Catalyst heats rapidly (high exhaust temperature)
+      - High raw HC/CO (unavoidable before light-off)
+    
+    Phase 2 (5-15 seconds):
+      - Gradually advance spark toward MBT
+      - Reduce idle speed toward warm target
+      - Enrichment reduced as lambda sensor becomes active
+    
+    Phase 3 (15-60 seconds):
+      - Closed-loop lambda active
+      - Catalyst &gt; 350°C, conversion starts
+      - Gradual transition to warm calibration
+  
+  Without MPC: each phase is calibrated separately with transition
+  tables. With MPC: the optimizer finds the optimal transition
+  trajectory automatically, respecting constraints.</code></pre></div>
+
+<h2>89.7 Calibration of MPC Parameters</h2>
+
+<h3>MPC Calibration Table Structure</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter Group</th><th>Table Name</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td><strong>Model</strong></td><td>KF_x_MPC_A, KF_x_MPC_B</td><td>State-space model matrices at each operating point</td><td>System identification: apply PRBS (pseudo-random binary sequence) to each actuator, log all outputs. Fit linear model using subspace identification (N4SID).</td></tr>
+<tr><td><strong>Prediction Horizon</strong></td><td>KF_x_MPC_N</td><td>Number of future time steps to consider [steps]</td><td>Trade-off: longer horizon = better optimization but more computation. Set N so that the horizon covers 3x the dominant system time constant.</td></tr>
+<tr><td><strong>Control Horizon</strong></td><td>KF_x_MPC_NC</td><td>Number of future actuator moves to optimize</td><td>Set to 10-30% of prediction horizon. Fewer = simpler computation, less aggressive.</td></tr>
+<tr><td><strong>Output Weights</strong></td><td>KF_x_MPC_Q</td><td>How tightly to track each output [relative weight]</td><td>Start with Q = 1.0 for all. Increase Q for critical outputs (lambda = 10, torque = 5, temperature = 1).</td></tr>
+<tr><td><strong>Input Rate Weights</strong></td><td>KF_x_MPC_R</td><td>How much to penalize actuator movement</td><td>Start with R = 0.1. Increase for actuators with wear concerns or NVH constraints.</td></tr>
+<tr><td><strong>Hard Constraints</strong></td><td>KF_x_MPC_UB, KF_x_MPC_LB</td><td>Upper and lower bounds on states/outputs</td><td>From component protection specs: max boost, max temperature, min lambda.</td></tr>
+<tr><td><strong>Soft Constraint Penalty</strong></td><td>KF_x_MPC_Q_SOFT</td><td>Penalty for soft constraint violation</td><td>Set 100x higher than normal Q for constraints that must barely ever be violated.</td></tr>
+</table></div>
+
+<h3>Practical MPC Tuning Procedure</h3>
+
+<div class="code-block"><pre><code>  MPC tuning steps for calibration engineers:
+  
+  Step 1 — Model Validation
+    - Apply step inputs to each actuator at center operating point
+    - Compare model prediction to actual engine response
+    - Model fit should be &gt; 85% (Normalized Root Mean Square Error &lt; 15%)
+    - If model fit is poor: increase model order, or use nonlinear MPC
+  
+  Step 2 — Unconstrained Tuning (Q, R)
+    - Set all constraints to very high/low (effectively disabled)
+    - Start with Q = 1.0, R = 0.1
+    - Apply a step change in target
+    - If response is too oscillatory: increase R by 2x
+    - If response is too sluggish: increase Q by 2x
+    - Target: settling time similar to well-tuned PID
+  
+  Step 3 — Add Constraints
+    - Enable one constraint at a time
+    - Test at the boundary: command a target beyond the constraint
+    - Verify: MPC holds the constraint boundary, does not violate
+    - Verify: MPC smoothly returns to normal when target moves back
+    - No limit cycling! (this is a common MPC calibration mistake)
+  
+  Step 4 — Gain Scheduling Validation
+    - Repeat tuning at: idle, 2000 RPM, 4000 RPM, 6000 RPM
+    - MPC parameters (A, B, Q, R) may be different at each point
+    - Ensure smooth transition between operating points
+    - Linear interpolation between table breakpoints is standard
+  
+  Step 5 — Disturbance Rejection
+    - Apply load disturbance (e.g., A/C engage at idle with MPC
+      controlling throttle and spark)
+    - Compare: MPC disturbance response vs PID baseline
+    - Target: MPC should have &lt; 50% of the RPM drop of PID</code></pre></div>
+
+<h2>89.8 Explicit MPC — Production Implementation</h2>
+
+<h3>Why Explicit MPC?</h3>
+<p>Online MPC (solving the optimization at every time step) requires too much computation for production ECUs with limited processing power. <strong>Explicit MPC</strong> pre-computes the optimal control law for all possible states and stores it as a lookup table (piecewise affine function). The ECU simply looks up the actuator command based on the current state — no online optimization needed.</p>
+
+<div class="code-block"><pre><code>  Explicit MPC implementation in MG1:
+  
+  Step 1: Define the state space region of interest
+    - Boost: 0.5-2.5 bar
+    - Temperature: 100-950°C
+    - Lambda: 0.75-1.15
+    - Speed: 800-6500 RPM
+    - Load: 10-350 Nm
+  
+  Step 2: Partition the state space
+    - The "critical region" (boost &gt; 2.0 bar, temperature &gt; 800°C)
+      has smaller partitions (more resolution near constraints)
+    - The "normal region" (cruising) has larger partitions
+    - Total partitions: typically 100-500 (feasible for ECU memory)
+  
+  Step 3: Pre-compute optimal control law for each partition
+    - For each partition, solve the MPC optimization offline
+    - Store result as: u = F_i × x + G_i (affine function)
+    - F_i and G_i are stored in calibration tables
+  
+  Step 4: Online operation
+    - ECU reads current state x
+    - Finds which partition x belongs to (binary search)
+    - Applies: u = F_i × x + G_i (simple matrix multiply)
+    - Total computation: microseconds — feasible for 100 Hz loops
+  
+  Calibration tables for explicit MPC:
+  KF_x_MPC_F[n_regions][nx][nu]: piecewise gain matrices
+  KF_x_MPC_G[n_regions][nu]: piecewise offset vectors
+  KF_x_MPC_REGION[nx][n_regions]: region boundary definitions</code></pre></div>
+
+<h2>89.9 MPC vs Traditional Control — Calibration Comparison</h2>
+
+<div class="code-block"><pre><code>  Comparison: Boost control calibration effort
+  
+  Traditional (PID + constraint logic):
+    Parameters to calibrate: 18
+    - PI gains: KFPID_BS_KP, KFPID_BS_KI (speed/load tables) = 12
+    - Boost limit logic: limit threshold, ramp rate = 2
+    - Throttle coordination: blend table = 2
+    - Wastegate feedforward: base duty cycle table = 2
+  
+  MPC:
+    Parameters to calibrate: 8
+    - Model matrices A, B (from system ID) = automated
+    - Q weights = 2 (torque tracking, boost tracking)
+    - R weights = 1 (actuator effort)
+    - Constraints = 3 (max boost, max temp, max turbo speed)
+    - Horizon N = 1 (prediction step count)
+    
+  But: model identification (system ID) requires dyno time
+  The trade-off is: MPC reduces ongoing calibration effort but
+  requires an upfront investment in system identification.</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>MPC is proactive, PID is reactive</strong> — MPC looks ahead over a prediction horizon and plans actuator commands. This is critical for systems with significant delay (boost, temperature).</li>
+<li><strong>Constraints are built into MPC</strong> — hard constraints (boost limit, temperature limit) are enforced by the optimizer. No separate limit logic needed. This is the single biggest advantage over PID.</li>
+<li><strong>MPC naturally handles MIMO systems</strong> — wastegate + throttle + spark coordinated automatically. No decoupling networks or multiple single-loop controllers.</li>
+<li><strong>Explicit MPC makes it feasible for production</strong> — the optimal control law is pre-computed and stored in calibration tables. The ECU runs a table lookup, not an online optimizer.</li>
+<li><strong>The calibration parameters are the weights (Q, R)</strong> — tuning MPC is about setting the relative importance of: tracking accuracy (Q), actuator smoothness (R), and constraint enforcement.</li>
+<li><strong>MPC with preview uses navigation data</strong> — knowing what lies ahead (hills, traffic, speed limits) allows MPC to pre-condition battery SOC and catalyst temperature for optimal efficiency.</li>
+<li><strong>Hybrid torque split is a natural MPC application</strong> — constrained optimization with preview (route data) over a prediction horizon is exactly what hybrid energy management needs.</li>
+</ul></div>
+
+</div>

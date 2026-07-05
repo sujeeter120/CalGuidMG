@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bosch MG1 Calibration Guide</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2L2 7v10l10 5 10-5V7L12 2z' fill='%2358a6ff'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%230d1117'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+</head>
+<body>
+
+<div id="app-container">
+
+  <!-- Header -->
+  <header id="topbar">
+    <div class="brand">
+      <button id="hamburger-btn" class="tool-btn" title="Toggle sidebar (Ctrl+\)" aria-label="Toggle sidebar">&#9776;</button>
+      <svg class="logo" viewBox="0 0 24 24" width="24" height="24">
+        <path d="M12 2L2 7v10l10 5 10-5V7L12 2z" fill="currentColor" opacity="0.9"/>
+        <circle cx="12" cy="12" r="3" fill="var(--bg-color)"/>
+      </svg>
+      <span class="brand-text">MG1 Calibration Guide</span>
+    </div>
+
+    <div class="search-bar">
+      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18">
+        <circle cx="11" cy="11" r="8" stroke="currentColor" fill="none" stroke-width="2"/>
+        <path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>
+      </svg>
+      <input type="text" id="search-input" placeholder="Search across all chapters..." autofocus spellcheck="false">
+      <span id="search-count" class="search-count"></span>
+      <button id="search-regex" class="tool-btn" title="Regex mode">.*</button>
+      <button id="search-case" class="tool-btn" title="Case sensitive">Aa</button>
+      <button id="btn-print" class="tool-btn" title="Print / Export PDF (Ctrl+P)">&#128424;</button>
+      <button id="theme-toggle" class="tool-btn" title="Toggle theme (Ctrl+D)">&#9790;</button>
+      <button id="help-toggle" class="tool-btn" title="Keyboard shortcuts (?)">?</button>
+    </div>
+
+    <div class="header-nav">
+      <button id="btn-prev" class="nav-btn" title="Previous chapter (Ctrl+Left)">&#9664;</button>
+      <span id="chapter-indicator" class="chapter-indicator">&#8212;</span>
+      <button id="btn-next" class="nav-btn" title="Next chapter (Ctrl+Right)">&#9654;</button>
+    </div>
+  </header>
+
+  <!-- Breadcrumbs -->
+  <div id="breadcrumbs" class="breadcrumbs hidden"></div>
+
+  <!-- Sidebar Overlay (mobile drawer) -->
+  <div id="sidebar-overlay"></div>
+
+  <!-- Main Layout -->
+  <div id="main-layout">
+
+    <!-- Sidebar -->
+    <aside id="sidebar">
+
+      <!-- Tabs -->
+      <div class="sidebar-tabs">
+        <button id="tab-chapters" class="sidebar-tab active" title="Chapters (Ctrl+1)">Ch</button>
+        <button id="tab-test-cases" class="sidebar-tab" title="Test Cases (Ctrl+2)">TC</button>
+        <button id="tab-diagrams" class="sidebar-tab" title="Diagrams (Ctrl+3)">Diag</button>
+        <button id="tab-dtc" class="sidebar-tab" title="DTC Codes (Ctrl+4)">DTC</button>
+        <button id="tab-params" class="sidebar-tab" title="Parameters (Ctrl+5)">Params</button>
+        <button id="tab-bookmarks" class="sidebar-tab" title="Bookmarks (Ctrl+6)">&#9733;</button>
+      </div>
+
+      <!-- Panel: Chapters -->
+      <div id="panel-chapters" class="sidebar-panel">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Table of Contents</span>
+          <span id="ch-count" class="ch-count"></span>
+        </div>
+        <div class="toc-filter-box">
+          <input type="text" id="toc-filter" placeholder="Filter chapters..." spellcheck="false">
+        </div>
+        <div id="search-results" class="search-results hidden"></div>
+        <nav id="toc-tree" class="toc-tree"></nav>
+      </div>
+
+      <!-- Panel: Test Cases -->
+      <div id="panel-test-cases" class="sidebar-panel hidden">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Test Cases</span>
+          <select id="tc-filter" class="tc-filter">
+            <option value="all">All</option>
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+          </select>
+        </div>
+        <div id="tc-list" class="tc-list"></div>
+        <div id="tc-detail" class="tc-detail-panel"></div>
+      </div>
+
+      <!-- Panel: Diagrams -->
+      <div id="panel-diagrams" class="sidebar-panel hidden">
+        <div class="sidebar-header">
+          <span class="sidebar-title">System Diagrams</span>
+          <button id="toggle-xref-graph" class="tool-btn" title="Show cross-reference graph">&#9733; Graph</button>
+        </div>
+        <div id="diagram-list" class="tc-list" style="max-height:30%;overflow-y:auto;flex-shrink:0;"></div>
+        <div id="diagram-view" class="diagram-view"></div>
+      </div>
+
+      <!-- Panel: DTC -->
+      <div id="panel-dtc" class="sidebar-panel hidden">
+        <div class="sidebar-header">
+          <span class="sidebar-title">DTC Reference</span>
+        </div>
+        <div class="param-search-box">
+          <input type="text" id="dtc-input" placeholder="Filter by code, system, or description..." spellcheck="false">
+        </div>
+        <div id="dtc-list" class="tc-list" style="max-height:35%;overflow-y:auto;flex-shrink:0;"></div>
+        <div id="dtc-detail" class="dtc-detail-panel"></div>
+      </div>
+
+      <!-- Panel: Parameter Lookup -->
+      <div id="panel-params" class="sidebar-panel hidden">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Parameter Lookup</span>
+        </div>
+        <div class="param-search-box">
+          <input type="text" id="param-input" placeholder="Type parameter name..." spellcheck="false">
+        </div>
+        <div id="param-results" class="param-results">
+          <div class="param-hint">Type a parameter name to find it in the guide</div>
+        </div>
+      </div>
+
+      <!-- Panel: Bookmarks -->
+      <div id="panel-bookmarks" class="sidebar-panel hidden">
+        <div class="sidebar-header">
+          <span class="sidebar-title">Bookmarks</span>
+          <button id="bm-clear" class="tool-btn" title="Clear all bookmarks">Clear</button>
+        </div>
+        <div id="bm-list" class="tc-list"></div>
+      </div>
+
+    </aside>
+
+    <!-- Resize Handle -->
+    <div id="resize-handle"></div>
+
+    <!-- Content -->
+    <main id="content">
+      <div id="loading" class="loading">
+        <div class="spinner"></div>
+        <p>Loading chapters...</p>
+      </div>
+      <div id="content-area" class="content-area"></div>
+    </main>
+
+  </div>
+
+  <!-- Status Bar -->
+  <footer id="statusbar">
+    <span id="status-text">Ready</span>
+    <span id="status-chapter"></span>
+  </footer>
+
+  <!-- Mobile Bottom Navigation -->
+  <div id="mobile-bottom-nav">
+    <div class="nav-group">
+      <button id="mobile-btn-prev" class="nav-btn" title="Previous chapter">&#9664;</button>
+      <span class="chapter-indicator">&#8212;</span>
+      <button id="mobile-btn-next" class="nav-btn" title="Next chapter">&#9654;</button>
+    </div>
+    <div class="nav-group">
+      <button id="mobile-btn-toc" class="tool-btn" title="Table of Contents">&#9776; Ch</button>
+    </div>
+  </div>
+
+  <!-- Find in page overlay -->
+  <div id="find-bar" class="find-bar hidden">
+    <input type="text" id="find-input" placeholder="Find in current chapter..." spellcheck="false">
+    <span id="find-count" class="find-count">0/0</span>
+    <button id="find-prev" class="tool-btn" title="Previous (Shift+Enter)">&#9664;</button>
+    <button id="find-next" class="tool-btn" title="Next (Enter)">&#9654;</button>
+    <button id="find-close" class="tool-btn" title="Close (Esc)">&#10005;</button>
+  </div>
+
+  <!-- Help Dialog -->
+  <div id="help-dialog" class="dialog-overlay hidden">
+    <div class="dialog-box">
+      <div class="dialog-header">
+        <span class="dialog-title">Keyboard Shortcuts</span>
+        <button id="help-close" class="tool-btn">&#10005;</button>
+      </div>
+      <div class="dialog-body">
+        <table class="shortcut-table">
+          <tr><td><kbd>Ctrl+P</kbd></td><td>Print / Export PDF (current chapter)</td></tr>
+          <tr><td><kbd>Ctrl+\</kbd></td><td>Toggle sidebar (mobile: open/close drawer)</td></tr>
+          <tr><td><kbd>Ctrl+F</kbd></td><td>Find in current chapter</td></tr>
+          <tr><td><kbd>Ctrl+Shift+F</kbd></td><td>Focus global search bar</td></tr>
+          <tr><td><kbd>Ctrl+Left</kbd></td><td>Previous chapter</td></tr>
+          <tr><td><kbd>Ctrl+Right</kbd></td><td>Next chapter</td></tr>
+          <tr><td><kbd>Ctrl+D</kbd></td><td>Toggle dark/light theme</td></tr>
+          <tr><td><kbd>Ctrl+B</kbd></td><td>Bookmark current chapter</td></tr>
+          <tr><td><kbd>Ctrl+1 .. 6</kbd></td><td>Switch sidebar tabs (Ch,TC,Diag,DTC,Params,<span style="color:gold">&#9733;</span>)</td></tr>
+          <tr><td><kbd>?</kbd></td><td>Show this help dialog</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close find bar / help / modal / blur input</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Test Case Detail Modal -->
+  <div id="tc-modal" class="dialog-overlay hidden">
+    <div class="dialog-box dialog-box-wide">
+      <div class="dialog-header">
+        <span class="dialog-title">Test Case Detail</span>
+        <button id="tc-modal-close" class="tool-btn">&#10005;</button>
+      </div>
+      <div id="tc-modal-body" class="dialog-body"></div>
+    </div>
+  </div>
+
+  <!-- Diagram Modal -->
+  <div id="diagram-modal" class="dialog-overlay hidden">
+    <div class="dialog-box dialog-box-full">
+      <div class="dialog-header">
+        <span id="diagram-modal-title" class="dialog-title">System Diagram</span>
+        <button id="diagram-modal-close" class="tool-btn">&#10005;</button>
+      </div>
+      <div id="diagram-modal-body" class="dialog-body"></div>
+    </div>
+  </div>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

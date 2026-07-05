@@ -1,0 +1,87 @@
+<div class="chapter" data-chapter="14">
+<h1 id="ch14" data-chapter="14" class="chapter-heading">14. Model-Based Calibration Workflow for MG1</h1>
+<p>Model-Based Calibration (MBC) is not optional for MG1 — it is the only practical way to calibrate a function-based ECU that may have only 800-1200 parameters but where each parameter affects the entire operating surface.</p>
+<h2>14.1 The MBC Workflow for MG1</h2>
+<p>The MBC workflow adapts the standard AVL CAMEO process for MG1-specific requirements:</p>
+<div class="table-wrap"><table><tr><th>Step</th><th>Activity</th><th>MG1-Specific Considerations</th></tr>
+<tr><td>1. System Definition</td><td>Define calibration objectives (BSFC, NOx, PN, torque response) and constraints (EGT, Pmax, knock, COV IMEP). Identify which parameters affect each objective.</td><td>MG1 function groups map directly to objectives. VECM -&gt; torque, FUEL -&gt; emissions, BOOS -&gt; response. Parameter count is lower but inter-dependencies are higher.</td></tr>
+<tr><td>2. DoE Design</td><td>Design experiments to cover the calibration space efficiently. Use D-Optimal or space-filling designs.</td><td>MG1 model coefficients require fewer experiments per parameter than MED17 maps (coefficients globally affect surface). But validation requires more operating points.</td></tr>
+<tr><td>3. Model Building</td><td>Fit statistical models (GP, polynomial, neural network) from dyno measurement data.</td><td>MG1 models can use function structure as prior knowledge. Example: torque model structure (KFMIOP shape) is known from physics, reducing required data.</td></tr>
+<tr><td>4. Model-Based Optimization</td><td>Use optimization algorithms to find calibration parameter values that meet objectives.</td><td>MG1 optimization operates on model coefficients, not individual map cells. Coefficient bounds must respect physical plausibility.</td></tr>
+<tr><td>5. Validation</td><td>Measure optimized calibration on dyno at statistically significant test points.</td><td>MG1 validation must confirm that coefficient-based model predictions match measurements. 50-100 validation points vs 10-20 for MED17.</td></tr>
+<tr><td>6. Calibration Release</td><td>Freeze calibration, generate signed calibration files, release to production.</td><td>MG1 requires signed calibration dataset for ASIL-D parameters. CVN must be computed and recorded.</td></tr></table></div>
+<h2>14.2 AVL CAMEO for MG1</h2>
+<p><strong>CAMEO + INCA: </strong>AVL CAMEO fully supports MG1 calibration. The tool interfaces with INCA for online calibration via XCP/CCP.</p>
+<p><strong>A2L import: </strong>CAMEO can read MG1 A2L files directly for parameter identification. Function groups are mapped to CAMEO projects.</p>
+<p><strong>Coefficient optimization: </strong>CAMEO supports optimization of model coefficients as well as map cells. Coefficient optimization requires physical bounds to prevent unrealistic values.</p>
+<p><strong>VALIDATOR: </strong>CAMEO VALIDATOR provides statistical validation: tolerance analysis, worst-case calibration, and robustness assessment specific to MG1 function architecture.</p>
+<h2>14.3 Key Differences in MBC for MG1 vs MED17</h2>
+<div class="table-wrap"><table><tr><th>Aspect</th><th>MED17 MBC</th><th>MG1 MBC</th></tr>
+<tr><td>Calibration variables</td><td>200+ map cells per function (e.g., KFURL has 200+ cells)</td><td>5-12 model coefficients per function (e.g., eta_vol model has 5-8 coefficients)</td></tr>
+<tr><td>DoE size</td><td>50-100 points per function (more variables need more points)</td><td>30-60 points per function (fewer variables, each with global effect)</td></tr>
+<tr><td>Model type</td><td>Polynomial or GP per map cell region</td><td>Global GP or physics-informed model over entire function range</td></tr>
+<tr><td>Constraint handling</td><td>Hard constraints on individual map cells (per cell boundary)</td><td>Soft + hard constraints on model predictions (coefficient bounds + output limits across range)</td></tr>
+<tr><td>Validation</td><td>Spot-check critical operating points (20-30 points)</td><td>Full-range model validation (50-100 points) to verify coefficient correctness at all operating conditions</td></tr>
+<tr><td>Optimization scope</td><td>Per-cell or per-region optimization</td><td>Global function optimization: coefficients optimized for entire operating surface</td></tr></table></div>
+<h2>14.4 DoE Design Sizing for MG1 Coefficient Calibration</h2>
+<p>Design of Experiments (DoE) sizing for MG1 coefficient-based calibration follows different rules than MED17 map-based DoE. The global effect of coefficient changes on the entire operating surface requires fewer points per variable but more validation points across the full range.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>MED17 Map Calibration</th><th>MG1 Coefficient Calibration</th><th>Rationale <span class="cal-note"><strong>KEY DIFFERENCE:</strong> Coefficients have global effect — 6–10 points per coefficient suffice for DoE, but 50–100 validation points are needed because a coefficient error propagates across the entire operating surface.</span></th></tr>
+<tr><td>Minimum DoE points</td><td>10-15 per variable</td><td>6-10 per coefficient</td><td>Coefficients have global effect; fewer local interactions to resolve.</td></tr>
+<tr><td>Recommended DoE points</td><td>15-25 per variable</td><td>8-15 per coefficient</td><td>Conservative: includes margin for noise and non-linearity.</td></tr>
+<tr><td>Validation points</td><td>20-30 points (spot checks)</td><td>50-100 points (full range)</td><td>Coefficient errors propagate across entire surface. More validation needed.</td></tr>
+<tr><td>Model type</td><td>Polynomial (per region)</td><td>Gaussian Process or polynomial + physics-informed</td><td>Global models need GP for non-linear surfaces. Physics-informed reduces data need by 20-30%.</td></tr>
+<tr><td>Space-filling method</td><td>D-Optimal (map cell boundaries)</td><td>Latin Hypercube (coefficient space)</td><td>Coefficients have continuous ranges. Space-filling over continuous space.</td></tr>
+<tr><td>Sequential DoE</td><td>After initial model, add points in high-error regions</td><td>Same approach but high-error = operating region, not map cells</td><td>Identify operating regions with poor model fit and add points there.</td></tr></table></div>
+<p>Practical DoE sizing examples for MG1 calibration:</p>
+<p><strong>ACHC model: </strong>Air charge model (8 coefficients): 60-100 DoE points + 50 validation points. RPM x load x VVT_int x VVT_exh. Space-filling over 4 dimensions.</p>
+<p><strong>Torque model: </strong>Torque model (KFMIOP 20x10=200 cells replaced by 6-10 coeff): 40-60 DoE points + 50 validation points. RPM x load. Simple 2D surface, polynomial model sufficient.</p>
+<p><strong>Emissions models: </strong>Emissions model (NOx: 5 coeff, PN: 6 coeff): 80-120 DoE points per emission. RPM x load x lambda x EGR x spark. 5 dimensions, GP model required. Sequential DoE recommended.</p>
+<p><strong>VVT: </strong>VVT optimization (KFCAM_IN, KFCAM_EX): 49-81 points per condition (7x7 or 9x9 full factorial sweep). Response surface: BSFC x NOx x PN x knock. Model: 2nd order polynomial with interaction terms.</p>
+<h2>14.5 AVL CAMEO Workflow for MG1</h2>
+<p>The AVL CAMEO workflow for MG1 calibration follows a structured process:</p>
+<div class="code-block"><pre><code>  CAMEO Project Setup for MG1:
+  1. PROJECT DEFINITION:
+     - Create new CAMEO project: "MG1_2.0L_TGDI_Euro7"
+     - Import A2L file: File -&gt; Import -&gt; A2L -&gt; select MG1 A2L
+     - CAMEO parses A2L and creates parameter tree by function group
+     - Define operating conditions: RPM grid, load grid
+  2. DoE DESIGN:
+     - Select calibration variables: e.g., KFZWOP coefficients, LAMBAS,
+       KFCAM_IN, KFCAM_EX, injection timing, rail pressure
+     - Set coefficient bounds: min/max from physical limits
+     - Choose design: Space-Filling (Latin Hypercube) for continuous vars
+     - Generate design: 60 points for 6 variables + 10 center points
+  3. MEASUREMENT:
+     - CAMEO controls dyno + INCA via COM interface (Automation API)
+     - For each DoE point: set engine condition -&gt; stabilize -&gt; measure
+     - Record: BSFC, NOx, PN, HC, CO, COV_IMEP, Pmax, EGT, knock level
+     - Typical time: 3-5 minutes per point. 60 points = 3-5 hours.
+  4. MODEL BUILDING:
+     - CAMEO automatically fits model for each response variable
+     - Review model quality metrics: R2 &gt; 0.95, Q2 &gt; 0.8 for good models
+     - Poor models (R2 &lt; 0.8): add more points to high-error region
+  5. OPTIMIZATION:
+     - Set constraints: NOx &lt; X, PN &lt; Y, COV_IMEP &lt; 3%, EGT &lt; 950C
+     - Run multi-objective optimization (NSGA-II or similar)
+     - Review Pareto frontier: select calibration point with best trade-off
+  6. VALIDATION (CAMEO VALIDATOR):
+     - Run 20-50 validation points not used in model building
+     - Check prediction error: target &lt; 10% for all responses
+     - Worst-Case Calibration: Monte Carlo simulation over coefficient tolerance
+     - Robustness: all constraints met at +/- 3 sigma for all coeffs</code></pre></div>
+<p>CAMEO model quality metrics for MG1 calibration acceptance:</p>
+<div class="table-wrap"><table><tr><th>Metric</th><th>Acceptable</th><th>Good</th><th>Excellent</th><th>Action if Poor</th></tr>
+<tr><td>R2 (goodness of fit)</td><td>&gt; 0.85</td><td>&gt; 0.92</td><td>&gt; 0.98</td><td>Add points in high-error region. Check for outliers. <span class="cal-note"><strong>Q2 KEY:</strong> Q2 (cross-validation) is more important than R2 for MG1 models. High R2 but Q2 &lt; 0.7 means overfitting — use GP instead of polynomial or add regularization.</span></td></tr>
+<tr><td>Q2 (cross-validation)</td><td>&gt; 0.70</td><td>&gt; 0.85</td><td>&gt; 0.95</td><td>Model overfitting. Reduce polynomial order or add regularization.</td></tr>
+<tr><td>RMSE (root mean square error)</td><td>&lt; 10% of response range</td><td>&lt; 5% of response range</td><td>&lt; 2% of response range</td><td>Insufficient data or wrong model structure. Try GP instead of polynomial.</td></tr>
+<tr><td>Max residual</td><td>&lt; 15% of response range</td><td>&lt; 8% of response range</td><td>&lt; 4% of response range</td><td>Single outliers may indicate measurement error. Re-measure worst points.</td></tr>
+<tr><td>Confidence interval (95%)</td><td>&lt; +/- 10% of predicted</td><td>&lt; +/- 5% of predicted</td><td>&lt; +/- 2% of predicted</td><td>Wide CI = insufficient data near boundaries. Add edge points.</td></tr></table></div>
+<div class="note-box"><em>NOTE: The MBC workflow described here fits within a larger calibration process with explicit task dependencies. See Chapter 29 (Calibration Task Dependency Map) for the full calibration dependency graph, critical path analysis, parallelization opportunities, and risk mitigation strategies for MG1 calibration projects.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch58 covers the dyno measurement infrastructure (AVL CAMEO/PUMA integration, sensor installation, data quality requirements) that underpins the MBC workflow. Ch59 covers the DoE execution procedures (§59.3) and model validation process that directly implement the design-build-validate cycle described in this chapter.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Coefficient global effect:</strong> 6–10 DoE points per coefficient suffice (vs 15–25 per map cell for MED17), but 50–100 validation points are needed because a coefficient error propagates across the entire operating surface.</li>
+<li><strong>Physics-informed models save 20–30% data:</strong> Use known function structure (e.g., torque model shape from physics) as prior knowledge — this directly reduces DoE points needed.</li>
+<li><strong>Q2 over R2:</strong> For MG1 global models, cross-validation Q2 &gt; 0.7 is the minimum acceptance criterion. High R2 with low Q2 means overfitting — switch to GP or add regularization.</li>
+<li><strong>CAMEO automation:</strong> CAMEO MCS reduces manual calibration effort by 50–70%. Plan 2 weeks setup per engine variant for automation infrastructure before starting DoE execution.</li>
+</ul></div>
+</div>

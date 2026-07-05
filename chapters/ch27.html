@@ -1,0 +1,234 @@
+<div class="chapter" data-chapter="27">
+<h1 id="ch27" data-chapter="27" class="chapter-heading">27. Diagnostic Calibration Deep Dive</h1>
+<p>OBD diagnostics in MG1 represent 30-40% of total calibration effort. This chapter provides a deep dive into diagnostic calibration, covering enabling conditions, monitor completion optimization, IUPR (In-Use Performance Ratio) requirements, and MG1-specific diagnostic features.</p>
+<h2>27.1 Diagnostic Monitor Structure</h2>
+<p>Each OBD monitor in MG1 has the same basic structure: enabling conditions must be met, the monitor executes, and a pass/fail decision is made. The calibration engineer calibrates all three phases.</p>
+<div class="code-block"><pre><code>  Monitor execution flow:
+  1. ENABLING CONDITIONS:
+     - All prerequisite conditions must be TRUE
+     - Examples: coolant temp &gt; 70C, engine run time &gt; 100s, altitude &lt; 2500m
+     - Calibration: define thresholds that ensure monitor accuracy without
+       excessive inhibition (inhibition = incomplete monitor)
+  2. MONITOR EXECUTION:
+     - Monitor runs when enabling conditions are met
+     - Duration: 1-10 seconds typically
+     - Calibration: execution frequency and duration settings
+  3. PASS/FAIL DECISION:
+     - Compare monitored parameter to calibrated threshold
+     - If threshold exceeded for calibrated number of events: FAIL
+     - If never exceeds threshold: PASS
+     - If insufficient for decision (min max not reached): INCOMPLETE</code></pre></div>
+<h2>27.2 Enabling Condition Calibration</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Sample Enabling Conditions</th><th>Calibration Challenge</th></tr>
+<tr><td>Misfire (P0300)</td><td>Engine speed &gt; 400 RPM, load &gt; 0%, coolant &gt; -10C, rough road not detected</td><td>Too restrictive = incomplete monitor. Too liberal = false misfire DTC on rough road or cold start.</td></tr>
+<tr><td>Fuel system (P0171/P0172)</td><td>Coolant &gt; 70C, closed-loop lambda active, engine run time &gt; 100s, altitude &lt; 2500m</td><td>Altitude enabling too restrictive = monitor incomplete in high-altitude markets. Adjust for RDE conditions.</td></tr>
+<tr><td>Catalyst (P0420)</td><td>Coolant &gt; 75C, catalyst temperature &gt; 400C, engine run time &gt; 200s, closed-loop operation</td><td>Low-load drive cycles may not reach enabling conditions. Catalyst temp threshold is critical.</td></tr>
+<tr><td>O2 sensor (P0130-P0177)</td><td>Coolant &gt; 70C, closed-loop active, no fuel cut, no misfire</td><td>Fuel cut inhibits monitor. High driving cycle fuel cut frequency = incomplete O2 sensor monitor.</td></tr>
+<tr><td>EGR (P0401)</td><td>EGR active, coolant &gt; 60C, EGR flow steady &gt; 2s, no transient operation</td><td>Transient operation inhibits EGR monitor. Stop-and-go traffic may prevent completion.</td></tr>
+<tr><td>Boost (P0299/P0234)</td><td>Boost target &gt; 500 mbar, engine speed &gt; 1500 RPM, engine run time &gt; 50s</td><td>Low-load cycle = boost never targeted = monitor never runs.</td></tr></table></div>
+<h2>27.3 Monitor Completion Optimization</h2>
+<p>Monitor completion rate is a regulatory requirement. All monitors must complete within the standard drive cycle (WLTC or FTP-75). MG1 provides calibration parameters to optimize monitor completion:</p>
+<p><strong>Completion priority: </strong>Enabling conditions for each monitor must be calibrated to ensure completion within the first cycle. The standard approach: set coolant temp threshold as low as practical (40-50C) to allow earlier monitor execution.</p>
+<p><strong>Monitor sequencing: </strong>Monitor sequence: some monitors must complete before others (e.g., fuel system must complete before catalyst monitor). Calibrate minimum execution time and execution frequency for dependent monitors.</p>
+<p><strong>Forced completion: </strong>KFOBM_MON_TIME: maximum time allowed for monitor completion [seconds]. If monitor does not complete within this time, ECU forces monitor conditions (e.g., adjusts load or speed to meet enabling conditions).</p>
+<p><strong>Retry strategy: </strong>KFOBM_MON_RETRY: number of monitor retry attempts per drive cycle. If first attempt fails due to transient interruption, monitor retries up to KFOBM_MON_RETRY times.</p>
+<h2>27.4 IUPR (In-Use Performance Ratio) Calibration</h2>
+<p>IUPR tracks the ratio of actual monitor executions to the theoretical maximum number of executions over the vehicle lifetime. MG1 automatically tracks IUPR for each monitor. The calibration engineer must ensure:</p>
+<p><strong>Denominator: </strong>Each monitor denominator (theoretical maximum executions) is calibrated appropriately. KFIUPR_DENOM: denominator calibration factor. Higher = more denominator increments per enable event. Must not exceed regulatory limits.</p>
+<p><strong>Numerator: </strong>Each monitor numerator (actual executions) must equal the denominator when the monitor completes successfully. Partial executions (interrupted) do not increment numerator.</p>
+<p><strong>IUPR targets: </strong>Typical IUPR targets: &gt; 0.5 for most monitors (50% completion ratio) with &gt; 0.3 minimum. Monitors with &lt; 0.1 IUPR trigger regulatory non-compliance warnings in OBD scan tools.</p>
+<h2>27.5 MG1-Specific Diagnostic Features</h2>
+<div class="table-wrap"><table><tr><th>Feature</th><th>Description</th><th>Calibration Parameters</th></tr>
+<tr><td>Torque model monitoring (P0601)</td><td>Compares Path 1-3 torque calculations. Detects KFMIOP/KFMIOP_MON inconsistency.</td><td>TQ_MON_THRESH [%], TQ_MON_TIMEOUT [ms], TQ_MON_DISABLE [enable/disable for development].</td></tr>
+<tr><td>Air charge model monitoring (P0101 related)</td><td>Compares measured RL_W vs modeled RL_W from air charge model coefficients.</td><td>ACHC_MON_THRESH [%]: allowable deviation. Diagnostic enables by operating region.</td></tr>
+<tr><td>Knock sensor diagnosis (P0325-P0332)</td><td>Detects knock sensor circuit faults, sensor degradation, and frequency response shift.</td><td>KFKR_DIAG_AMP: minimum signal amplitude for sensor health. KFKR_DIAG_FREQ: frequency response check.</td></tr>
+<tr><td>Injector circuit monitoring (P0200-P0299)</td><td>Per-cylinder injector circuit diagnostics: open circuit, short circuit, impedance degradation.</td><td>KFINJ_DIAG_RES: injector resistance threshold [Ohm]. KFINJ_DIAG_Z: piezo injector impedance limits [uF].</td></tr>
+<tr><td>Boost system monitoring (P0299/P0234)</td><td>Wastegate position plausibility, boost pressure sensor rationality, turbocharger speed monitoring.</td><td>BOOS_MON_THRESH: boost deviation limit [mbar]. LDR_MON_TIMEOUT: diagnostic enable time after boost request [ms].</td></tr>
+<tr><td>GPF monitoring (P2440-P244B)</td><td>GPF pressure sensor rationality, soot load model plausibility, GPF efficiency monitoring.</td><td>KFGPF_MON_DP: pressure drop threshold [mbar]. KFGPF_MON_SOOT: soot load estimation error limit [g/L].</td></tr></table></div>
+<h2>27.6 Defeat Device Testing Protocol</h2>
+<p>Regulatory compliance requires that no calibration parameter can act as a defeat device (a parameter that reduces emission control effectiveness under conditions not explicitly covered in the type approval cycle). MG1 calibration must be audited:</p>
+<p><strong>Parameter audit: </strong>Identify all parameters that change calibration as a function of: ambient temperature, altitude, vehicle speed, steering angle, battery SOC, road gradient, gear selected, driver behavior (sport mode, kickdown), or torque request source (ACC vs driver).</p>
+<p><strong>Justification: </strong>For each parameter identified above, verify that the change in calibration does not reduce emission control effectiveness outside the type approval cycle. If it does, document the engineering justification (component protection, safety).</p>
+<p><strong>Documentation: </strong>Document all defeat device assessments in the calibration release package. Include: parameter name, condition for activation, calibration change magnitude, emissions impact assessment, and engineering justification.</p>
+<div class="note-critical"><strong>CRITICAL: Defeat device compliance is a legal requirement, not an engineering preference. Incorrect defeat device assessment has resulted in billion-euro fines for multiple OEMs. Every calibration parameter should be reviewed for potential defeat device characteristics. When in doubt, consult the legal compliance team. The MG1 A2L file should be audited for any parameter that enables, disables, or modifies emission control functions based on conditions not present in the type approval cycle.</strong></div>
+<h2>27.7 Bosch MG1 Diagnostic Architecture: DSM, FID, and DFC</h2>
+<p>Beneath the OBD monitor layer, MG1 uses a sophisticated diagnostic architecture comprising the Diagnostic System Manager (DSM), Fault IDs (FIDs), and Diagnostic Fault Codes (DFCs). Understanding this architecture is essential for calibrating diagnostic monitors effectively and troubleshooting complex fault scenarios.</p>
+<h3>27.7.1 Diagnostic System Manager (DSM)</h3>
+<p>The DSM is the central scheduler that manages all diagnostic monitors in MG1. It determines when each monitor executes, for how long, with what priority, and under what enabling conditions. <span class="cal-note"><strong>KFDSM_SCHED_PRIO:</strong> unlike MED17 where monitors ran independently, the DSM schedules all monitors in a time-sliced queue — setting priorities incorrectly can prevent critical monitors (catalyst, O2) from completing within the drive cycle.</span> The DSM architecture replaces the simpler monitor scheduling approach used in MED17.</p>
+<div class="code-block"><pre><code>  DSM Architecture Layers:
+  Layer 0: OBD Legislative Requirements
+    - Defines which monitors are required by regulation (Euro 6d/7, CARB)
+    - Maps regulatory requirements to MG1 function groups
+  Layer 1: DSM Scheduler (Central Coordinator)
+    - Manages monitor execution queue
+    - Prioritizes monitors based on:
+        a) Regulatory completion deadline (WLTC cycle must complete all monitors)
+        b) Operating condition availability (is the engine in the right state?)
+        c) Inter-monitor dependencies (Catalyst monitor needs O2 sensor monitor OK first)
+        d) Fault severity (safety-critical monitors get priority)
+    - Key parameter: KFDSM_SCHED_PRIO: monitor priority matrix
+  Layer 2: Monitor Execution Manager
+    - For each monitor, manages:
+        a) Precondition check (are enabling conditions met?)
+        b) Passive monitoring (monitor runs but does not set DTC)
+        c) Active monitoring (monitor runs and can set DTC)
+        d) Completion verification (did monitor complete?)
+    - Key parameter: KFDSM_MON_TIME: max time per monitor execution [s]
+  Layer 3: Fault Path Manager
+    - Manages: detection -&gt; debounce -&gt; storage -&gt; MIL illumination
+    - Each fault goes through a calibrated fault path (see 27.7.4)
+  Layer 4: Communication Layer (UDS)
+    - Handles diagnostic requests from scan tool
+    - Services: 0x01 (read DTC), 0x02 (read freeze frame), 0x03 (read DTC info),
+      0x04 (clear DTC), 0x07 (read pending DTC), 0x0A (read permanent DTC)</code></pre></div>
+<div class="table-wrap"><table><tr><th>DSM Calibration Parameter</th><th>Description</th><th>Typical Range</th><th>Optimization Guidance</th></tr>
+<tr><td>KFDSM_SCHED_PRIO</td><td>Monitor scheduling priority matrix. Each monitor assigned a priority level (1=highest, 5=lowest) for each operating region.</td><td>1-5 per monitor</td><td>Safety-critical monitors (misfire, torque) = priority 1. O2 sensor heater = priority 5. Adjust if certain monitors consistently incomplete.</td></tr>
+<tr><td>KFDSM_MON_TIME</td><td>Maximum execution time per monitor attempt [s]. Monitor is terminated if not completed within this time.</td><td>1-30s per monitor</td><td>Longer = more chance of completion, but blocks other monitors. Typical: 5-10s for most monitors.</td></tr>
+<tr><td>KFDSM_MON_GAP</td><td>Minimum gap between consecutive executions of same monitor [s]. Prevents monitor monopolizing scheduler.</td><td>2-60s</td><td>Shorter = more attempts to complete. Longer = more scheduler time for other monitors.</td></tr>
+<tr><td>KFDSM_SCHED_MODE</td><td>Scheduler operating mode: NORMAL (all monitors), EMISSIONS (only emission monitors), SAFETY (only safety monitors), or FORCE (force specific monitor).</td><td>0-3</td><td>Use FORCE mode during OBD calibration validation to test specific monitors in isolation.</td></tr>
+<tr><td>KFDSM_PRECOND_TMO</td><td>Maximum time spent waiting for enabling conditions [s]. If conditions not met within this time, monitor attempt aborted.</td><td>30-300s</td><td>Longer = monitor may complete on marginal conditions. Shorter = better scheduler efficiency but risk of incomplete.</td></tr></table></div>
+<h3>27.7.2 Fault ID (FID) Architecture</h3>
+<p>In Bosch MG1, each detectable fault is assigned a unique Fault ID (FID). FIDs are Bosch-internal identifiers that are distinct from standardized DTCs. Multiple FIDs can map to a single DTC, providing fine-grained diagnostic resolution.</p>
+<div class="code-block"><pre><code>  FID Structure:
+  FID = 16-bit integer: [Function Group: 8 bits] + [Fault Number: 8 bits]
+  Example FID assignments:
+  Function Group 0x01 (VECM - Torque Model):
+    FID 0x0101: KFMIOP/KFMIOP_MON mismatch (-&gt; DTC P0601)
+    FID 0x0102: MDNORM plausibility fault (-&gt; DTC P0601)
+    FID 0x0103: Torque model internal calculation error (-&gt; DTC P0606)
+  Function Group 0x02 (TQMG - Torque Management):
+    FID 0x0201: Path 1 vs Path 2 torque discrepancy (-&gt; DTC P0601)
+    FID 0x0202: Path 1 vs Path 3 torque discrepancy (-&gt; DTC P0601)
+    FID 0x0203: Pedal plausibility fault (-&gt; DTC P2122/P2127)
+  Function Group 0x03 (ACHC - Air Charge):
+    FID 0x0301: MAF sensor out of range (-&gt; DTC P0101)
+    FID 0x0302: MAP sensor plausibility (-&gt; DTC P0106)
+    FID 0x0303: Air charge model error (-&gt; DTC P0101)
+    FID 0x0304: Throttle position rationalization (-&gt; DTC P0121)
+  FID-to-DTC mapping is defined in ECU internal tables.
+  The A2L file may expose individual FIDs for diagnostic calibration.</code></pre></div>
+<div class="table-wrap"><table><tr><th>FID Calibration Parameter</th><th>Description</th><th>Calibration Guidance</th></tr>
+<tr><td>KFDSM_FID_ENABLE</td><td>Individual FID enable/disable [0=disabled, 1=enabled]. Allows selective enabling of specific fault detections within a function group.</td><td>During development, disable specific FIDs to isolate faults. In production, all FIDs must be enabled.</td></tr>
+<tr><td>KFDSM_FID_DEBOUNCE</td><td>FID debounce counter [number of events]. Number of consecutive fault detections required before FID transitions from "detected" to "confirmed."</td><td>Typical: 2-5 events for fault confirmation. Higher = fewer false positives but slower fault response. Lower = faster response but risk of false DTC.</td></tr>
+<tr><td>KFDSM_FID_DEBOUNCE_T</td><td>FID debounce time [s]. Alternative to event-based debounce: fault must be present for this duration before confirmation.</td><td>Typical: 0.5-5 seconds. Use time-based for continuous faults, event-based for intermittent faults.</td></tr>
+<tr><td>KFDSM_FID_AGING</td><td>FID aging time [engine hours]. If a confirmed FID has no new detections within this time, it transitions from "confirmed" back to "historical."</td><td>Typical: 40-80 engine hours for emission-related faults. Shorter = faster aging but may obscure intermittent problems.</td></tr>
+<tr><td>KFDSM_FID_MIL_ON</td><td>Number of consecutive drive cycles with confirmed FID before MIL illumination.</td><td>Typical: 2-3 cycles for emission faults (per CARB requirements). 1 cycle for safety-critical faults (torque monitoring).</td></tr>
+<tr><td>KFDSM_FID_MIL_OFF</td><td>Number of consecutive drive cycles with no fault detection before MIL is extinguished.</td><td>Typical: 3 cycles (CARB minimum). Must match regulatory requirements for the specific fault type.</td></tr></table></div>
+<h3>27.7.3 Diagnostic Fault Code (DFC) Management</h3>
+<p>DFCs are the standardized OBD codes (P0xxx, P1xxx, P2xxx, U0xxx) that are reported to the scan tool. In MG1, each DFC is associated with one or more FIDs, and the DFC status (confirmed, pending, permanent, MIL) is managed by the DSM based on the underlying FID states.</p>
+<div class="code-block"><pre><code>  DFC State Machine (per ISO 15031 / SAE J1979):
+  +----------------+    +----------------+    +----------------+
+  | NO FAULT       |    | PENDING FAULT  |    | CONFIRMED FAULT|
+  | (monitor runs, | -&gt; | (threshold met, | -&gt; | (debounce comp,|
+    no detection)   |    |  awaiting de-  |    |  DTC stored)   |
+  |                |    |  bounce conf)  |    |                |
+  +----------------+    +----------------+    +----------------+
+                                               |              |
+                                               v              v
+                                        +----------+   +-----------+
+                                        |MIL ON    |   |HISTORICAL |
+                                        |(DTC + MIL|   |(fault not |
+                                        | illum)   |   | present)  |
+                                        +----------+   +-----------+
+  DFC Status reported via UDS 0x03 services:
+    - Confirmed DTC: fault has been confirmed and stored
+    - Pending DTC: fault has been detected but not yet confirmed
+    - Permanent DTC: fault confirmed and cannot be cleared by scan tool (only by successful monitor run)
+    - History DTC: fault was confirmed but no longer present</code></pre></div>
+<div class="table-wrap"><table><tr><th>DFC Calibration Parameter</th><th>Description</th><th>Typical Value</th></tr>
+<tr><td>KFDSM_DFC_MIL_THRESH</td><td>Number of consecutive drive cycles with confirmed FID before DFC transitions to MIL-illuminated state.</td><td>2-3 cycles (emission), 1 cycle (safety)</td></tr>
+<tr><td>KFDSM_DFC_PERM_THRESH</td><td>Number of MIL-illuminated drive cycles before DFC becomes permanent (cannot be cleared by scan tool).</td><td>8-10 cycles per CARB requirements</td></tr>
+<tr><td>KFDSM_DFC_ERASE_ENA</td><td>Enable condition for DTC erasure via scan tool (UDS 0x14 service).</td><td>Enabled only after 40 warm-up cycles without fault</td></tr>
+<tr><td>KFDSM_DFC_HIST_TIME</td><td>Time after which a historical DFC is automatically erased [engine hours].</td><td>80 engine hours (emission) or 255 hours (non-emission)</td></tr>
+<tr><td>KFDSM_DFC_FREEZE</td><td>Freeze frame trigger condition. Which DFC triggers freeze frame capture (RPM, load, coolant temp, lambda, etc. at time of fault).</td><td>First confirmed emission-related DFC in drive cycle</td></tr></table></div>
+<h3>27.7.4 Fault Path Management</h3>
+<p>The fault path defines how a detected fault progresses from initial recognition to final MIL illumination and eventual clearance. Each FID has a calibrated fault path:</p>
+<div class="code-block"><pre><code>  Fault Path Stages (calibrated per FID):
+  Stage 1: DETECTION
+    - Monitor detects condition exceeding threshold
+    - FID transitions from "not present" to "detected"
+    - Calibration: monitor thresholds, detection algorithms
+  Stage 2: DEBOUNCE
+    - Fault must be detected for N events or T seconds to confirm
+    - Prevents false DTCs from transient conditions
+    - Calibration: KFDSM_FID_DEBOUNCE (events), KFDSM_FID_DEBOUNCE_T (time)
+    - Two debounce strategies:
+      a) Event-based: count consecutive fault detections. Reset if detection missed.
+      b) Time-based: fault must persist for duration. No reset on intermittent.
+  Stage 3: CONFIRMATION
+    - Debounce completed -&gt; FID transitions to "confirmed"
+    - DFC stored in ECU NVRAM (confirmed DTC)
+    - Freeze frame data captured
+  Stage 4: MIL ILLUMINATION
+    - If FID confirmed for N consecutive drive cycles, MIL illuminates
+    - Calibration: KFDSM_FID_MIL_ON (drive cycles to MIL)
+  Stage 5: RECOVERY (MIL OFF)
+    - If FID not detected for N consecutive drive cycles, MIL extinguished
+    - DFC transitions from "confirmed" to "historical"
+    - Calibration: KFDSM_FID_MIL_OFF (drive cycles to MIL off)
+  Stage 6: AGING &amp; ERASURE
+    - Historical DFCs are automatically erased after calibrated time
+    - Calibration: KFDSM_DFC_HIST_TIME (engine hours)</code></pre></div>
+<h3>27.7.5 Monitor Scheduling and Prioritization</h3>
+<p>The DSM scheduler must manage multiple monitors competing for limited execution opportunities during a drive cycle. The calibration engineer defines scheduling policies to ensure all monitors complete within the required cycle (WLTC, FTP-75) while avoiding conflicts:</p>
+<div class="table-wrap"><table><tr><th>Scheduling Aspect</th><th>MG1 Mechanism</th><th>Calibration Parameters</th></tr>
+<tr><td>Monitor priority</td><td>Each monitor assigned a priority level (1=highest, 5=lowest). Higher priority monitors preempt lower.</td><td>KFDSM_SCHED_PRIO [1-5 per monitor]</td></tr>
+<tr><td>Execution slot</td><td>Monitors execute in time slices (KFDSM_MON_TIME). After a monitor completes or times out, the next monitor in queue runs.</td><td>KFDSM_MON_TIME [s per monitor]</td></tr>
+<tr><td>Cool-down period</td><td>After a monitor runs, it cannot run again for KFDSM_MON_GAP seconds. Prevents monitor domination.</td><td>KFDSM_MON_GAP [s]</td></tr>
+<tr><td>Operating condition filter</td><td>Monitors only execute when engine is in the right operating window (RPM, load, temperature, etc.).</td><td>KFDSM_ENA_COND per monitor</td></tr>
+<tr><td>Dependency management</td><td>If Monitor A depends on Monitor B (e.g., Catalyst depends on O2 sensor), B must complete before A can start.</td><td>KFDSM_DEP_MATRIX: dependency matrix</td></tr>
+<tr><td>Forced completion</td><td>If a monitor does not complete normally, ECU may force conditions to enable it (load increase, speed change).</td><td>KFDSM_FORCE_ENA: forced completion enable</td></tr></table></div>
+<p>Monitor dependency matrix for MG1:</p>
+<div class="code-block"><pre><code>  Typical MG1 monitor dependencies:
+  Monitor                          Depends On
+  -------------------------------  ------------------------------
+  Misfire (P0300)                  None (highest priority)
+  Fuel System (P0170)              O2 Sensor Heater + Coolant Temp
+  O2 Sensor Heater (P0030)         None
+  O2 Sensor Response (P0130)       O2 Sensor Heater + Fuel System
+  Catalyst (P0420)                 O2 Sensor Response + Fuel System
+  EGR (P0401)                      Coolant Temp + Air Charge Model
+  Boost (P0299/P0234)              None (runs when boost demanded)
+  Torque Monitoring (P0601)        None (runs continuously)
+  GPF (P2440)                      Coolant Temp + Exhaust Temp Model
+  Dependency constraint:
+    Catalyst monitor can ONLY execute after O2 sensor monitor
+    has completed successfully in the same drive cycle.</code></pre></div>
+<h3>27.7.6 Diagnostic Monitor Execution Levels</h3>
+<p>Each monitor in MG1 transitions through four execution levels. Calibration parameters control the thresholds and durations at each level:</p>
+<div class="table-wrap"><table><tr><th>Level</th><th>Name</th><th>Description</th><th>Calibration Parameters</th></tr>
+<tr><td>L0</td><td>Disabled</td><td>Monitor is disabled (not running). Used during specific operating conditions where monitor cannot produce valid results (e.g., misfire monitor disabled during fuel cut).</td><td>KFDSM_LVL0_DISABLE: conditions for monitor disablement.</td></tr>
+<tr><td>L1</td><td>Precondition</td><td>Monitor is enabled and checking preconditions. If preconditions met -&gt; transition to L2. If not met within KFDSM_PRECOND_TMO -&gt; monitor attempt aborted.</td><td>KFDSM_PRECOND_COND: precondition conditions per monitor. KFDSM_PRECOND_TMO: precondition timeout [s].</td></tr>
+<tr><td>L2</td><td>Passive Monitoring</td><td>Monitor is executing and collecting data, but CANNOT set DTC. This level collects calibration-quality data for monitor decision making. Duration: KFDSM_PASSIVE_TIME [s].</td><td>KFDSM_PASSIVE_TIME: minimum passive monitoring time [s]. KFDSM_PASSIVE_THRESH: thresholds for passive evaluation.</td></tr>
+<tr><td>L3</td><td>Active Monitoring</td><td>Monitor is executing and CAN set DTC. If fault threshold exceeded during active phase, FID transitions to "detected" state. Duration: KFDSM_ACTIVE_TIME [s] or until decision reached.</td><td>KFDSM_ACTIVE_TIME: maximum active monitoring time [s]. KFDSM_ACTIVE_THRESH: fault thresholds for DTC setting.</td></tr>
+<tr><td>L4</td><td>Completed</td><td>Monitor has reached a decision (pass/fail). Pass -&gt; monitor resets to L1 for next cycle. Fail -&gt; FID enters debounce path. Monitor completed flag set for drive cycle.</td><td>KFDSM_COMPLETE_CRITERIA: conditions for considering monitor "complete."</td></tr></table></div>
+<h2>27.8 Calibration Constraints for Diagnostic Systems</h2>
+<p>Diagnostic calibration operates within tight constraints defined by regulations, hardware limitations, and engineering trade-offs. These constraints must be understood before calibrating any diagnostic monitor.</p>
+<div class="table-wrap"><table><tr><th>Constraint Category</th><th>Constraint</th><th>Impact on Calibration</th><th>Optimization Strategy</th></tr>
+<tr><td>Regulatory (hard)</td><td>CARB requires MIL on within 2 drive cycles for emission faults</td><td>MIL thresholds forced: KFDSM_FID_MIL_ON &lt;= 2</td><td>Cannot optimize -- this is a hard constraint. Design calibration to meet this.</td></tr>
+<tr><td>Regulatory (hard)</td><td>IUPR minimum ratio of 0.1 for all monitored systems</td><td>KFIUPR_DENOM must be set so ratio &gt;= 0.1 at 150,000 km</td><td>Enlarge completion window. Reduce enabling condition restrictiveness.</td></tr>
+<tr><td>Regulatory (hard)</td><td>Monitor must complete within WLTC drive cycle</td><td>All monitors must complete within 1800s</td><td>Prioritize monitors. Use forced completion if needed.</td></tr>
+<tr><td>Hardware (soft)</td><td>CPU load: diagnostics max 15% of total CPU</td><td>Cannot run all monitors simultaneously. Scheduler must time-slice.</td><td>Optimize scheduler: run low-priority monitors during low CPU load periods.</td></tr>
+<tr><td>Hardware (hard)</td><td>NVRAM write cycles: max 100,000 writes per cell</td><td>Each DFC storage write consumes NVRAM life.</td><td>Minimize unnecessary DFC storage events. Use debounce to filter noise.</td></tr>
+<tr><td>Engineering (soft)</td><td>False DTC rate target &lt; 0.1% (1 per 1000 drive cycles)</td><td>Thresholds must be conservative enough to avoid false detections</td><td>Use statistical validation: measure false DTC rate during 500+ hour durability testing.</td></tr>
+<tr><td>Engineering (soft)</td><td>Monitor completion target &gt; 95% on WLTC</td><td>Enabling conditions cannot be too restrictive</td><td>Trade-off: wider conditions = more completions but higher false DTC risk.</td></tr>
+<tr><td>Safety (hard)</td><td>Torque monitoring must detect error within 200ms (ASIL-D)</td><td>TQ_MON_TIMEOUT &lt;= 200ms</td><td>Lower TQ_MON_TIMEOUT increases false positive risk. Balance with TQ_MON_THRESH.</td></tr></table></div>
+<h2>27.9 OBD Calibration Optimization Techniques</h2>
+<p>The following optimization techniques are proven to improve MG1 OBD calibration quality while reducing calibration effort. These techniques are specific to the MG1 diagnostic architecture and may not apply to earlier MED17 systems.</p>
+<div class="table-wrap"><table><tr><th>Technique</th><th>Description</th><th>Effort</th><th>Impact</th></tr>
+<tr><td>Monitor prioritization matrix</td><td>Map all monitors against operating conditions (RPM, load, temperature). Identify which monitors can run in parallel and which conflict. Optimize KFDSM_SCHED_PRIO to maximize completion rate.</td><td>1 week</td><td>+++ Completion rate +30-50%</td></tr>
+<tr><td>Adaptive enabling conditions</td><td>Use KFDSM_PRECOND_COND with adaptive thresholds. For cold climates, reduce coolant temp threshold from 70C to 50C. For hot climates, reduce IAT restrictions. Adapt per target market.</td><td>2 weeks</td><td>++ Completion rate +20-30%</td></tr>
+<tr><td>Dependency minimization</td><td>Review KFDSM_DEP_MATRIX. Some dependencies may be artificial (carried over from MED17). Break unnecessary dependencies to allow more monitors to run in parallel.</td><td>1 week</td><td>++ Completion rate +15-25%</td></tr>
+<tr><td>Forced completion calibration</td><td>Calibrate KFDSM_FORCE_ENA to force operating conditions only when absolutely needed. Monitor how often forced completion activates -- if &gt; 5% of drive cycles, widen enabling conditions instead.</td><td>2 weeks</td><td>+++ Regulatory compliance</td></tr>
+<tr><td>DFC debounce optimization</td><td>Use KFDSM_FID_DEBOUNCE to filter transient faults. Statistical analysis: measure fault signal noise during normal operation. Set debounce threshold = mean + 3 sigma of noise level.</td><td>1 week per monitor</td><td>+++ False DTC reduction -80-95%</td></tr>
+<tr><td>Statistical threshold calibration</td><td>Collect data from 100+ drive cycles. Fit distribution of monitored parameter (e.g., catalyst OSC). Set threshold at 99.7% confidence interval (mean - 3 sigma). Validate with aged components.</td><td>2 weeks per monitor</td><td>+++ Robustness</td></tr>
+<tr><td>NVRAM write reduction</td><td>Batch DFC storage events. Instead of writing to NVRAM at each detection, buffer in RAM and write only at key-off if fault is confirmed. Extends NVRAM life by 10x.</td><td>1 week</td><td>+ Durability</td></tr>
+<tr><td>Drive cycle completion prediction</td><td>Use MG1 model to predict whether all monitors will complete on current drive cycle. If not, adjust calibration parameters (enabling conditions, forced completion) in real-time.</td><td>4 weeks</td><td>+++ Completion robustness</td></tr></table></div>
+<div class="note-box"><em>NOTE: The DSM/FID/DFC architecture described here is specific to Bosch MG1 and later ECU generations. MED17 used a simpler diagnostic architecture without the DSM scheduler layer and with direct FID-to-DTC mapping. The transition to DSM in MG1 improves diagnostic flexibility but increases calibration complexity. For detailed regulatory requirements, refer to Appendix E (References &amp; Standards).</em></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Enabling conditions balance:</strong> too restrictive = incomplete monitors and IUPR &lt; 0.1; too liberal = false DTCs. Calibrate per-market (cold climate needs lower coolant thresholds).</li>
+<li><strong>IUPR compliance:</strong> if any monitor has IUPR &lt; 0.1, adjust KFIUPR_DENOM or widen enabling conditions — regulatory non-compliance triggers scan-tool warnings.</li>
+<li><strong>DSM scheduler optimization:</strong> the monitor priority matrix (KFDSM_SCHED_PRIO) and execution gap (KFDSM_MON_GAP) directly determine whether all monitors complete within WLTC — prioritize dependent monitors (catalyst needs O2 sensor first).</li>
+<li><strong>Defeat device is legal:</strong> every parameter that changes emission control based on ambient conditions, vehicle speed, or driver behavior must be assessed for defeat device characteristics — document all assessments in the release package.</li>
+</ul></div>
+</div>

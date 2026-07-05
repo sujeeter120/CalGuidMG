@@ -1,0 +1,159 @@
+<div class="chapter" data-chapter="11">
+<h1 id="ch11" data-chapter="11" class="chapter-heading">11. Fuel Path &amp; Lambda Calibration</h1>
+<p>Fuel and lambda calibration in MG1 follows the same physical principles as MED17 but uses rule-based lambda target determination, model-based injection timing, and enhanced wall film compensation. The fuel path directly determines emissions compliance, drivability, and component protection, making it one of the most critical calibration subsystems.</p>
+<h2>11.1 Lambda Target Determination</h2>
+<p>In MG1, the lambda target is determined by a rule-based function combining multiple corrections applied to a base lambda. Unlike MED17's single KFLAMBTS map, MG1 uses additive corrections that can be individually calibrated:</p>
+<div class="code-block"><pre><code>  lambda_target = LAM_BASE
+    + LAM_PWR(load, RPM)          [power enrichment: -0.15 to -0.25]
+    + LAM_CP(EGT, CAT_temp)       [component protection: -0.05 to -0.15]
+    + LAM_WARMUP(coolant_temp)    [warm-up enrichment: -0.05 to -0.20]
+    + LAM_KNOCK(knock_activity)   [knock suppression: -0.02 to -0.08]
+    + LAM_CAT(CAT_temp)           [CAT thermal protection: -0.10 to -0.20]
+    + LAM_HIGH_LOAD_TEMP          [high-load IAT correction: -0.03 to -0.10]
+    + LAM_ALTITUDE(ambient_P)     [altitude enrichment: -0.02 to -0.05]
+  The final lambda_target is rate-limited (KFLAM_RATE [1/s]) to prevent
+  abrupt lambda changes that cause torque steps or emissions spikes.</code></pre></div>
+<div class="table-wrap"><table><tr><th>Correction</th><th>Activation Condition</th><th>Lambda Change</th><th>Key Parameter</th></tr>
+<tr><td>LAM_BASE</td><td>All operating modes, normal conditions</td><td>1.0 lambda</td><td>LAMBAS: base lambda target (typ 0.999-1.001) <span class="cal-note"><strong>LAMBAS:</strong> All additive corrections stack on this base. Never tune LAM_PWR or LAM_CP enrichment without first verifying LAMBAS is accurate.</span></td></tr>
+<tr><td>LAM_PWR</td><td>High load &gt; 80%, RPM &gt; 3500</td><td>-0.10 to -0.25</td><td>LAM_PWR_ON: load-RPM threshold surface. LAM_PWR_MAX: max enrichment [lambda]. LAM_PWR_TMN: enrichment duration limiter [s]</td></tr>
+<tr><td>LAM_CP</td><td>EGT &gt; 850C or CAT temp &gt; 950C</td><td>-0.05 to -0.15</td><td>LAM_CP_EGT: EGT threshold [C]. LAM_CP_CAT: CAT temp threshold [C]. LAM_CP_RAMP: enrichment ramp rate [lambda/s]</td></tr>
+<tr><td>LAM_WARMUP</td><td>Coolant temp &lt; 70C</td><td>-0.05 to -0.20</td><td>LAM_WU_FAC: enrichment vs coolant temp curve. LAM_WU_TIME: time-based warm-up taper [s]. LAM_WU_EXIT: exit lambda for warm-up mode</td></tr>
+<tr><td>LAM_KNOCK</td><td>Knock detected on any cylinder</td><td>-0.02 to -0.08</td><td>LAM_KNOCK_INC: enrichment per knock event [lambda]. LAM_KNOCK_MAX: maximum knock enrichment [lambda]. LAM_KNOCK_HOLD: enrichment hold time after knock [cycles]</td></tr>
+<tr><td>LAM_OFCS</td><td>Deceleration, throttle closed, RPM &gt; OFCS threshold</td><td>Lambda = inf (fuel cut)</td><td>LAM_OFCS_RPM: fuel cut entry RPM. LAM_OFCS_HYS: fuel cut hysteresis RPM. LAM_OFCS_FUEL: fuel re-entry ramp rate</td></tr>
+<tr><td>LAM_CAT</td><td>CAT core temp &gt; 950C (thermal protection)</td><td>-0.10 to -0.20</td><td>LAM_CAT_THRESH: CAT protection entry temp [C]. LAM_CAT_FAC: enrichment amount [lambda]. LAM_CAT_HOLD: protection hold time after CAT cools [s]</td></tr>
+<tr><td>LAM_IAT</td><td>Intake air temp &gt; 50C (high load)</td><td>-0.03 to -0.10</td><td>LAM_IAT_THRESH: IAT enrichment threshold [C]. LAM_IAT_FAC: enrichment vs IAT above threshold</td></tr>
+<tr><td>LAM_ALT</td><td>Altitude &gt; 2000m above sea level</td><td>-0.02 to -0.05</td><td>LAM_ALT_BEGIN: altitude for enrichment onset [m]. LAM_ALT_FAC: enrichment factor at altitude</td></tr></table></div>
+<h2>11.2 Fuel Mass Calculation</h2>
+<p>The ECU calculates required fuel mass per cycle from the air charge estimate and the lambda target. In MG1, this calculation includes corrections for injector dead time, fuel pressure, and wall film dynamics.</p>
+<div class="code-block"><pre><code>  Fuel Mass Calculation Chain:
+  RL_W (air charge per cycle) -&gt; air mass per cylinder
+  air_mass / (AFR_stoich * lambda_target) = desired_fuel_mass
+  desired_fuel_mass + wall_film_correction = commanded_fuel_mass
+  commanded_fuel_mass / injector_flow_rate + dead_time = injection_time [us]
+  Corrections applied to injection_time:
+    - Battery voltage correction (opening time increases at lower voltage)
+    - Fuel pressure correction (higher pressure = higher flow rate)
+    - Fuel temperature correction (affects density and viscosity)
+    - Injector aging correction (compensates for deposit buildup)</code></pre></div>
+<h2>11.3 Injection Timing &amp; Pattern Calibration</h2>
+<p>MG1 supports multiple injection events per cycle (up to 5: pilot, main, post). The injection pattern is optimized for emissions, noise, and catalyst heating. Unlike MED17 where patterns are lookup tables, MG1 uses a model-based optimizer that selects the pattern based on operating conditions.</p>
+<h3>11.3.1 Main Injection SOI</h3>
+<p>Start of Injection (SOI) timing is calculated from physics-based models of fuel evaporation, air-fuel mixing, and flame propagation. The calibrator sets model coefficients rather than a direct SOI map.</p>
+<p><strong>Base SOI: </strong>KFSOI_BASE: base SOI timing [deg BTDC]. Determined from mixture preparation model. At 2000 RPM, 50% load, typical SOI is 300-330 deg BTDC (early intake stroke injection for homogeneous mixture).</p>
+<p><strong>Evaporation correction: </strong>KFSOI_EVAP: evaporation correction. Accounts for fuel temperature effect on droplet evaporation rate. At fuel temp &lt; 20C, SOI advances 10-20 deg to allow more evaporation time. At fuel temp &gt; 60C, SOI retards 5-10 deg.</p>
+<p><strong>Mixing correction: </strong>KFSOI_MIX: mixing time correction. At high RPM, less time available for air-fuel mixing. SOI advances as RPM increases (approximately linear: +0.5 to +1 deg per 1000 RPM above idle).</p>
+<p><strong>Knock correction: </strong>KFSOI_KNOCK: knock-dependent SOI adjustment. If knock is detected, SOI may be retarded (late injection reduces effective compression ratio and suppresses knock). Typical: 5-15 deg retard during knock event.</p>
+<h3>11.3.2 Pilot Injection Calibration</h3>
+<p>Pilot injection (one or more small fuel quantities before main injection) reduces combustion noise and improves combustion stability. The number, quantity, and timing of pilot injections are optimized by the ECU model.</p>
+<p><strong>Pilot count: </strong>KFPILOT_NUM: number of pilot injections [0-3]. Zero pilot = single injection (used at cold start and catalyst heating). One pilot = standard operation. Two or three pilots = noise-critical operation (idle, low load).</p>
+<p><strong>Pilot quantity: </strong>KFPILOT_Q: pilot injection quantity [mg/stroke per pilot]. Each pilot is 1-5 mg. Total pilot quantity typically 5-15% of total fuel mass. Higher pilot quantity = more noise reduction but higher PN emissions.</p>
+<p><strong>Pilot-main interval: </strong>KFPILOT_INTERVAL: time between pilot and main injection [us]. Typical: 500-2000 us. Shorter interval = more pilot-main interaction (pilot flame ignites main charge). Longer interval = pilot burns independently, less noise reduction.</p>
+<p><strong>Pilot split: </strong>KFPILOT_SPLIT: separation between multiple pilot events [us]. For dual pilot: 300-800 us separation. Shorter separation = pilots merge into single combustion event.</p>
+<h3>11.3.3 Post-Injection Calibration</h3>
+<p>Post-injection occurs after main combustion, primarily for catalyst heating and GPF regeneration. The post-injection fuel is not burned in-cylinder but reacts across the TWC or in the exhaust stream.</p>
+<p><strong>Post quantity: </strong>KFPOST_Q: post-injection quantity [mg/stroke]. Typical: 2-10 mg. Higher = more exotherm but higher fuel penalty and potential oil dilution.</p>
+<p><strong>Post SOI: </strong>KFPOST_SOI: post-injection SOI [deg ATDC]. Typical: 30-90 deg ATDC (late enough that fuel does not burn in cylinder, early enough for exhaust mixing).</p>
+<p><strong>CAT heating mode: </strong>KFPOST_CAT: post-injection activation for catalyst heating. When predicted CAT temp &lt; light-off threshold, post-injection enriches exhaust to accelerate CAT warm-up. Coordinated with ignition retard (see Ch 10.4).</p>
+<p><strong>GPF regeneration: </strong>KFPOST_GPF: post-injection for GPF regeneration. When GPF soot load &gt; regeneration threshold, post-injection raises exhaust temperature to &gt; 600C for soot oxidation. Duration: 5-30 minutes depending on soot load.</p>
+<div class="table-wrap"><table><tr><th>Injection Event</th><th>Timing Range</th><th>Quantity Range</th><th>Primary Calibration Objective</th></tr>
+<tr><td>Pilot 1 (early)</td><td>40-60 deg BTDC (firing)</td><td>1-3 mg/stroke</td><td>Noise reduction at idle. Improves main ignition stability.</td></tr>
+<tr><td>Pilot 2 (late)</td><td>20-40 deg BTDC</td><td>1-3 mg/stroke</td><td>Combustion noise reduction at medium load. Reduces max pressure rise rate.</td></tr>
+<tr><td>Main</td><td>300-340 deg BTDC (intake stroke, part load), 20-40 deg BTDC (full load)</td><td>15-60 mg/stroke</td><td>Primary torque production. SOI optimized for efficiency + emissions.</td></tr>
+<tr><td>Post 1 (early)</td><td>30-60 deg ATDC</td><td>2-5 mg/stroke</td><td>Catalyst heating. Exhaust exotherm generation.</td></tr>
+<tr><td>Post 2 (late)</td><td>90-200 deg ATDC</td><td>2-5 mg/stroke</td><td>GPF regeneration. DOC/TWC temperature management.</td></tr></table></div>
+<h2>11.4 Lambda Controller Tuning</h2>
+<p>The lambda controller maintains the air-fuel ratio at the lambda target using feedback from the pre-cat wideband UEGO sensor. MG1 uses a PI controller with gain scheduling, transport delay compensation, and adaptive feed-forward.</p>
+<h3>11.4.1 Pre-Cat PI Controller</h3>
+<p>The pre-cat controller is the primary lambda control loop. It adjusts fuel mass to minimize the error between measured lambda and lambda_target.</p>
+<p><strong>Proportional gain: </strong>KFP_LAM_PRE: proportional gain. Controls immediate response to lambda error. Tuning: step lambda 1.0 -&gt; 0.9. KFP should give &lt; 500 ms settling time. Higher = faster response but risk of oscillation. Typical: 0.05-0.20 per lambda error.</p>
+<p><strong>Integral gain: </strong>KFI_LAM_PRE: integral gain. Eliminates steady-state lambda error. Tuning: after KFP set, increase KFI until steady-state error &lt; 0.005 lambda within 2 seconds. Too high = low-frequency oscillation (0.1-0.5 Hz). Typical: 0.02-0.10 per lambda-second.</p>
+<p><strong>Transport delay: </strong>KFLAM_PRE_DELAY: transport delay compensation [ms]. Accounts for exhaust gas transport time from cylinder to UEGO sensor. Delay varies with exhaust mass flow: 50-300 ms at idle, 10-50 ms at full load. The ECU uses an exhaust transport model to compensate.</p>
+<p><strong>Anti-windup: </strong>KFLAM_PRE_LIM: integrator windup limit [lambda]. Limits the integrator to prevent windup during open-loop operation (e.g., during fuel cut or transient enrichment). Typical: +/- 0.1 lambda.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Procedure</th></tr>
+<tr><td>KFP_LAM_PRE</td><td>Pre-cat proportional gain. Controls immediate response.</td><td>0.03-0.25 per lambda</td><td>Step lambda target 1.0-&gt;0.9-&gt;1.0. Increase KFP until 5% overshoot. Reduce by 30% for margin. <span class="cal-note"><strong>TRANSPORT DELAY:</strong> Measure KFLAM_PRE_DELAY accurately before tuning gains — 20ms error in delay ruins any P/I tuning effort.</span></td></tr>
+<tr><td>KFI_LAM_PRE</td><td>Pre-cat integral gain. Eliminates steady-state error.</td><td>0.01-0.10 per lambda-s</td><td>After KFP set, increase KFI until steady-state error &lt; 0.005 lambda. Reduce by 20% for margin.</td></tr>
+<tr><td>KFLAM_PRE_BW</td><td>Controller bandwidth [Hz]. Limits response to sensor noise.</td><td>1-5 Hz</td><td>Set slightly above maximum engine transient frequency. Higher = better transient response, more noise susceptibility.</td></tr>
+<tr><td>KFLAM_PRE_DELAY</td><td>Transport delay model [ms]. 2D map (exhaust mass flow, RPM).</td><td>10-300 ms</td><td>Measure step response delay at each operating point. Fill 2D map. Error &gt; 20 ms = poor transient response.</td></tr>
+<tr><td>KFLAM_PRE_DEAD</td><td>Dead band for lambda error [lambda]. Error below this threshold = no controller action.</td><td>0.002-0.010 lambda</td><td>Reduces dither. Set just above sensor noise floor (0.003 lambda typical). Higher = less active correction, steady-state error increases.</td></tr></table></div>
+<h3>11.4.2 Post-Cat Correction Loop</h3>
+<p>The post-cat binary (or wideband) sensor provides a slow correction loop that adjusts the pre-cat lambda target to optimize TWC oxygen storage. This loop ensures the TWC is operating at peak conversion efficiency.</p>
+<p><strong>Post-cat P gain: </strong>KFP_LAM_POST: post-cat proportional gain. Much lower than pre-cat gain (0.01-0.05) to avoid oscillation. The post-cat sensor is a slower binary sensor with significant transport delay (500-2000 ms at part load).</p>
+<p><strong>Post-cat I gain: </strong>KFI_LAM_POST: post-cat integral gain. Very low (0.001-0.01) for slow adaptive correction. The post-cat loop adjusts pre-cat target by +/- 0.02 lambda max to maintain TWC oxygen storage at 50-70% of capacity.</p>
+<p><strong>OSC target: </strong>KFLAM_OSC_TARGET: TWC oxygen storage target [% of capacity]. Target: 50-70%. Below 30%: HC/CO breakthrough risk. Above 80%: NOx breakthrough risk. The post-cat controller adjusts pre-cat lambda to maintain this target.</p>
+<p><strong>Post-cat delay: </strong>KFLAM_POST_DELAY: post-cat transport delay [ms]. Measured from pre-cat lambda change to post-cat sensor response. Delay = 500-3000 ms depending on exhaust flow. Critical for loop stability — compensator model must be accurate to +/- 200 ms.</p>
+<h3>11.4.3 Closed-Loop Tuning Procedure</h3>
+<p>Systematic procedure for tuning the complete lambda control system:</p>
+<p><strong>Setup: </strong>1. Disable post-cat correction. Set KFP_LAM_POST = 0, KFI_LAM_POST = 0. Disable transient enrichment. Set engine at stabilized 2000 RPM, 50% load, 90C coolant.</p>
+<p><strong>Measure transport delay: </strong>2. Step lambda target from 1.0 to 0.9. Record measured lambda. Calculate transport delay = time from step to first measured change. Set KFLAM_PRE_DELAY to this value.</p>
+<p><strong>Tune P gain: </strong>3. Increase KFP_LAM_PRE until measured lambda shows 5% overshoot on step. Set final KFP = 70% of this value.</p>
+<p><strong>Tune I gain: </strong>4. Increase KFI_LAM_PRE until steady-state error &lt; 0.005 lambda within 2 seconds. If oscillation occurs (0.2-0.5 Hz), reduce KFI by 30%.</p>
+<p><strong>Gain scheduling: </strong>5. Repeat at 3 operating points: idle (800 RPM, 20% load), mid (3000 RPM, 60% load), high (5000 RPM, 80% load). Interpolate gains for full map.</p>
+<p><strong>Post-cat tuning: </strong>6. Enable post-cat correction. Set KFP_LAM_POST = 20% of KFP_LAM_PRE. Set KFI_LAM_POST = 10% of KFI_LAM_PRE. Verify TWC OSC converges to 50-70% within 30 seconds.</p>
+<p><strong>Transient validation: </strong>7. Transient validation: tip-in from 30% to 80% load at 2000 RPM. Measure lambda deviation from target. Maximum deviation: &lt; 0.05 lambda, recovery time &lt; 1 second. If exceeded, adjust KFLAM_TIPIN enrichment.</p>
+<h2>11.5 Wall Film Model &amp; Transient Compensation</h2>
+<p>TGDI engines suffer from wall film dynamics: fuel impinges on cylinder/ piston surfaces and forms a liquid film that evaporates over multiple cycles. This causes lambda excursions during transients that must be compensated. MG1 includes an enhanced wall film model compared to MED17.</p>
+<div class="code-block"><pre><code>  Wall Film Model (KFFUEL_WALL):
+  Fuel injected -&gt; Fuel_film = Fuel_film_prev * (1 - tau/dt) + Fuel_inj * X_film
+  Fuel from film -&gt; Fuel_vapor = Fuel_inj * (1 - X_film) + Fuel_film * tau/dt
+  where:
+    X_film = fraction of injected fuel that enters wall film [0-1]
+    tau = film evaporation time constant [cycles]
+    dt = time step [cycles]
+  Calibration parameters: X_film(RPM, load, coolant_temp), tau(RPM, load, coolant_temp)
+  X_film is high during cold operation (0.3-0.5 at -20C coolant)
+  X_film is low during warm operation (0.05-0.15 at 90C coolant)
+  tau is 2-10 cycles during warm operation, 10-50 cycles during cold</code></pre></div>
+<p>Wall film model calibration procedure:</p>
+<p><strong>Step response measurement: </strong>1. Stabilize engine at operating point. Apply step change in lambda target (1.0 -&gt; 0.9). Record measured lambda transient. The transient shape reveals wall film parameters.</p>
+<p><strong>Fit X_film: </strong>2. Initial film wetting: if lambda overshoots target rich (goes below 0.9 before settling), X_film is under-estimated. Increase X_film by 0.02 increments until initial overshoot is eliminated.</p>
+<p><strong>Fit tau: </strong>3. Approach to steady state: if lambda converges slowly to 0.9 (more than 2 seconds), tau is too high. Reduce tau by 0.5 cycle increments until settling time &lt; 1 second.</p>
+<p><strong>Transient validation: </strong>4. Validate at tip-in: 30% -&gt; 80% load step at 2000 RPM. Lambda deviation should be &lt; 0.05 and recover within 1 second. If lambda goes &gt; 1.05 (lean spike) during tip-in, increase KFFUEL_TIPIN enrichment.</p>
+<p><strong>Cold wall film: </strong>5. Cold validation: repeat steps 1-4 at coolant temperatures of -20C, 0C, 40C, 90C. The X_film and tau maps must cover the full coolant temperature range. Wall film effects are 3-5x stronger at -20C than at 90C.</p>
+<div class="table-wrap"><table><tr><th>Wall Film Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Note</th></tr>
+<tr><td>KFFUEL_X_FILM(RPM, load, TCOOL)</td><td>Wall film fraction. Fraction of injected fuel that enters the liquid film on cylinder surfaces.</td><td>0.05-0.50</td><td>High at cold coolant, high load. Low at warm coolant, low load. Critical for transient lambda response.</td></tr>
+<tr><td>KFFUEL_TAU(RPM, load, TCOOL)</td><td>Film time constant. Number of engine cycles for wall film mass to change by 63% toward equilibrium.</td><td>2-50 cycles</td><td>High at cold coolant (slow evaporation). Low at warm coolant (fast evaporation).</td></tr>
+<tr><td>KFFUEL_TIPIN</td><td>Tip-in enrichment multiplier. Additional fuel injected during tip-in to compensate for wall film wetting.</td><td>1.1-1.5x</td><td>Applied for first 10-50 cycles after tip-in. Higher = faster lambda recovery but risk of rich spike &gt; 0.1 lambda.</td></tr>
+<tr><td>KFFUEL_TIPOUT</td><td>Tip-out fuel reduction multiplier. Fuel reduction during tip-out when wall film dries.</td><td>0.5-0.9x</td><td>Prevents lean spike during deceleration. Too low = misfire risk. Calibrate from tip-out lambda measurement.</td></tr>
+<tr><td>KFFUEL_WALL_ADAPT</td><td>Wall film adaptation rate. Long-term adjustment to X_film based on observed lambda error during transients.</td><td>0.001-0.01 per event</td><td>Slow adaptation compensates for injector deposit buildup. Store adapted values in NVRAM.</td></tr></table></div>
+<h2>11.6 Adaptive Fuel Trim</h2>
+<p>MG1 implements adaptive fuel trim (also known as lambda adaptation or fuel trim self-learning) that adjusts the base fuel mass calculation to compensate for production tolerances, sensor drift, and component aging. The adaptive trim function stores learned corrections in non-volatile memory.</p>
+<p><strong>Short-term trim: </strong>KFFUEL_STFT: short-term fuel trim (STFT). Adjusts fuel mass based on real-time lambda error. Range: +/- 15%. The STFT responds immediately (within 1-2 engine cycles) to lambda deviation.</p>
+<p><strong>Long-term trim: </strong>KFFUEL_LTFT: long-term fuel trim (LTFT). Learned from STFT when stable for KFLTFT_LEARN_TIME [s]. Stored per operating region (typically 3-5 regions: idle, low load, medium load, high load, overrun). Range: +/- 15%.</p>
+<p><strong>LTFT learn time: </strong>KFLTFT_LEARN_TIME: time for STFT to be considered stable before LTFT learns [s]. Typical: 10-60 seconds. Shorter = faster learning but learns transient artifacts. Longer = more stable but slow to adapt to fuel changes.</p>
+<p><strong>Trim limit: </strong>KFFUEL_TRIM_LIMIT: maximum combined trim (STFT + LTFT) [%]. If combined trim exceeds this limit, ECU sets fuel system DTC (P0170/P0171/P0172). Typical: 25%. Must be set high enough to avoid false DTCs on aged components.</p>
+<p><strong>Trim reset conditions: </strong>KFFUEL_TRIM_RESET: conditions for resetting adaptive trim. Typical: DTC clear, ECU reprogramming, or 1000+ engine hours without trim change. Trim is NOT reset on battery disconnect (stored in NVRAM).</p>
+<h2>11.7 Fuel System Diagnostics</h2>
+<p>MG1 monitors the fuel system for faults that affect emissions or drivability. The diagnostic monitors compare predicted vs. actual fuel behavior to detect system degradation.</p>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Detection Method</th><th>Calibration Threshold</th><th>Typical DTC</th></tr>
+<tr><td>Fuel trim monitor</td><td>Combined STFT + LTFT exceeds KFFUEL_TRIM_LIMIT for &gt; KFFUEL_TRIM_TIME.</td><td>Trim &gt; 25% for &gt; 10 seconds</td><td>P0170 (fuel trim malfunction), P0171 (lean), P0172 (rich)</td></tr>
+<tr><td>Lambda sensor response</td><td>Measure UEGO response time to step change. Slow response indicates sensor aging.</td><td>Response time &gt; 200 ms for new, &gt; 500 ms for MIL</td><td>P0130-P0134 (O2 sensor circuit)</td></tr>
+<tr><td>Lambda sensor heater</td><td>Measure heater current and resistance. Compare to expected range.</td><td>Resistance out of range 3-15 Ohm</td><td>P0030-P0034 (O2 sensor heater)</td></tr>
+<tr><td>Injector electrical fault</td><td>Monitor injector coil current profile during injection event.</td><td>Peak current &lt; 5A (open) or &gt; 20A (short)</td><td>P0201-P0204 (injector circuit per cylinder)</td></tr>
+<tr><td>Fuel pressure sensor</td><td>Compare measured rail pressure to expected pressure from pump model.</td><td>Deviation &gt; 50 bar for &gt; 5 seconds</td><td>P0087-P0089 (fuel pressure faults)</td></tr>
+<tr><td>Evaporative system (if equipped)</td><td>Pressure decay test. Pressurize EVAP system, measure pressure drop over time.</td><td>Pressure drop &gt; threshold indicates leak</td><td>P0440-P0457 (EVAP system faults)</td></tr></table></div>
+<h2>11.8 Calibration Constraints &amp; Optimization Techniques</h2>
+<p>Fuel and lambda calibration involves critical trade-offs between emissions, fuel consumption, component protection, and drivability. The following constraints and optimization techniques guide calibration decisions.</p>
+<div class="table-wrap"><table><tr><th>Constraint Category</th><th>Constraint</th><th>Impact on Calibration</th><th>Optimization Strategy</th></tr>
+<tr><td>Emissions (hard)</td><td>PN emissions limit: 6x10^11 #/km (Euro 6d) or 6x10^10 #/km (Euro 7). Rich operation increases PN.</td><td>Power enrichment (LAM_PWR) limited by PN. Lambda 0.85 at full load increases PN by 3-5x vs lambda 0.95.</td><td>Use late injection timing to reduce PN during enrichment. Split injection into 2 events: early for mixture, late for rich zone near spark plug.</td></tr>
+<tr><td>Emissions (hard)</td><td>NOx increases with lean operation. Lambda 1.05 at medium load can increase tailpipe NOx by 20-30%.</td><td>LAM_BASE constrained to lambda 1.0 for TWC operation. Lean-burn not permitted on most MG1 production applications.</td><td>Only viable path for NOx reduction is EGR (see Ch 19) or catalyst optimization. Do not use lambda target leaner than 1.0 for NOx reduction.</td></tr>
+<tr><td>Hardware (hard)</td><td>Injector minimum opening time. Injector cannot deliver accurate quantity below KFINJ_TMIN [us].</td><td>Minimum fuel mass per injection event = KFINJ_TMIN * KFINJ_CHAR flow rate. Below this, injection accuracy degrades and misfire risk increases.</td><td>If minimum fuel mass is too high, use single injection instead of split pilot + main. Or reduce rail pressure to increase injection duration for same fuel mass.</td></tr>
+<tr><td>Hardware (soft)</td><td>UEGO sensor dynamics. Sensor response time degrades with aging and contamination.</td><td>KFLAM_PRE_DELAY must be calibrated for aged sensor (+50-100 ms slower response).</td><td>Calibrate transport delay with aged sensor (100k km equivalent). Use adaptive delay: monitor step response and adjust delay adaptively.</td></tr>
+<tr><td>Drivability (soft)</td><td>Lambda transient deviation during tip-in. Perceptible if lambda &gt; 1.05 (lean misfire) or &lt; 0.8 (rich stumble).</td><td>KFFUEL_TIPIN enrichment must be sufficient to prevent lean spike &gt; 1.05 lambda. Over-rich also causes poor drivability.</td><td>Calibrate KFFUEL_TIPIN from tip-in lambda measurement: target &lt; 0.02 lambda deviation from target. Use 2D map (RPM, delta load) for best tip-in response.</td></tr>
+<tr><td>Durability (soft)</td><td>Rich operation increases oil dilution. Fuel in oil degrades oil viscosity and increases engine wear.</td><td>Power enrichment at full load causes fuel wetting of cylinder walls -&gt; fuel enters oil pan.</td><td>Limit LAM_PWR duration (LAM_PWR_TMN). Avoid enrichment for cold engine (oil dilution worse). Use oil dilution model to track cumulative fuel-in-oil.</td></tr>
+<tr><td>Safety (hard)</td><td>Fuel system fault must be detected within OBD monitoring time. Lambda sensor failure must illuminate MIL within 2 drive cycles.</td><td>KFFUEL_TRIM_LIMIT and KFFUEL_TRIM_TIME must be calibrated for timely fault detection.</td><td>Set KFFUEL_TRIM_TIME &lt; 10s at operating conditions where fuel trim fault is likely. Use shorter time for large trim deviations.</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>Optimization Technique</th><th>Description</th><th>Effort</th><th>Impact</th></tr>
+<tr><td>Model-based wall film calibration</td><td>Use 1D engine simulation (GT-Power) to predict wall film behavior. Simulate tip-in at different coolant temps, X_film, tau combinations. Fit wall film model from simulation data. Validate top 3 configurations on dyno.</td><td>2 weeks simulation + 1 week validation</td><td>+++ Reduces wall film calibration dyno time by 80%. Provides physics-based X_film and tau maps across full coolant temperature range.</td></tr>
+<tr><td>Closed-loop lambda controller autotuning</td><td>Use CAMEO or INCA automation to step lambda target at each operating point and automatically fit KFP_LAM_PRE, KFI_LAM_PRE from step response data. Generate gain schedule maps automatically.</td><td>1 week setup</td><td>++ Reduces PI tuning time from 2 weeks to 2 days. Consistent tuning methodology across operating points. Eliminates engineer-to-engineer variability.</td></tr>
+<tr><td>Adaptive transport delay compensation</td><td>Implement real-time measurement of exhaust transport delay using cross-correlation of lambda sensor and injection timing. Update KFLAM_PRE_DELAY adaptively.</td><td>3-4 weeks</td><td>+++ Maintains lambda control quality as sensor ages. Extends sensor-referred lambda accuracy window by 20-30k km.</td></tr>
+<tr><td>Pilot injection optimization DoE</td><td>Simultaneously vary pilot number, quantity, timing, and interval in a single DoE. Model BSFC, noise, PN, and stability responses. Optimize pilot parameters for best trade-off.</td><td>2 weeks</td><td>+++ Multi-objective optimization finds optimal pilot strategy. Reduces combustion noise by 2-3 dB while maintaining PN &lt; limit.</td></tr>
+<tr><td>Lambda coordination with VVT</td><td>During VVT transients, fuel wall film behavior changes due to altered in-cylinder flow. Coordinate fuel enrichment with VVT rate to prevent lambda excursion.</td><td>2 weeks</td><td>++ Reduces lambda deviation during VVT transients by 50%. Critical for tip-in response when cams are in economy position (high overlap).</td></tr>
+<tr><td>Statistical fuel trim limit calibration</td><td>Collect STFT/LTFT data from 100+ vehicles across production tolerance range. Set KFFUEL_TRIM_LIMIT at 99.7% confidence interval. Ensure false P0170 rate &lt; 0.1%.</td><td>2 weeks fleet data collection + 1 week analysis</td><td>+++ Eliminates false positive fuel system DTCs. Provides statistically justified threshold for OBD compliance review.</td></tr></table></div>
+<div class="note-box"><em>NOTE: Fuel and lambda calibration interacts strongly with injector characterization (Chapter 22) and injection pressure calibration. The lambda controller can only be as good as the fuel mass delivery system. Ensure injector characterization (KFINJ_CHAR) is complete before starting lambda controller tuning — changes to injector flow rate or dead time after lambda tuning will require re-tuning. Plan lambda calibration as one of the final calibration steps, after air charge, injector, and VVT models are finalized.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch38 covers DFSO (deceleration fuel shut-off / overrun fuel cut) which is the LAM_OFCS function referenced in §11.1. Ch39 covers fuel quality detection and octane adaptation that interfaces with the adaptive fuel trim system (§11.6). Ch40 covers the evaporative purge system (EVAP/TEV) which affects lambda control during canister regeneration. Ch48 covers the low-pressure fuel system (§48.2) — LPFP pressure affects HPFP inlet conditions and injector delivery accuracy. Ch47 covers PCV lambda feed-forward correction (§47.3) — blow-by composition alters effective lambda. Ch58 covers sensor installation requirements for lambda measurement (LSU 4.9/5.x, emissions bench) on the dyno. Ch59 covers the PTP lambda variation sweeps (§59.1.2) and full-load enrichment validation used for fuel path calibration.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>LAMBAS:</strong> Set base lambda to 0.999–1.001; all additive corrections (LAM_PWR, LAM_CP, LAM_WARMUP, etc.) stack on this foundation — verify LAMBAS before touching corrections.</li>
+<li><strong>Wall film:</strong> Calibrate KFFUEL_X_FILM and KFFUEL_TAU at multiple coolant temps; cold wall film effects are 3–5× stronger than warm. A lambda overshoot at tip-in means X_film is under-estimated.</li>
+<li><strong>PI controller:</strong> Always follow the systematic procedure: measure transport delay → tune P (5% overshoot then reduce 30%) → tune I → repeat at 3+ operating points for gain scheduling.</li>
+<li><strong>Power enrichment:</strong> PN increases 3–5× at lambda 0.85 vs 0.95. Use late injection timing and split injection to reduce PN during enrichment rather than leaning out LAM_PWR.</li>
+</ul></div>
+</div>

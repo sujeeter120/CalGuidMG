@@ -1,0 +1,45 @@
+<div class="chapter" data-chapter="23">
+<h1 id="ch23" data-chapter="23" class="chapter-heading">23. LSPI &amp; Pre-Ignition Calibration</h1>
+<p>Low-Speed Pre-Ignition (LSPI) is a potentially destructive abnormal combustion event occurring at low RPM (&lt; 3000 RPM) and high load (BMEP &gt; 20 bar). LSPI is characterized by auto-ignition of the fuel-air mixture before the spark event, typically triggered by oil droplets or fuel deposits in the combustion chamber. MG1 includes dedicated LSPI detection and countermeasure functions.</p>
+<h2>23.1 LSPI Mechanisms and MG1 Detection</h2>
+<p>LSPI differs from conventional knock in three critical ways: (1) it occurs before the spark event, (2) it produces peak cylinder pressures 2-5x higher than normal combustion, and (3) it can cause immediate catastrophic engine damage (piston crown cracking, ring land fracture, connecting rod bending). <span class="cal-note"><strong>KFLSPI_THRESH:</strong> do not confuse LSPI with knock — LSPI occurs 10-30° BTDC (before spark) while knock occurs 50-100° ATDC (after spark). Setting the LSPI threshold based on knock calibration data will miss pre-ignition events entirely.</span></p>
+<div class="table-wrap"><table><tr><th>Aspect</th><th>Conventional Knock</th><th>LSPI / Mega-Knock</th><th>MG1 Detection Method</th></tr>
+<tr><td>Timing</td><td>After spark (50-100 deg ATDC)</td><td>Before spark (10-30 deg BTDC)</td><td>Crankshaft speed fluctuation analysis + ion current sensing (if equipped). KFLSPI_DETECT: detection enable flag.</td></tr>
+<tr><td>Peak pressure</td><td>60-80 bar (mild knock)</td><td>150-250 bar (LSPI)</td><td>Pressure sensor correlation with knock sensor amplitude. KFLSPI_THRESH: amplitude threshold for LSPI classification.</td></tr>
+<tr><td>Frequency content</td><td>5-10 kHz band</td><td>3-6 kHz band (lower frequency due to larger volume pre-combustion)</td><td>Frequency-specific filtering. KFLSPI_FREQ: LSPI detection frequency band [Hz].</td></tr>
+<tr><td>Damage potential</td><td>Gradual wear over hours</td><td>Catastrophic in 1-10 events</td><td>LSPI event counter KFLSPI_COUNT. If &gt; KFLSPI_COUNT_LIMIT (typically 10-100 events), permanent fault + limp mode.</td></tr>
+<tr><td>Post-event recovery</td><td>Spark retard recovery over cycles</td><td>Immediate fuel cut for 3-10 cycles + enrichment</td><td>KFZWI_LSPI: fuel cut duration after LSPI [cycles]. KFLSPI_LAM: enrichment after LSPI for 100-500 cycles.</td></tr></table></div>
+<h2>23.2 LSPI Countermeasure Strategies</h2>
+<p>MG1 implements multiple countermeasure strategies when LSPI is detected or when operating in LSPI-prone conditions:</p>
+<div class="table-wrap"><table><tr><th>Strategy</th><th>Effectiveness</th><th>Calibration Parameter</th><th>Side Effects</th></tr>
+<tr><td>Lambda enrichment</td><td>50-80% reduction</td><td>KFLSPI_LAM: target lambda during LSPI-prone operation. Rich lambda (0.75-0.85) suppresses LSPI by cooling the combustion chamber and reducing pre-reaction kinetics.</td><td>Fuel consumption +3-8%. Increased PN and CO emissions. Catalyst thermal stress.</td></tr>
+<tr><td>Spark retard</td><td>30-50% reduction</td><td>KFLSPI_SPK: spark retard in LSPI-prone zone. Retarding spark by 5-15 deg from MBT reduces in-cylinder temperature and pressure before spark event.</td><td>Torque reduction 5-15%. Increased EGT. Reduced fuel efficiency.</td></tr>
+<tr><td>Boost limit</td><td>40-70% reduction</td><td>KFLSPI_LDR: boost limit reduction in LSPI-prone zone [% load reduction]. Lowering boost by 10-30% reduces LSPI probability significantly.</td><td>Torque reduction. Reduced responsiveness. Sportiness compromise.</td></tr>
+<tr><td>Fuel injection timing</td><td>20-40% reduction</td><td>KFLSPI_INJ: injection timing shift. Earlier injection (300-320 deg BTDC) reduces oil-fuel mixing on the liner wall, reducing LSPI trigger sources.</td><td>Increased HC emissions. Potential wall wetting if too early.</td></tr>
+<tr><td>Oil formulation (hardware)</td><td>90% reduction</td><td>Not a calibration parameter. Requires OEM oil specification: low calcium (&lt; 1000 ppm), high magnesium (&gt; 1500 ppm).</td><td>Oil cost increase. OEM must specify in owner manual.</td></tr></table></div>
+<h2>23.3 LSPI-Prone Zone Definition</h2>
+<p>The LSPI-prone zone is defined by engine speed and load conditions where LSPI probability is highest. MG1 uses a multi-dimensional map to define this zone:</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical LSPI Zone</th></tr>
+<tr><td>Engine speed [RPM]</td><td>LSPI is most likely at low RPM where time for pre-reactions is longest.</td><td>1000-3000 RPM</td></tr>
+<tr><td>Load [BMEP or % load]</td><td>High load increases in-cylinder temperatures and pressures that promote pre-ignition.</td><td>BMEP &gt; 18 bar or load &gt; 75%</td></tr>
+<tr><td>Coolant temperature [C]</td><td>Hot coolant (90-105C) increases combustion chamber surface temperatures, promoting LSPI.</td><td>Coolant &gt; 90C</td></tr>
+<tr><td>Fuel ethanol content [%]</td><td>Higher ethanol content suppresses LSPI. E0 = highest risk. E85 = near zero LSPI risk.</td><td>E0-E30 most critical</td></tr>
+<tr><td>Oil temperature [C]</td><td>Hot oil (100-130C) reduces oil viscosity, increasing oil-fuel mixing in the ring pack.</td><td>Oil &gt; 100C</td></tr></table></div>
+<p>MG1 calibration parameters for LSPI zone definition:</p>
+<p><strong>RPM range: </strong>KFLSPI_ZONE_RPM: speed range for LSPI detection [min RPM, max RPM]. Typical: [1000, 3200] RPM.</p>
+<p><strong>Load range: </strong>KFLSPI_ZONE_LOAD: load range for LSPI detection [min load, max load]. Typical: [60, 100] % load.</p>
+<p><strong>Temp enable: </strong>KFLSPI_ZONE_TEMP: coolant temperature threshold for LSPI detection enable [C]. LSPI countermeasures not active below this temperature. Typical: 70-85C.</p>
+<p><strong>Fuel scaling: </strong>KFLSPI_ZONE_FUEL: ethanol content-based LSPI risk scaling. At E0, countermeasure activation threshold is lower (higher sensitivity). At E85, countermeasures may be disabled entirely.</p>
+<h2>23.4 LSPI Events Logging and Durability Validation</h2>
+<p>MG1 logs LSPI events for diagnostic and durability validation purposes:</p>
+<p><strong>Event logging: </strong>KFLSPI_LOG: LSPI event logging enable. Each LSPI event is logged with RPM, load, coolant temp, lambda, and spark timing at time of event. Stored in ECU NVRAM.</p>
+<p><strong>Lifetime counter: </strong>KFLSPI_COUNT_TOT: total LSPI event counter. If this counter exceeds KFLSPI_COUNT_LIMIT (typically 100-500 events), ECU flags engine as LSPI-damaged and sets permanent DTC.</p>
+<p><strong>Cycle counter: </strong>KFLSPI_COUNT_CYCLE: LSPI event counter per drive cycle. If &gt; KFLSPI_CYCLE_LIMIT (typically 5-20 events per cycle), ECU activates permanent enrichment in LSPI zone for the remainder of the drive cycle.</p>
+<div class="note-critical"><strong>CRITICAL: LSPI calibration is critical for engine durability validation. Production LSPI validation requires: (1) 100+ hours of dynamometer testing at LSPI-prone conditions, (2) oil formulation qualification (Ca &lt; 1000 ppm, Mg &gt; 1500 ppm), (3) verification that countermeasure activation does not produce &gt; 10 LSPI events per 100 hours. A single severe LSPI event can cause engine failure. Always validate LSPI countermeasure effectiveness before production calibration release.</strong></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>LSPI vs knock:</strong> LSPI occurs before spark (10-30° BTDC) at 150-250 bar peak pressure vs knock after spark at 50-100° ATDC — detection frequencies differ (3-6 kHz vs 5-10 kHz).</li>
+<li><strong>Lambda enrichment is #1:</strong> enriching to 0.75-0.85 lambda reduces LSPI probability by 50-80% — the most effective single countermeasure available in calibration.</li>
+<li><strong>Oil formulation matters more than calibration:</strong> low calcium (&lt; 1000 ppm) and high magnesium (&gt; 1500 ppm) oil reduces LSPI by 90% — specify in owner manual and validate with production oil.</li>
+<li><strong>Validation requirement:</strong> verify that countermeasure activation produces fewer than 10 LSPI events per 100 hours of LSPI-prone operation before production release.</li>
+</ul></div>
+</div>

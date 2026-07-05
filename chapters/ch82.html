@@ -1,0 +1,43 @@
+<div class="chapter" data-chapter="82">
+<h1 id="ch82" data-chapter="82" class="chapter-heading">82. Project Management &amp; Technical Leadership</h1>
+
+<h2>82.1 Calibration Project Management</h2>
+
+<div class="qa-pair">
+<h3>Q: How do you estimate and plan a calibration project?</h3>
+<p><strong>Step 1 — Scope definition:</strong> Define which functions need calibration: base engine maps (spark, injection, VVT), transient calibration (tip-in, tip-out), cold start, OBD monitors (catalyst, oxygen sensor, misfire, EGR, comprehensive components), drivability (tip-in response, gearshift), on-road RDE calibration, and certification support. Each function gets a complexity rating (Low/Medium/High).</p>
+<p><strong>Step 2 — Effort estimation (dyno hours):</strong> Industry rule of thumb for a new engine platform: gasoline engine calibration requires approximately 8-12 weeks of dyno time (engine + chassis) and 4-6 weeks of vehicle calibration. For a carry-over variant (new turbo on same base engine), 40-60% reduction applies. Use historical data from similar projects to calibrate the estimate — every organization has a productivity factor (e.g., 10 calibratable operating points per dyno hour).</p>
+<p><strong>Step 3 — Resource planning:</strong> A typical calibration project requires: 2-3 calibration engineers, 1 dyno operator (shared across projects), 1 instrumentation engineer (sensor setup), 0.5 FTE software engineer (A2L updates, bypass hooks), 1 test vehicle + driver for on-road calibration.</p>
+<p><strong>Step 4 — Risk buffer:</strong> Add 20-30% buffer for: sensor failures during testing (10% probability), late software changes (20% probability), unexpected NVH issues (15% probability), RDE route access issues (10% probability). The buffer is consumed only if risks materialize — otherwise it becomes schedule acceleration.</p>
+<p><strong>Step 5 — Milestone plan:</strong> Create a Gantt chart with milestones: DoE complete → Steady-state maps frozen → Transient calibration complete → Cold-start calibration complete → OBD calibration complete → RDE validation pass → Drivability sign-off → Certification submission → Production sign-off. Each milestone has an exit criterion (e.g., "steady-state maps frozen" means RMSE < 5% for all emission models on validation data).</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you handle conflicts between calibration targets from different stakeholders?</h3>
+<p><strong>Common conflicts in calibration:</strong> (1) Performance team wants maximum torque (advanced spark, rich lambda) → conflicts with emissions team (retarded spark, lean lambda); (2) NVH team wants smooth, quiet operation (retarded injection, gradual torque build) → conflicts with drivability team (responsive tip-in, immediate torque); (3) Thermal team wants rich mixture for component protection → conflicts with OBD team (lambda stays near 1.0 for catalyst monitor); (4) Program manager wants reduced dyno time (fewer calibration points) → conflicts with calibration engineer (more points = better model accuracy).</p>
+<p><strong>Structured conflict resolution approach:</strong> (1) <strong>Quantify the trade-off:</strong> Use Pareto front from NSGA-II to show: "If we advance spark by 3°, torque increases 5% but NOx increases 15% — here is the entire trade-off curve." This converts subjective opinions into objective data; (2) <strong>Identify the non-negotiable:</strong> Emission limits are regulatory — not negotiable. Thermal limits are hardware protection — not negotiable. Everything else is negotiable. This immediately eliminates 50% of conflicts; (3) <strong>Propose options:</strong> Present 2-3 calibration scenarios with quantified impact on each stakeholder's metric. Example: "Option A gives best torque (305 Nm) but NOx at 98% of limit. Option B gives 298 Nm torque with NOx at 85% of limit, providing margin for production variation. I recommend Option B."; (4) <strong>Document the decision:</strong> Record the decision, rationale, and sign-off from all stakeholders. This prevents the same conflict from recurring and provides audit trail for certification.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you mentor junior calibration engineers?</h3>
+<p><strong>Structured mentoring approach:</strong> (1) <strong>First 30 days — Fundamentals:</strong> Pair the junior with a senior engineer on dyno for every test. Teach: tool operation (INCA, CAMEO), measurement setup (sensor connection, signal validation), data quality assessment (checking COV, stability criteria), and safety protocols (emergency stop, knock detection). Daily 15-minute debrief on what was learned; (2) <strong>30-90 days — Guided execution:</strong> Assign specific calibration tasks (e.g., "calibrate the idle speed controller") with clear objectives and success criteria. The junior executes; the senior reviews every decision. Introduce the "why" behind each calibration choice — not just "set this to 15°" but "we set this to 15° because at this load, MBT is 18° but we need 3° margin for knock protection"; (3) <strong>90-180 days — Independent with review:</strong> Junior takes ownership of a subsystem (e.g., cold-start calibration). Senior reviews at milestones only. Introduce the calibration data analysis pipeline — junior learns to build their own Python analysis scripts, not rely on seniors for data processing; (4) <strong>180+ days — Capstone:</strong> Junior leads a complete calibration activity for one engine variant under senior supervision. Present findings to the team. This builds confidence and demonstrates readiness for independent calibration work.</p>
+<p><strong>Common mistakes to watch for:</strong> (1) Assuming the model is always right — juniors trust GP models blindly. Teach: "the model is a guide, the engine dyno is reality — always validate predictions with hardware"; (2) Changing too many parameters at once — teach one-factor-at-a-time reasoning; (3) Ignoring measurement uncertainty — teach that a 2 g/kWh BSFC difference is not significant if measurement noise is 3 g/kWh; (4) Over-documenting or under-documenting — teach the right balance: document what changed and why, not every mouse click.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Calibration project estimation: 8-12 weeks dyno + 4-6 weeks vehicle for new platform</li>
+
+<li>Risk buffer of 20-30% is standard for calibration projects</li>
+
+<li>Use Pareto analysis to resolve stakeholder conflicts objectively</li>
+
+<li>Emission limits and thermal limits are non-negotiable — everything else is a trade-off</li>
+
+<li>Junior mentoring: fundamentals (30d) → guided execution (90d) → independent with review (180d) → capstone</li>
+
+<li>Technical leadership = making data-driven decisions and enabling others to do the same</li>
+
+</ul></div>
+
+</div>

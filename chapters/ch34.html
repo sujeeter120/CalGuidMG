@@ -1,0 +1,146 @@
+<div class="chapter" data-chapter="34">
+<h1 id="ch34" data-chapter="34" class="chapter-heading">34. Exhaust Temperature Model Calibration</h1>
+<p>Exhaust gas temperature (EGT) is a critical variable for component protection (turbocharger, catalyst, GPF), catalyst heating strategy, and OBD diagnostics. MG1 uses a physics-based exhaust temperature model that calculates EGT from combustion parameters and heat transfer. This model feeds multiple downstream functions and must be calibrated across the full engine operating range.</p>
+
+<h2>34.1 EGT Model Structure</h2>
+<p>The MG1 exhaust temperature model calculates the gas temperature at the exhaust port (cylinder-out) and then models heat loss to the exhaust manifold, turbocharger turbine inlet, and downstream components.</p>
+<div class="code-block"><pre><code>  EGT model chain:
+    T_cyl_out → T_exh_port → T_turb_in → T_turb_out → T_cat_in → T_cat_bed
+
+    Each stage uses a physics-based heat transfer model:
+      T_out = T_amb + (T_in - T_amb) × exp(-α × L / (ṁ × cp))
+
+      α = convective heat transfer coefficient [W/m²K]
+      L = pipe/manifold length [m]
+      ṁ = exhaust mass flow [kg/s]
+      cp = specific heat capacity of exhaust gas [J/kgK]
+
+  Cylinder-out temperature (T_cyl_out):
+    T_cyl_out = T_comb × exp(-KFEGT_BURN_DUR × MFB50)
+                + KFEGT_AFTERTREAT
+
+    T_comb (adiabatic flame temperature):
+      Function of: lambda, intake temperature, EGR rate, fuel type
+      T_comb ≈ 2800K at λ=1.0, reduced by:
+        - EGR (dilution reduces temperature by ~50K per 5% EGR)
+        - Lean λ (excess air absorbs heat, reduces peak temperature)
+        - Rich λ (fuel evaporation cooling, incomplete combustion)
+
+    KFEGT_BURN_DUR: combustion duration effect [K/°CA MFB50]
+      Later MFB50 → more heat released later in expansion →
+      higher exhaust temperature (this is why spark retard
+      increases EGT for catalyst heating)
+
+    KFEGT_AFTERTREAT: aftertreatment heat release [K]
+      Accounts for exothermic reactions in exhaust:
+        - Post-injection fuel oxidation
+        - HC/CO oxidation in TWC
+        - GPF soot oxidation during regeneration</code></pre></div>
+<p><strong>Calibration significance: </strong>The EGT model is the foundation for multiple protection and control functions. If the model overestimates EGT, the ECU enriches unnecessarily (fuel penalty). If it underestimates, component damage may occur. Accuracy of ±25°C is typically required. <span class="cal-note"><strong>KFLAM_TIT, KFLAM_CAT_PROT:</strong> enrichment temperature thresholds are a critical trade-off — setting too low causes unnecessary fuel enrichment (BSFC penalty), setting too high risks component damage. Validate at the worst-case combination: high altitude + hot ambient + full load + aged engine.</span></p>
+
+<h2>34.2 Adiabatic Flame Temperature Calculation</h2>
+<p>The starting point for EGT is the adiabatic flame temperature. This is the theoretical maximum temperature if combustion occurs instantaneously with no heat loss.</p>
+<div class="code-block"><pre><code>  Adiabatic flame temperature approximation:
+    T_comb ≈ 2500 + 300 × (1 - KFEGT_LAM_COEF × (λ - 1.0))
+                   - 400 × EGR_RATE
+                   × (T_intake / 298)^0.5
+
+    At λ=1.0:  T_comb ≈ 2800K (2500°C theoretical)
+    At λ=0.85: T_comb ≈ 2650K (fuel evaporation cooling)
+    At λ=1.15: T_comb ≈ 2600K (excess N₂ absorbs heat)
+    At λ=1.0 + 15% EGR: T_comb ≈ 2700K (mass dilution)
+
+    These are theoretical flame temperatures. Actual cylinder-out
+    temperature is much lower (600-1000°C) due to:
+      - Heat transfer to cylinder walls during expansion
+      - Work extraction (P dV work)
+      - Finite combustion duration (not instantaneous)
+      - Blow-down losses at exhaust valve opening
+
+  Calibration parameter:
+    KFEGT_LAM_COEF: lambda effect on flame temperature [K/λ]
+      Typically: 800-1200 K per λ unit
+      Determines how much EGT changes with λ enrichment/lean-out</code></pre></div>
+
+<h2>34.3 Heat Transfer Model Calibration</h2>
+<p>The heat transfer from exhaust gas to the pipe walls determines the temperature drop between the exhaust port and the turbine inlet (or catalyst inlet). Calibration must account for varying flow rates, temperatures, and pipe geometries.</p>
+<div class="code-block"><pre><code>  Convective heat transfer coefficient:
+    α = Nu × λ_gas / D_hydraulic
+
+    Nu = C × Re^m × Pr^n  (Nusselt number correlation)
+    Re = ρ × v × D / μ    (Reynolds number)
+    Pr = μ × cp / λ_gas   (Prandtl number, ~0.7 for exhaust)
+
+    Key dependencies:
+      - α increases with mass flow (more convection at high load)
+      - α decreases with temperature (gas viscosity increases)
+      - Pipe bends and junctions increase α (turbulence)
+
+  Radiative heat transfer (significant at high temperature):
+    Q_rad = ε × σ × (T_gas⁴ - T_wall⁴)
+    ε = emissivity of exhaust gas (function of CO₂, H₂O content)
+    σ = Stefan-Boltzmann constant (5.67 × 10⁻⁸ W/m²K⁴)
+
+    At T &gt; 700°C: radiation contributes 20-40% of total heat loss
+    At T &lt; 500°C: radiation negligible (&lt; 5% of heat loss)
+
+  Calibration parameters:
+    KFEGT_HTC_BASE:    base heat transfer coefficient [W/m²K]
+    KFEGT_HTC_FLOW:    flow correction exponent (0.6-0.8 typical)
+    KFEGT_HTC_TEMP:    temperature correction factor
+    KFEGT_RAD_COEF:    radiation contribution coefficient
+
+  Model calibration procedure:
+    1. Install thermocouples at exhaust port, manifold, turbine inlet
+    2. Run engine at 10-15 steady-state operating points (varying
+       speed, load, lambda, spark timing)
+    3. Measure temperature at each location
+    4. Fit KFEGT parameters to minimize error between model and
+       measurement across all points
+    5. Validate at 5-10 independent points</code></pre></div>
+
+<h2>34.4 Component Protection Use Cases</h2>
+<p>The EGT model feeds multiple component protection functions. Each function has its own temperature limits and calibration parameters.</p>
+<div class="table-wrap"><table><tr><th>Protection Function</th><th>Temperature Limit</th><th>Action When Exceeded</th><th>Calibration Parameter</th></tr>
+<tr><td>Turbocharger turbine inlet</td><td>TIT_max = 950-1050°C (material limit)</td><td>Enrich λ (λ = 0.75-0.85). Retard spark. Reduce boost.</td><td>KF_ABT_TIT_MAX, KFLAM_TIT</td></tr>
+<tr><td>Catalyst over-temperature</td><td>T_CAT_max = 950-1050°C (washcoat damage)</td><td>Enrich λ. Reduce post-injection. Adjust spark.</td><td>KF_CAT_T_MAX, KFLAM_CAT_PROT</td></tr>
+<tr><td>GPF regeneration control</td><td>T_GPF_reg = 500-600°C (soot oxidation threshold)</td><td>Retard spark, enrich λ to maintain regen temperature.</td><td>KFGPF_REG_TEMP_SP</td></tr>
+<tr><td>Exhaust manifold</td><td>T_MAN_max = 850-950°C (thermal fatigue)</td><td>Enrich λ. Reduce load (torque intervention).</td><td>KF_ABT_MAN_MAX</td></tr>
+<tr><td>O2 sensor protection</td><td>T_SEN_max = 900-950°C (sensor damage)</td><td>Enrich λ to reduce EGT at sensor location.</td><td>KFLAM_SEN_PROT</td></tr></table></div>
+<div class="note-box"><em>NOTE: The enrichment temperature thresholds (KFLAM_TIT, KFLAM_CAT_PROT, etc.) define when the ECU transitions from normal λ to protective enriched λ. Each threshold is an important calibration trade-off: setting too low causes unnecessary fuel enrichment (BSFC penalty); setting too high risks component damage under worst-case conditions (hot ambient, high altitude, aged engine). The calibration must be validated at the most severe combination: high altitude + hot ambient + full load + aged components.</em></div>
+
+<h2>34.5 EGT Sensor Diagnostics</h2>
+<p>EGT sensors are used for model validation and diagnostic monitoring. MG1 compares the modeled EGT to the measured EGT to detect sensor faults or model divergence.</p>
+<div class="code-block"><pre><code>  EGT sensor plausibility check:
+    If |T_EGT_model - T_EGT_sensor| &gt; KFEGT_MON_DELTA:
+      - First occurrence: set diagnostic pending
+      - Persistent: set confirmed fault, use model-only mode
+
+    KFEGT_MON_DELTA: allowable deviation [°C]
+      Typically: 50-100°C (model accuracy ±25°C + sensor accuracy ±15°C
+      + transient effects ±30°C = total uncertainty ~50-70°C)
+
+  Sensor response monitoring:
+    dT/dt_sensor vs dT/dt_model during transient (tip-in)
+    If sensor response slower than expected: sensor aging/fouling
+    KFEGT_MON_RESP: minimum expected sensor dT/dt [°C/s]
+
+  EGT heater circuit diagnostic:
+    Resistance check at key-on: R_sensor vs temperature
+    Open/short circuit detection (continuity check)</code></pre></div>
+
+<h2>34.6 EGT Model Calibration Workflow</h2>
+<p><strong>1. Steady-state calibration (dyno): </strong>Select 20-30 operating points spanning speed (idle to max RPM), load (0-100%), lambda (0.8-1.2), spark timing (MBT to knock limit). Measure EGT at exhaust port, manifold, turbine inlet. Fit model parameters.</p>
+<p><strong>2. Transient validation (dyno): </strong>Execute tip-in, tip-out, load step, and gearshift transients. Compare modeled to measured EGT during transients. Adjust heat transfer time constants if needed.</p>
+<p><strong>3. Cold start validation: </strong>Verify EGT model accuracy during catalyst heating phase. Cold start has unique conditions: low flow, rich λ, significant wall heat transfer to cold engine.</p>
+<p><strong>4. Component protection threshold setting: </strong>For each protection function, run worst-case combination (high load, hot ambient, high altitude, aged engine). Set enrichment thresholds with 30-50°C margin below damage limit.</p>
+<p><strong>5. OBD calibration: </strong>Set model plausibility thresholds. Verify fault detection within OBD requirements. Set fail-safe model-only operation strategy.</p>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>EGT Model Accuracy:</strong> ±25°C is required. Overestimation causes unnecessary fuel enrichment; underestimation risks component damage. Install thermocouples at exhaust port, manifold, and turbine inlet.</li>
+<li><strong>Adiabatic Flame Temperature:</strong> Starting point for all EGT calculations — affected by lambda, EGR, and intake temperature. Actual cylinder-out temperature is 600-1000°C (much lower than theoretical 2500°C).</li>
+<li><strong>Heat Transfer Calibration:</strong> Requires 10-15 steady-state points across speed, load, lambda, and spark. Convection dominates at low temperature, radiation contributes 20-40% at high temperature.</li>
+<li><strong>Component Protection:</strong> Set enrichment thresholds with 30-50°C margin below material damage limits. Validate at worst-case: high altitude + hot ambient + full load + aged components.</li>
+</ul></div>
+
+</div>

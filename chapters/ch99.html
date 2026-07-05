@@ -1,0 +1,265 @@
+<div class="chapter" data-chapter="99">
+<h1 id="ch99" data-chapter="99" class="chapter-heading">99. Gaussian Processes &amp; Bayesian Optimization for Calibration</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Gaussian Processes (GPs) and Bayesian Optimization (BO) form the mathematical backbone of sample-efficient calibration. GPs provide a probabilistic surrogate model that predicts both the expected value AND the uncertainty of engine response at untested operating points. Bayesian Optimization uses this uncertainty to decide where to test next — balancing exploration (high uncertainty) with exploitation (promising performance). This chapter covers: GP regression from first principles (kernel functions, hyperparameter training, predictive equations), Bayesian Optimization with Expected Improvement, multi-fidelity GPs (co-Kriging), constrained BO, and practical application to calibration DoE. Every concept is linked to a specific calibration task: minimizing dyno time while maximizing model accuracy.</div>
+
+<h2>99.1 Gaussian Process Regression — The Mathematics</h2>
+
+<h3>From Distributions over Functions</h3>
+
+<div class="code-block"><pre><code>  A Gaussian Process defines a distribution over FUNCTIONS:
+  
+  f(x) ~ GP(m(x), k(x, x'))
+  
+  A GP is fully defined by:
+    m(x) = mean function (prior expectation of f at x)
+           Typically m(x) = 0 (after data centering)
+    
+    k(x, x') = covariance (kernel) function
+               Defines how correlated f(x) and f(x') are
+               Controls smoothness, periodicity, length scales
+  
+  Key insight: instead of predicting a single value ŷ, a GP
+  predicts a GAUSSIAN DISTRIBUTION at each point:
+  
+  p(y* | X, y, x*) = N(μ(x*), σ²(x*))
+  
+  μ(x*) = predicted value (best estimate)
+  σ²(x*) = prediction variance (uncertainty!)
+  
+  The uncertainty σ²(x*) is what makes GPs unique — no other
+  regression method provides this naturally.</code></pre></div>
+
+<h3>Kernel Functions — The Heart of the GP</h3>
+
+<div class="code-block"><pre><code>  The kernel defines SIMILARITY between points.
+  It encodes assumptions about the function we're modeling.
+  
+  Squared Exponential (RBF) kernel — most common:
+    k(x, x') = σ²_f × exp(-‖x - x'‖² / 2l²)
+    
+    σ²_f = signal variance (vertical scale of function)
+    l = length scale (how far correlation extends)
+    
+    l = 1: points 1 unit apart are weakly correlated
+    l = 10: points 10 units apart are still correlated
+    → l determines how "wiggly" the function is
+  
+  Interpretation for calibration:
+    Spark timing: l_spark = 5°  (points 5° apart are correlated)
+    Lambda: l_lambda = 0.05 (points 0.05 apart are correlated)
+    RPM: l_RPM = 500 (points 500 RPM apart are correlated)
+    
+    A small length scale means the function changes rapidly
+    with that input — more data needed in that dimension.
+  
+  Matérn kernel — more flexible:
+    k(x, x') = σ²_f × (1 + √3×r/l) × exp(-√3×r/l)    (ν=3/2)
+    k(x, x') = σ²_f × (1 + √5×r/l + 5r²/3l²) × exp(-√5×r/l) (ν=5/2)
+    
+    ν = 3/2: once differentiable (rougher functions)
+    ν = 5/2: twice differentiable (smoother)
+    → Matérn is preferred over RBF for engine data
+      (engine responses are not infinitely smooth)
+  
+  Periodic kernel — for cyclic phenomena:
+    k(x, x') = σ²_f × exp(-2sin²(π|x-x'|/p)/l²)
+    p = period (e.g., 720° for 4-stroke cycle)
+    → Used for crank-angle-resolved modeling</code></pre></div>
+
+<h3>GP Predictive Equations</h3>
+
+<div class="code-block"><pre><code>  Given training data (X, y) and test point x*:
+  
+  K(X, X) = n×n covariance matrix between all training points
+  K(x*, X) = 1×n covariance vector between x* and training points
+  k(x*, x*) = scalar variance of x*
+  
+  Predictive mean:
+    μ(x*) = K(x*, X) × K(X, X)⁻¹ × y
+  
+  Predictive variance:
+    σ²(x*) = k(x*, x*) - K(x*, X) × K(X, X)⁻¹ × K(X, x*)
+  
+  Computational cost: O(n³) for K⁻¹ (inversion)
+  → n &lt; 1000: feasible on ECU
+  → n &gt; 10000: use sparse GP approximations
+  
+  The predictive variance σ²(x*) has a beautiful property:
+  it is HIGH where there is no data (far from training points)
+  and LOW where data is dense (near training points).
+  → This is the UNCERTAINTY QUANTIFICATION that drives
+    Bayesian Optimization.</code></pre></div>
+
+<h2>99.2 Training a GP — Learning the Hyperparameters</h2>
+
+<h3>Log Marginal Likelihood</h3>
+
+<div class="code-block"><pre><code>  GP hyperparameters θ = [l₁, l₂, ..., l_d, σ²_f, σ²_n]
+  where σ²_n = noise variance (sensor noise, measurement error)
+  
+  We learn θ by maximizing the log marginal likelihood:
+  
+  log p(y | X, θ) = -½ yᵀK⁻¹y - ½ log|K| - n/2 × log(2π)
+  
+  Three terms:
+    1. Data fit: -½ yᵀK⁻¹y  (how well does GP explain data?)
+    2. Complexity: -½ log|K|  (penalty for complex models)
+    3. Constant: -n/2 × log(2π)
+  
+  The optimization BALANCES fit vs. complexity automatically!
+  → No separate validation set needed for hyperparameter tuning
+  → This is a key advantage over neural networks
+  
+  Gradient-based optimization (L-BFGS):
+    ∂log p/∂θⱼ = ½ yᵀK⁻¹(∂K/∂θⱼ)K⁻¹y - ½ tr(K⁻¹∂K/∂θⱼ)
+    
+    Typically converges in 50-200 iterations.</code></pre></div>
+
+<h2>99.3 Bayesian Optimization — The Acquisition Function</h2>
+
+<h3>Expected Improvement (EI)</h3>
+
+<div class="code-block"><pre><code>  Bayesian Optimization uses the GP's mean AND uncertainty to
+  decide where to evaluate next.
+  
+  Expected Improvement at point x:
+  
+  EI(x) = E[max(f(x*) - f(x), 0)]
+  
+  Where f(x*) = current best observed value.
+  
+  Closed form (for GP with normal predictive distribution):
+  
+  EI(x) = (f(x*) - μ(x)) × Φ(z) + σ(x) × φ(z)
+  
+  where z = (f(x*) - μ(x)) / σ(x)
+  Φ(z) = standard normal CDF
+  φ(z) = standard normal PDF
+  
+  Two terms:
+    1. (f(x*) - μ(x)) × Φ(z): EXPLOITATION
+       → Large when predicted mean is better than current best
+       → Focuses on promising regions
+    
+    2. σ(x) × φ(z): EXPLORATION
+       → Large when uncertainty is high
+       → Focuses on unexplored regions
+  
+  The balance is AUTOMATIC — derived from the GP uncertainty!
+  No manual exploration vs. exploitation parameter needed.</code></pre></div>
+
+<h3>Other Acquisition Functions</h3>
+
+<div class="code-block"><pre><code>  Probability of Improvement (PI):
+    PI(x) = Φ((f(x*) - μ(x)) / σ(x))
+    
+    → Probability that x beats current best
+    → Problem: greedy — focuses near current best
+    → Less exploration than EI
+  
+  Upper Confidence Bound (UCB):
+    UCB(x) = μ(x) + κ × σ(x)
+    
+    κ controls exploration (κ = 2-3 typical)
+    Higher κ = more exploration
+    → Simpler than EI, but needs κ tuning
+  
+  Entropy Search / Max-Value Entropy Search:
+    Choose x that most reduces uncertainty about the optimum.
+    → More computationally expensive
+    → Better for multimodal optimization problems</code></pre></div>
+
+<h2>99.4 Multi-Fidelity Gaussian Processes (Co-Kriging)</h2>
+
+<h3>Why Multi-Fidelity?</h3>
+<p>In calibration, you often have data from a high-fidelity source (dyno — expensive, slow, accurate) and a low-fidelity source (GT-Power simulation — cheap, fast, approximate). Co-Kriging exploits both to build a better surrogate with less high-fidelity data.</p>
+
+<div class="code-block"><pre><code>  Co-Kriging model:
+  
+  f_low(x) = cheap simulation (GT-Power)
+  f_high(x) = expensive measurement (dyno)
+  
+  Model: f_high(x) = ρ × f_low(x) + δ(x)
+  
+  ρ = scale factor (how well low-fidelity predicts high)
+  δ(x) = GP modeling the discrepancy (bias correction)
+  
+  The GP for f_high uses BOTH data sources:
+    - Low-fidelity data (100s of points)
+    - High-fidelity data (10s of points)
+  
+  Covariance structure:
+    cov(f_high(x), f_high(x')) = ρ² × k_low(x,x') + k_δ(x,x')
+    cov(f_high(x), f_low(x'))  = ρ × k_low(x,x')
+  
+  Calibration savings:
+    - 100 GT-Power runs + 20 dyno runs
+    - Accuracy equivalent to 80 dyno runs alone
+    → 75% dyno time reduction!
+  
+  When NOT to use:
+    - Low-fidelity model is very inaccurate (ρ ≈ 0)
+    - Discrepancy δ is highly nonlinear
+    → In these cases, ρ × f_low adds no value</code></pre></div>
+
+<h2>99.5 Constrained Bayesian Optimization</h2>
+
+<div class="code-block"><pre><code>  Real calibration has constraints:
+    minimize NOx(x)
+    subject to: BSFC(x) ≤ BSFC_limit
+                Peak_pressure(x) ≤ P_max
+                Knock(x) = 0
+  
+  Weighted EI (augmented Lagrangian):
+    EI_w(x) = EI(x) × P(constraints satisfied | GP_constraints)
+    
+    Build separate GPs for each constraint:
+      GP_BSFC: predicts BSFC and its uncertainty
+      GP_Peak: predicts peak pressure and its uncertainty
+      GP_Knock: predicts knock probability
+    
+    P(constraints satisfied) = Π P(g_j(x) ≤ 0)
+    
+    → Choose x that maximizes EI within feasible region
+  
+  Constraint modeling:
+    P(BSFC(x) ≤ limit) = Φ((limit - μ_BSFC(x)) / σ_BSFC(x))
+    
+    If σ_BSFC is large (uncertain), there's a risk the constraint
+    is violated — EI_w penalizes this automatically.
+  
+  Practical calibration:
+    - "Find spark timing that minimizes NOx while keeping
+      BSFC within 5% of best, peak pressure below 80 bar,
+      and zero audible knock"
+    - Constrained BO finds this in 15-25 dyno runs
+    - Manual calibration: 50-80 runs</code></pre></div>
+
+<h2>99.6 Practical GP/BO Workflow for Calibration</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Step</th><th>Activity</th><th>Details</th></tr>
+<tr><td>1. Initial DoE</td><td>Space-filling design (Latin Hypercube or Sobol sequence)</td><td>10-20 points for initial GP. Covers full operating range. GP can start with as few as 5 points, but 10-20 gives reliable uncertainty estimates.</td></tr>
+<tr><td>2. Fit initial GP</td><td>Train GP on initial data. Optimize kernel hyperparameters (length scales, signal/noise variance).</td><td>Length scales reveal which parameters most affect response. l ≈ 0: parameter has no effect (can be fixed). l small: parameter is highly influential.</td></tr>
+<tr><td>3. Bayesian Optimization loop</td><td>For each iteration: compute EI over entire search space, find x* = argmax EI(x), test x* on dyno/engine, add to training data, retrain GP.</td><td>Each iteration adds 1 dyno point. Typically 10-30 iterations for convergence. Can stop when max EI &lt; threshold.</td></tr>
+<tr><td>4. Validate final GP</td><td>Test at 5-10 random validation points. Compute RMSE and Q² (cross-validated R²).</td><td>Expected: RMSE within 2-3× of noise level. Q² &gt; 0.9 for good model.</td></tr>
+<tr><td>5. Use GP for optimization</td><td>With trained GP: find optimum via standard optimization on the GP surface (cheap — evaluate 10000 points in seconds). Report optimum ± 95% CI.</td><td>The GP itself becomes the calibration tool! No more dyno runs needed for optimization within the trained region.</td></tr>
+</table></div>
+
+<h2>99.7 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>GPs provide built-in uncertainty quantification</strong> — unlike any other regression method, GPs predict a full Gaussian distribution at every point. The prediction variance is high far from training data and low near training data.</li>
+<li><strong>The kernel (covariance function) encodes assumptions about smoothness</strong> — RBF for infinitely smooth functions, Matérn for realistic engine responses (ν=5/2 recommended), Periodic for crank-angle-resolved modeling. Length scales reveal per-input sensitivity.</li>
+<li><strong>GP hyperparameters are learned by maximizing log marginal likelihood</strong> — automatically balances data fit vs. model complexity. No separate validation set needed, unlike neural networks.</li>
+<li><strong>Expected Improvement balances exploration and exploitation</strong> — derived directly from GP uncertainty. No manual tuning of the trade-off. EI(x) = exploitation term + exploration term, both from the same GP.</li>
+<li><strong>Co-Kriging (multi-fidelity GP) reduces dyno time by 75%</strong> — combines cheap GT-Power data with expensive dyno measurements. The scale factor ρ and discrepancy GP δ capture the simulation error.</li>
+<li><strong>Constrained BO handles real calibration constraints</strong> — separate GPs for each constraint (BSFC, peak pressure, knock). Weighted EI = EI(x) × P(constraints satisfied), automatically penalizing risky points.</li>
+<li><strong>GP-based calibration uses 20-40 dyno runs vs 80-150 for traditional DoE</strong> — the uncertainty-driven adaptive sampling of Bayesian Optimization is considerably more efficient than one-shot designs.</li>
+<li><strong>After training, the GP becomes the calibration tool</strong> — optimize on the GP surface (10000 evaluations in seconds), visualize response surfaces, compute sensitivities from length scales, and quantify uncertainty at every operating point.</li>
+</ul>
+</div>
+</div>

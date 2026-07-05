@@ -1,0 +1,79 @@
+<div class="chapter" data-chapter="71">
+<h1 id="ch71" data-chapter="71" class="chapter-heading">71. Behavioral &amp; HR Questions (STAR Framework)</h1>
+
+<h2>71.1 STAR Framework &amp; Examples</h2>
+
+<div class="note-box"><strong>STAR Framework:</strong> Situation - Task - Action - Result. Always use specific examples from your experience.</div>
+
+<div class="qa-pair">
+<h3>Q: Tell me about a time you faced a technical challenge that seemed impossible.</h3>
+<p><strong>(S)</strong> During BEV calibration, the DTE range prediction was consistently overestimating by 12%, and we could not identify the root cause despite weeks of investigation.</p>
+<p><strong>(T)</strong> Find and fix the root cause of the 12% DTE overestimation before the vehicle launch milestone.</p>
+<p><strong>(A)</strong> I systematically compared energy consumption models against real-world driving data from multiple test vehicles. I wrote Python scripts to cross-correlate each model parameter against the prediction error. After analyzing weeks of data, I discovered that the HVAC load model used static ambient temperature assumptions instead of dynamic temperature, causing the system to underestimate real-world consumption. I developed a temperature-compensated energy consumption model and recalibrated the VCU.</p>
+<p><strong>(R)</strong> DTE prediction error dropped to under 3%. We achieved best-in-class range accuracy. I received an Excellence Award.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Describe a time you went above and beyond your role.</h3>
+<p><strong>(S)</strong> The calibration team was spending 2-3 hours per engineer per day manually processing INCA log files in Excel to generate energy flow reports.</p>
+<p><strong>(T)</strong> Eliminate this manual, error-prone process.</p>
+<p><strong>(A)</strong> I took the initiative to learn PyQt and built a desktop application that automatically imports log files, calculates energy flows at each component level, and generates formatted reports with plots. I worked on this outside my regular responsibilities over several weeks. I also wrote user documentation and trained the team.</p>
+<p><strong>(R)</strong> Report generation time reduced from hours to minutes. Adopted by the entire calibration team. Eliminated manual calculation errors. Received an Excellence Award.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Describe a situation where you had to learn something completely new very quickly.</h3>
+<p><strong>(S)</strong> When I joined Mahindra, I had strong EV domain knowledge from IITG but very limited hands-on experience with INCA, CAN tools, and production calibration processes.</p>
+<p><strong>(T)</strong> Become productive as a calibration engineer within the first 3 months.</p>
+<p><strong>(A)</strong> I dedicated evenings and weekends to studying ECU documentation, A2L files, and calibration guides. I shadowed senior engineers during dyno tests. I ran small experiments on the testbed. I started building Python automation tools as a way to learn the data structures deeply.</p>
+<p><strong>(R)</strong> Within 6 months, I was independently leading calibration activities. By 12 months, I had developed optimization frameworks that improved team efficiency.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Tell me about a time you made a mistake and how you handled it.</h3>
+<p><strong>(S)</strong> During an early calibration exercise, I optimized parameters based on a surrogate model but did not fully validate across the entire operating range. Some parameters caused unstable idle in a specific temperature range.</p>
+<p><strong>(T)</strong> Identify and fix the issue before it affected the project timeline.</p>
+<p><strong>(A)</strong> I immediately informed my manager, documented the root cause (insufficient validation at low-temperature idle), and ran additional dyno tests to correct the parameters. I updated my validation checklist to include low-temperature idle testing for future optimizations.</p>
+<p><strong>(R)</strong> The issue was resolved within two days with no project impact. I learned the importance of validating optimization results across all boundary conditions.</p>
+</div>
+
+<h2>71.2 HR &amp; Situational Questions</h2>
+
+<div class="qa-pair">
+<h3>Q: What are your strengths?</h3>
+<p>Three strengths: (1) Cross-domain expertise — I work across ICE calibration, BEV calibration, and AI/ML optimization — most engineers specialize in only one. (2) Problem-solving with data — I do not guess, I analyze data and make data-driven decisions. (3) Ownership and initiative — I built automation tools independently that saved the team hours of manual work. I back all three with specific results: 40% calibration reduction, Excellence Awards, team-wide tool adoption.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What are your weaknesses?</h3>
+<p>I sometimes take on too much because I want to solve every problem I see. I have learned to prioritize: I now evaluate the ROI of each improvement idea — if it saves significant time or improves quality, I pursue it; otherwise, I note it for later. My manager has encouraged this trait because it drives continuous improvement.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Where do you see yourself in 5 years?</h3>
+<p>In 5 years, I see myself as a technical expert in advanced powertrain calibration, combining deep domain knowledge with AI/ML optimization. Ideally, I would be leading calibration for next-generation powertrain technologies — advanced hybrid systems, hydrogen ICE, or next-gen BEV architectures. I want to mentor junior engineers and help build the team's capabilities in data-driven calibration.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Why do you want to leave your current role?</h3>
+<p>I have learned a great deal at Mahindra and am proud of the impact I made through optimization and automation. I am now looking for a role where I can work on more advanced powertrain technologies, collaborate with a larger global team, and further specialize in machine learning applied to calibration or next-generation propulsion systems. My cross-domain skills in ICE, BEV, and AI can bring value to a more technology-forward organization.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Why is there a gap between your BTech and M.Tech?</h3>
+<p>After my BTech in 2014, I spent two years preparing for government engineering exams. While I secured a 98th percentile in GATE, I realized my true interest was in technology and innovation. I decided to pursue M.Tech to deepen my technical knowledge, followed by MS(R) in E-Mobility from IIT Guwahati to specialize in the emerging EV field. That decision to follow my technical passion led me to where I am today.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Every STAR answer must have specific metrics: &quot;12% prediction error reduced to 3%&quot;, &quot;40% reduction&quot;, &quot;hours to minutes&quot;</li>
+
+<li>Frame weaknesses as self-awareness + improvement actions</li>
+
+<li>The BTech-MTech gap should be explained as a deliberate career choice toward technology</li>
+
+<li>Have 5-7 STAR stories ready covering: technical challenge, initiative, learning, mistake, conflict, teamwork</li>
+
+</ul></div>
+
+</div>

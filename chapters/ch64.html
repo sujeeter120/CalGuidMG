@@ -1,0 +1,71 @@
+<div class="chapter" data-chapter="64">
+<h1 id="ch64" data-chapter="64" class="chapter-heading">64. BEV &amp; VCU Calibration</h1>
+
+<h2>64.1 VCU Architecture &amp; Functions</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain the VCU architecture in an electric vehicle.</h3>
+<p>The Vehicle Control Unit (VCU) is the brain of the EV. It communicates with all subsystems via CAN:</p>
+<ul>
+<li>Battery Management System (BMS): SOC, SOH, temperature, current limits</li>
+<li>Motor Controller (MCU/Inverter): Torque request, speed, current, temperature</li>
+<li>Onboard Charger (OBC): Charging status, AC/DC conversion</li>
+<li>DC-DC Converter: HV to LV conversion for auxiliary loads</li>
+<li>Thermal Management System: Battery and motor cooling/heating</li>
+<li>Driver displays: SOC, DTE, speed, warnings</li>
+</ul>
+<p>The VCU core functions: torque arbitration (interpreting pedal input to torque request), energy management (range calculation, consumption optimization), regenerative braking coordination, thermal management strategy, fault handling and limp-home modes, and charging control.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate DTE (Distance-to-Empty) range prediction?</h3>
+<p>DTE calculation: DTE = (Usable Energy &times; Efficiency Factor) / Average Consumption</p>
+<p>Calibration steps: (1) Usable Energy — calibrate based on battery capacity, SOC window (5-95%), temperature derating, and aging factor; (2) Efficiency Factor — calibrated from extensive on-road testing across different routes and seasons; (3) Average Consumption — multiple averaging filters: short-term (5-10 km), medium-term (50-100 km), long-term (historical); (4) Temperature Compensation — battery capacity decreases in cold, HVAC load increases; (5) Regen Calibration — dependent on SOC, temperature, and deceleration request.</p>
+<p>Validation: Compare predicted vs actual range across diverse routes. Target: less than 5% prediction error at 90% confidence.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Explain regenerative braking calibration.</h3>
+<p>Regen calibration manages the transition between motor-generator operation and friction brakes: (1) Regen torque map — amount of regen based on pedal position, vehicle speed, and SOC; (2) Blending strategy — at low regen, only motor braking; above a threshold, friction brakes blend in; (3) Transition smoothness — when ABS activates, regen must disengage smoothly; (4) Coast regen — calibrated "one-pedal driving" feel; (5) Temperature limits — regen reduced if battery or motor temperature exceeds limits.</p>
+<p>Calibration challenge: Balancing maximum energy recovery with smooth, predictable driver experience and safety.</p>
+</div>
+
+<h2>64.2 Energy Flow Analysis</h2>
+
+<div class="qa-pair">
+<h3>Q: What energy calculations do you perform at component level?</h3>
+<p>Using my Python automation tool, I calculate for each component:</p>
+<p><strong>Battery:</strong> Power out = V &times; I (discharge); Power in = V &times; I (charge/regen); Cumulative energy out = integral of P_out dt; Round-trip efficiency = Energy out / Energy in.</p>
+<p><strong>Inverter:</strong> DC input power = V_dc &times; I_dc; AC output power = sqrt(3) &times; V_ac &times; I_ac &times; power factor; Efficiency = AC power / DC power.</p>
+<p><strong>Motor:</strong> Mechanical power = torque &times; speed; Efficiency = Mechanical / Electrical (motoring), Electrical / Mechanical (generating).</p>
+<p><strong>Vehicle level:</strong> Energy consumption in Wh/km; Regeneration contribution as % of total energy; Auxiliary load (DC-DC output, HVAC consumption).</p>
+<p>These calculations identify efficiency losses at each component and guide calibration improvements.</p>
+</div>
+
+<h2>64.3 Battery Management</h2>
+
+<div class="qa-pair">
+<h3>Q: How does SOC estimation work in a BMS?</h3>
+<p>SOC estimation combines two methods: (1) Coulomb Counting — SOC = initial SOC + integral(I &times; efficiency) dt / max capacity. Simple but drifts over time. (2) Voltage-based correction — OCV correlates to SOC but requires battery at rest.</p>
+<p>In practice, BMS uses Extended Kalman Filter (EKF) that fuses Coulomb counting with voltage-based corrections when available. Calibration parameters: battery capacity (aging-dependent), coulombic efficiency, OCV-SOC lookup tables, EKF noise parameters.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is the difference between SOC and SOH?</h3>
+<p>SOC (State of Charge): Current energy level as percentage of current maximum capacity. Like a fuel gauge.</p>
+<p>SOH (State of Health): Battery age/degradation as percentage of original capacity. 100% = new battery, 80% = typically end of life. As SOH decreases, the same SOC represents less actual energy. DTE algorithms must account for SOH to avoid overestimating range as the battery ages.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>VCU is the central coordinator — torque, energy, thermal, and fault management</li>
+
+<li>DTE calibration requires multi-timescale filtering and temperature/SOH compensation</li>
+
+<li>Regen calibration balances energy recovery vs drivability vs safety</li>
+
+<li>Component-level energy analysis identifies efficiency bottlenecks</li>
+
+</ul></div>
+
+</div>

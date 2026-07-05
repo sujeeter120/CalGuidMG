@@ -1,0 +1,72 @@
+<div class="chapter" data-chapter="21">
+<h1 id="ch21" data-chapter="21" class="chapter-heading">21. Component Protection (COMP Module)</h1>
+<p>The Component Protection (COMP) module in MG1 monitors and limits engine operating conditions to prevent damage to the turbocharger, catalytic converter, exhaust valves, pistons, and other thermally or mechanically stressed components. COMP uses model-based temperature predictions and multiplan derating strategies.</p>
+<h2>21.1 Exhaust Gas Temperature Model</h2>
+<p>The EGT model predicts exhaust gas temperature from combustion parameters. <span class="cal-note"><strong>KFCOMP_EGT_MOD:</strong> always validate the EGT model against thermocouple measurements at the turbine inlet — even a 5% model error can cause premature derating or missed component protection.</span> This prediction drives all component protection derating strategies.</p>
+<div class="code-block"><pre><code>  EGT prediction model:
+    T_exh = T_comb_in * (1 - eta_thermal) + T_ambient * eta_thermal
+    where:
+      T_comb_in = peak cylinder temperature from combustion model
+      eta_thermal = thermal efficiency from current spark + lambda
+    Correction factors (multiplicative):
+      T_exh_final = T_exh_base * KFCOMP_EGT_LAM(lambda) * KFCOMP_EGT_SPK(spark)
+                    * KFCOMP_EGT_RPM(RPM) * KFCOMP_EGT_LOAD(load)
+    MG1 calibration parameters:
+      KFCOMP_EGT_MOD: EGT model correction map [RPM x load]
+      KFCOMP_EGT_LAMBDA: lambda correction to EGT [factor]
+      KFCOMP_EGT_SPARK: spark retard contribution to EGT [C/deg retard]</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td>KFCOMP_EGT_MOD</td><td>Base EGT model correction: predicted vs measured EGT [C offset]. 2D map (RPM, load).</td><td>Install EGT thermocouple at turbine inlet. Measure 50+ steady-state points. Fit model: predicted vs actual. Correction = actual - predicted.</td></tr>
+<tr><td>KFCOMP_EGT_LAMBDA</td><td>Lambda effect on EGT [C per lambda unit]. Calibrated: lambda 0.8 = +150C, lambda 1.0 = baseline, lambda 1.1 = -80C relative to lambda 1.0.</td><td>Sweep lambda at fixed RPM/load. Measure EGT change. Fit 2nd-order polynomial: dT_exh/d(lambda).</td></tr>
+<tr><td>KFCOMP_EGT_SPARK</td><td>Spark retard effect on EGT [C per deg retard]. Typical: +15-25 C/deg retard at high load, +5-10 C/deg at low load.</td><td>Sweep spark from MBT to 15 deg retard at fixed RPM/load. Measure EGT rise per degree.</td></tr>
+<tr><td>KFCOMP_EGT_LIMIT</td><td>Maximum allowable exhaust gas temperature [C].</td><td>Turbine inlet: 950C continuous, 1050C peak (&lt; 10s). Catalytic converter: 950C continuous. Derived from component specifications.</td></tr>
+<tr><td>KFCOMP_EGT_FILTER</td><td>EGT sensor filter time constant [s]. Used if physical EGT sensor installed (MG1CP variants).</td><td>Determine sensor response time from manufacturer data. Typical: 1-3 seconds for thermocouple. Digital filter should be 0.5-1.0x sensor tau.</td></tr></table></div>
+<h2>21.2 Derating Strategy Architecture</h2>
+<p>When component temperature limits are approached or exceeded, COMP initiates derating actions in a escalating sequence:</p>
+<div class="code-block"><pre><code>  COMP derating escalation:
+  Level 0: Normal operation (T_exh &lt; T_limit - 50C)
+    - No intervention
+  Level 1: Precautionary (T_exh between T_limit-50C and T_limit)
+    - Slight lambda enrichment (-0.02 lambda)
+    - Slight spark retard reduction (+1-2 deg advance)
+    - Boost limit reduction (-5-10% load)
+  Level 2: Active protection (T_exh at T_limit)
+    - Lambda enrichment (-0.05 to -0.10 lambda)
+    - Spark retard eliminated (return to KFZWOP/MBT)
+    - Boost limit reduction (-10-20% load)
+    - Torque reduction request via TQMG
+  Level 3: Critical protection (T_exh &gt; T_limit + 20C)
+    - Full lambda enrichment (-0.15 lambda)
+    - Maximum torque reduction (-50% load cap)
+    - DTC set (manufacturer-specific code)
+    - MIL illumination after 3rd occurrence in drive cycle</code></pre></div>
+<div class="table-wrap"><table><tr><th>Derating Parameter</th><th>Level 1</th><th>Level 2</th><th>Level 3</th></tr>
+<tr><td>Lambda enrichment [delta lambda]</td><td>-0.02 to -0.03</td><td>-0.05 to -0.10</td><td>-0.10 to -0.20</td></tr>
+<tr><td>Spark advance correction [deg]</td><td>+1 to -2 (toward KFZWOP)</td><td>-3 to -5 (full to MBT)</td><td>KFZWOP (MBT) enforced</td></tr>
+<tr><td>Boost limit reduction [% load]</td><td>-5 to -10%</td><td>-10 to -20%</td><td>-30 to -100% (limp)</td></tr>
+<tr><td>Torque reduction [%]</td><td>None</td><td>-10 to -20%</td><td>-30 to -80%</td></tr>
+<tr><td>Reaction time [ms]</td><td>1000-5000</td><td>200-1000</td><td>&lt; 200</td></tr>
+<tr><td>Reset condition</td><td>T_exh &lt; T_limit - 30C for 30s</td><td>T_exh &lt; T_limit - 50C for 60s</td><td>Ignition cycle required</td></tr></table></div>
+<h2>21.3 Turbocharger Protection</h2>
+<p><strong>Turbo speed limit: </strong>KFCOMP_TC_SPEED: turbocharger speed limit [RPM]. Calibrated from turbocharger manufacturer data sheet. If speed exceeds limit, wastegate opens and/or boost target reduced.</p>
+<p><strong>Turbine temp: </strong>KFCOMP_TC_TEMP: turbine inlet temperature limit [C]. Calibrated from turbine material limits (Inconel: 1050C peak, 950C continuous). Derating activation threshold.</p>
+<p><strong>Over-speed: </strong>KFCOMP_TC_OSPEED: over-speed protection threshold [RPM]. If speed exceeds safe operating limit, immediate wastegate full open + torque reduction request. Protects against turbo overspeed at altitude.</p>
+<p><strong>Max boost: </strong>KFCOMP_TC_BOOST: maximum allowable boost pressure [mbar abs]. Derived from compressor map choke line and turbine inlet pressure limits. Redundant to LDRXN but acts as final hardware limit.</p>
+<h2>21.4 Catalyst Protection</h2>
+<p><strong>Temperature limit: </strong>KFCOMP_CAT_TEMP: catalyst temperature limit [C]. Typically 950C for ceramic substrate, 1000C for metallic. Exceeding this can cause substrate melting or catalyst deactivation.</p>
+<p><strong>Enrichment: </strong>KFCOMP_CAT_LAM: lambda enrichment for catalyst protection [lambda]. When CAT temp &gt; threshold, lambda enriched to 0.85-0.90 to cool exhaust via fuel vaporization. Calibrate: enrichment ramp vs temperature.</p>
+<p><strong>EGT to CAT model: </strong>KFCOMP_CAT_EGT: relationship between EGT and CAT temperature [C/C]. Downstream CAT temp typically 20-50C below EGT at high flow, but can exceed EGT during exothermic reactions (post-injection).</p>
+<p><strong>OSC protection: </strong>KFCOMP_CAT_OSC: catalyst oxygen storage capacity limit. If OSC is depleted from sustained rich operation, ECU enriches to protect CAT from exothermic spike when O2 becomes available.</p>
+<h2>21.5 Knock Threshold Derating (Thermal Knock)</h2>
+<p>As component temperatures increase, knock tendency increases. COMP coordinates with IGNM (knock control) to derate knock thresholds during thermal stress:</p>
+<p><strong>Knock threshold: </strong>KFCOMP_KNOCK_AMP: knock amplitude threshold derating [% reduction]. At high EGT, reduce knock detection threshold by 20-40% to detect knock earlier and protect against thermal stress-induced knock.</p>
+<p><strong>Adaptation limit: </strong>KFCOMP_KNOCK_ADV: maximum knock adaptation advance reduction [deg]. During thermal stress, limit how much knock adaptation can advance timing. Prevents MBT operation when thermal margins are low.</p>
+<p><strong>Knock + EGT enrichment: </strong>KFCOMP_KNOCK_LAM: additional lambda enrichment for knock suppression during thermal events. Adds 0.02-0.05 enrichment when both knock detected AND EGT above threshold.</p>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>See Ch34 for the exhaust temperature model calibration that provides the EGT inputs used by all component protection functions. Ch32 covers GPF protection during regeneration. Ch33 covers TWC over-temperature protection and oxygen storage management. Ch41 covers coolant/oil thermal management (§41.5) — the coordinated thermal derating strategy that governs boost limits, spark retard, and lambda enrichment based on coolant and oil temperature. Ch42 covers IAT-based torque derating and knock correction (§42.5).</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>EGT model foundation:</strong> all COMP derating depends on EGT model accuracy — validate with physical thermocouple at turbine inlet before calibrating any derating thresholds.</li>
+<li><strong>Derating escalation:</strong> four levels progress from minor lambda/spark adjustment (Level 1) through full torque cut (Level 3) with distinct activation and reset conditions per level.</li>
+<li><strong>Turbo speed margin:</strong> calibrate KFCOMP_TC_SPEED with at least 15% margin to the mechanical limit — overspeed failure is catastrophic and not recoverable.</li>
+<li><strong>Cross-component coordination:</strong> COMP derating affects lambda, spark, and boost simultaneously — coordinate with LAM, IGNM, and BOOS calibrations to avoid conflicting actions.</li>
+</ul></div>
+</div>

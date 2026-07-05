@@ -1,0 +1,121 @@
+<div class="chapter" data-chapter="44">
+<h1 id="ch44" data-chapter="44" class="chapter-heading">44. Variable Valve Lift (VVL) System Calibration</h1>
+<p>Variable Valve Lift systems (Valvetronic, VVEL, UniValve, i-VTEC) provide continuous or stepped variation of intake valve lift to control cylinder charging without a throttle plate — reducing pumping losses by 5-15% at part load. VVL calibration interacts with the air charge model, torque structure, camshaft timing, knock control, and cold start strategy. MG1 supports multiple VVL actuator types through the VECM and CAMP function groups.</p>
+
+<h2>44.1 VVL System Architectures</h2>
+<div class="code-block"><pre><code>  VVL types and control:
+
+  Type 1: Stepped VVL (i-VTEC, Honda; VTEC, others)
+    Two discrete lift profiles: low lift (fuel economy) and high lift (power).
+    Switching via hydraulic pin locking mechanism, controlled by
+    oil pressure solenoid (OCV-type).
+    Calibration: KFVVL_SWITCH_RPM, KFVVL_SWITCH_LOAD, hysteresis.
+    Switching duration: 100-300 ms (oil pressure dependent).
+
+  Type 2: Continuous mechanical VVL (Valvetronic, BMW)
+    Eccentric shaft driven by DC motor + worm gear.
+    Continuously variable lift from 0.3 mm to 10+ mm.
+    Control: position feedback from Hall sensor on eccentric shaft.
+    Calibration: KFVVL_TARGET(nmot, load) — lift target map.
+    Actuator dynamics: KFVVL_MOTOR_PID, KFVVL_RATE_LIMIT.
+
+  Type 3: Electro-hydraulic VVL (VVEL, Nissan; MultiAir, Fiat)
+    Hydraulic piston controlled by solenoid valve.
+    Variable lift and event timing (fully variable valve actuation).
+    Control: PWM solenoid with position feedback.
+    Calibration: KFVVL_LIFT_EVENT(nmot, load) — lift + event map.</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFVVL_LIFT_TARGET</td><td>Target valve lift map [mm] vs RPM and load</td><td>0.3-10 mm</td><td>Lowest lift at idle/low load (min pumping loss). Highest lift at full load (max power). Optimize via DoE at 15-20 operating points. At each point: sweep lift from min to max, measure BSFC, torque, NOx, HC. Select lift minimizing BSFC while respecting torque reserve requirement. <span class="cal-note"><strong>KFMIOP:</strong> Lift selection is a 4-way trade-off between pumping loss, burn rate, air charge, and torque reserve. The BSFC-optimal lift at a given load is often NOT the lowest lift — very low lift causes flow separation and pumping losses increase again below ~0.5 mm.</span></td></tr>
+<tr><td>KFVVL_LIFT_IDLE</td><td>Idle lift setting [mm]</td><td>0.3-1.0 mm</td><td>Throttleless operation: lift controls air flow at idle. Lower lift = more restriction = stable idle. Too low = stall risk. Calibrate: adjust lift for NMOT = target at idle with ignition at MBT. Lower lift = less air = less fuel = stable idle at low fuel consumption.</td></tr>
+<tr><td>KFVVL_LIFT_COLD</td><td>Cold start lift setting [mm]</td><td>1.0-3.0 mm (higher than warm idle)</td><td>Higher lift during cold start = more air flow = higher idle speed for warm-up. Transition from cold lift to warm idle lift over KFVVL_COLD_BLEND_TIME (30-120 seconds).</td></tr>
+<tr><td>KFVVL_SWITCH_RPM</td><td>Stepped VVL switching threshold [RPM]</td><td>3000-5000 RPM</td><td>Below threshold: low lift (economy). Above: high lift (power). Hysteresis: KFVVL_SWITCH_HYS (200-500 RPM). Switching must be smooth — coordinate with ignition retard to mask torque change during cam profile switch (100-300 ms).</td></tr></table></div>
+
+<h2>44.2 VVL Effect on Air Charge Model</h2>
+<p>Valve lift directly affects volumetric efficiency. The air charge model must account for lift as an additional dimension.</p>
+<div class="code-block"><pre><code>  Volumetric efficiency with VVL:
+    η_vol = η_vol_base(lift, cam_angle, RPM) × f(T_cyl_in, P_man)
+
+    Low lift (0.3-2 mm):
+      - High velocity intake jet → increased in-cylinder turbulence
+      - Reduced effective flow area → throttling effect
+      - η_vol = 60-85% of full-lift value
+      - Flow separation at valve seat at very low lift (&lt; 0.5 mm)
+
+    High lift (8-10 mm):
+      - Maximum flow area → η_vol determined by cam timing
+      - η_vol = 90-105% (similar to throttle-controlled engine)
+
+    Effect on air charge model:
+      MG1 ACHC module includes lift as a model input:
+        RL_W = KFVVL_VE(RPM, lift, cam_angle) × P_man / (R × T_man)
+      KFVVL_VE: volumetric efficiency map with lift dimension.
+      Calibrated from dyno: sweep lift at 3 RPM points, measure
+      actual air flow via MAF. Fit η_vol surface.</code></pre></div>
+
+<h2>44.3 Torque Model & VVL Coordination</h2>
+<p>In VVL engines, the throttle is no longer the primary air control actuator — lift controls air flow at light loads. This changes the torque model structure significantly.</p>
+<div class="code-block"><pre><code>  Torque control with VVL:
+    Traditional (throttle):  TQ = f(air charge) via throttle position
+    VVL (throttleless):      TQ = f(air charge) via lift position
+                              Throttle is fully open at part load
+                              (reduced pumping loss)
+
+    The torque model KFMIOP must include lift correction:
+      KFMIOP = KFMIOP_base(RPM, RL_W) × KFVVL_TQ_CORR(RPM, lift)
+
+    KFVVL_TQ_CORR: torque correction due to changed combustion
+      efficiency at different lift settings:
+      - Low lift: high turbulence → faster burn → higher efficiency
+        (up to +2% at low load)
+      - High lift: reduced turbulence → slower burn
+        → may need slight spark advance
+
+  Torque reserve with VVL:
+    Without throttle, torque reserve must be created via
+    ignition retard (similar to traditional engine at idle).
+    VVL provides additional reserve via lift increase:
+      - Increase lift → more air → more potential torque
+      - Retard spark to reduce actual torque
+      - Reserve = potential - actual = f(Δlift, Δspark)
+
+    KFVVL_RESERVE_LIFT: lift increase for torque reserve [mm].
+      Additional lift above idle lift to create air path reserve.
+      Calibrated vs required torque reserve (AC, alternator loads).</code></pre></div>
+
+<h2>44.4 VVL Transition Strategy & Drivability</h2>
+<p>Transitions between lift settings must be smooth and imperceptible to the driver. The ECU coordinates lift change with ignition, lambda, and VVT timing.</p>
+<div class="table-wrap"><table><tr><th>Transition</th><th>Duration</th><th>Compensation Strategy</th><th>Calibration Parameters</th></tr>
+<tr><td>Idle → light load (lift increase)</td><td>500-2000 ms</td><td>Increase lift gradually. Advance spark to maintain torque. Lambda transient compensation.</td><td>KFVVL_RAMP_IN, KFVVL_SPK_ADV, KFVVL_LAM_TRIM</td></tr>
+<tr><td>Light load → medium load (lift increase)</td><td>200-500 ms</td><td>Faster ramp. Coordinate with throttle opening (if throttle is used for fill). Spark retard prevents torque surge.</td><td>KFVVL_RAMP_MED, KFVVL_SPK_RET</td></tr>
+<tr><td>Medium → full load (lift increase)</td><td>100-300 ms</td><td>Max ramp rate. Full lift achieved before high torque demand. Lambda enrichment active.</td><td>KFVVL_RAMP_HIGH</td></tr>
+<tr><td>Deceleration (lift decrease)</td><td>200-500 ms</td><td>Reduce lift. Close throttle. DFSO coordination.</td><td>KFVVL_RAMP_DECEL</td></tr>
+<tr><td>Cam profile switching (stepped VVL)</td><td>100-300 ms</td><td>Brief spark retard to mask torque change. Must complete within 300 ms to avoid hesitation. Oil pressure must be &gt; KFVVL_SWITCH_PRESS_MIN.</td><td>KFVVL_SWITCH_SPK, KFVVL_SWITCH_PRESS_MIN</td></tr></table></div>
+
+<h2>44.5 VVL Cold Start & Catalyst Heating</h2>
+<p>VVL engines have unique cold start characteristics: with throttleless operation, air flow at cold start is controlled by lift, not throttle. This changes the catalyst heating strategy.</p>
+<div class="code-block"><pre><code>  Cold start with VVL:
+    - Higher lift during crank (KFVVL_LIFT_CRANK: 2-5 mm)
+      ensures sufficient air for combustion despite cold fuel
+    - Post-start: reduce lift to KFVVL_LIFT_COLD for
+      stable high-idle warm-up
+    - Catalyst heating: increase lift + retard spark
+      to generate exhaust exotherm
+      Traditional:  throttle open + retard spark
+      VVL:          lift increase + retard spark
+                    (no throttling loss during CAT heating)
+    - KFVVL_CAT_HEAT_LIFT: lift setting for CAT heating phase [mm]
+    - KFVVL_CAT_HEAT_SPK: spark retard during CAT heating [deg]</code></pre></div>
+
+<h2>44.6 VVL Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>VVL actuator position</td><td>Compare commanded lift to measured position sensor</td><td>Deviation &gt; KFVVL_MON_POS_DEV for &gt; KFVVL_MON_POS_TIME</td><td>KFVVL_MON_POS_DEV, KFVVL_MON_POS_TIME</td></tr>
+<tr><td>VVL stuck detection</td><td>Monitor lift change after command change</td><td>Lift change &lt; KFVVL_MON_STUCK_MOV within KFVVL_MON_STUCK_TIME</td><td>KFVVL_MON_STUCK_MOV, KFVVL_MON_STUCK_TIME</td></tr>
+<tr><td>Stepped VVL switch failure</td><td>Hydraulic pressure + position monitoring during commanded switch</td><td>No lift change detected after switch command or oil pressure &lt; threshold</td><td>KFVVL_MON_SWITCH_PRESS, KFVVL_MON_SWITCH_TIME</td></tr>
+<tr><td>VVL cold start rationality</td><td>If lift at start deviates from expected cold start setting</td><td>Lift &gt; KFVVL_MON_COLD_MAX or &lt; KFVVL_MON_COLD_MIN at first fire</td><td>KFVVL_MON_COLD_MAX, KFVVL_MON_COLD_MIN</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Lift vs load:</strong> At idle/low load use minimum lift (0.3-1.0 mm) to minimize pumping loss. At full load use max lift for peak power. Calibrate the intermediate lift via DoE — sweep lift at each point and pick the BSFC-optimal setting.</li>
+<li><strong>Transitions must be imperceptible:</strong> Lift changes take 100-2000 ms depending on magnitude. Coordinate with spark retard and lambda trim to mask torque variation. For stepped VVL, oil pressure must exceed KFVVL_SWITCH_PRESS_MIN or the switch will fail.</li>
+<li><strong>Throttleless torque reserve:</strong> Without a throttle, reserve comes from increasing lift + retarding spark. KFVVL_RESERVE_LIFT defines the air-path reserve; calibrate it against expected AC and alternator loads.</li>
+<li><strong>Cold start lift:</strong> Use higher lift (2-5 mm) during crank for reliable first fire, then blend down to warm idle lift over 30-120 s. Catalyst heating uses lift increase + spark retard instead of the traditional throttle + retard.</li>
+</ul></div>
+</div>

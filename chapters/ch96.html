@@ -1,0 +1,371 @@
+<div class="chapter" data-chapter="96">
+<h1 id="ch96" data-chapter="96" class="chapter-heading">96. Supervised Learning for Engine Calibration</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Supervised learning is the most widely used ML paradigm in calibration. Given labeled data (engine measurements with known outputs), the algorithm learns a mapping from inputs to outputs. This chapter covers every major supervised learning algorithm with calibration-specific treatment: linear/polynomial regression, regularization (Ridge, LASSO, Elastic Net), decision trees, Random Forest, Gradient Boosting (XGBoost, LightGBM), Support Vector Machines (SVM, SVR), k-Nearest Neighbors, and neural network fundamentals. For each algorithm: the mathematical formulation, hyperparameter meaning, calibration-specific tuning guidance, and when to use it.</div>
+
+<h2>96.1 The Supervised Learning Pipeline for Calibration</h2>
+
+<div class="code-block"><pre><code>  Standard pipeline used for all calibration ML tasks:
+  
+  1. Data collection — dyno measurements, fleet data
+     - Input features X: [RPM, load, spark, lambda, VVT, boost, ...]
+     - Target variable y: [NOx, BSFC, torque, peak_pressure, ...]
+     - N samples: typically 500-5000 for calibration DoE
+     - Each sample: one engine cycle or one steady-state point
+  
+  2. Train/validation/test split
+     - Training (70%): model fitting
+     - Validation (15%): hyperparameter tuning
+     - Test (15%): final evaluation (never touched during tuning)
+     - Temporal split: train on early data, test on later data
+       (critical for engine aging studies!)
+  
+  3. Feature engineering
+     - Polynomial features: x², x×y (interactions)
+     - Domain knowledge: 1/λ for fuel-rich effects
+     - Normalization: z-score (x-μ)/σ or min-max [0,1]
+     - Always normalize for SVM, neural networks, kNN
+     - Tree-based models: normalization NOT needed
+  
+  4. Model training & hyperparameter tuning
+     - Grid search or random search over hyperparameters
+     - Cross-validation: k-fold (k=5 or 10) on training set
+     - Evaluation metric: R² for regression, F1 for classification
+  
+  5. Model evaluation on test set
+     - Never trust training performance alone
+     - If train ≫ test: OVERFITTING (model memorized noise)
+     - If train ≈ test but both poor: UNDERFITTING (model too simple)</code></pre></div>
+
+<h2>96.2 Linear Models — Simple, Interpretable, Baseline</h2>
+
+<h3>Linear Regression (OLS)</h3>
+
+<div class="code-block"><pre><code>  ŷ = Xβ + ε    with β̂ = (XᵀX)⁻¹Xᵀy
+  
+  Assumptions (must verify):
+    1. Linearity: y is linear in β (not necessarily in x —
+       can use polynomial features)
+    2. Independence: errors are uncorrelated
+    3. Homoscedasticity: constant error variance
+    4. Normality: errors are normally distributed (for inference)
+  
+  Calibration use:
+    - First-pass model for any regression task
+    - Baseline — if linear model performs well, don't use complex ML
+    - Insight: coefficients β give direct sensitivity:
+      "A 1° spark retard increases BSFC by β_spark g/kWh"
+  
+  Diagnostics:
+    - R²: fraction of variance explained
+    - RMSE: √(Σ(y-ŷ)²/n) — in same units as y
+    - MAE: Σ|y-ŷ|/n — robust to outliers
+    - Residual plots: should be random (no pattern)
+  
+  When NOT to use:
+    - Strong nonlinearities (obvious curvature in residuals)
+    - Many correlated features (use Ridge/LASSO instead)
+    - Outliers present (use Huber regression or tree-based)</code></pre></div>
+
+<h3>Ridge Regression (L2 Penalty)</h3>
+
+<div class="code-block"><pre><code>  β̂ = argmin ‖y - Xβ‖² + λ‖β‖₂²
+  
+  λ (alpha): regularization strength
+    λ = 0: OLS (no regularization)
+    λ → ∞: β → 0 (all coefficients shrink to zero)
+    λ chosen by cross-validation
+  
+  Effect:
+    - Shrinks ALL coefficients toward zero
+    - Reduces variance at cost of slight bias
+    - Handles multicollinearity well
+    - Never sets coefficients exactly to zero
+  
+  Calibration tuning:
+    λ too small: overfitting (model follows noise)
+    λ too large: underfitting (model too simple)
+    Plot β(λ) — "ridge trace" — choose λ where coefficients stabilize
+  
+  When to use: many correlated features, all potentially relevant
+    - E.g., 20 engine parameters predicting NOx, all somewhat important</code></pre></div>
+
+<h3>LASSO Regression (L1 Penalty)</h3>
+
+<div class="code-block"><pre><code>  β̂ = argmin ‖y - Xβ‖² + λ‖β‖₁
+  
+  KEY DIFFERENCE from Ridge: LASSO sets coefficients to ZERO.
+  → Automatic feature selection!
+  
+  λ controls sparsity:
+    λ = 0: OLS (all features)
+    λ = 0.1: 15 of 20 features remain (5 eliminated)
+    λ = 1.0: 3 of 20 features remain (17 eliminated)
+    λ large enough: all β = 0
+  
+  Calibration use — sensor selection:
+    "Which of 50 sensor signals best predict misfire?"
+    LASSO with λ tuned by CV selects the 5-10 most important sensors.
+    → Reduces sensor cost in production!
+  
+  Elastic Net: λ₁‖β‖₁ + λ₂‖β‖₂²
+    Combines LASSO (sparsity) + Ridge (group selection)
+    Best when features are grouped (e.g., one-hot encoded)</code></pre></div>
+
+<h2>96.3 Tree-Based Methods — Nonlinear, Robust, Production-Ready</h2>
+
+<h3>Decision Trees</h3>
+
+<div class="code-block"><pre><code>  A decision tree partitions the feature space into rectangular
+  regions and assigns a prediction to each region.
+  
+  Split criterion (regression):
+    Minimize MSE: Σ_{left}(y - ȳ_left)² + Σ_{right}(y - ȳ_right)²
+  
+  Split criterion (classification):
+    Gini impurity: 1 - Σ p_c² where p_c = proportion of class c
+    Entropy: -Σ p_c × log(p_c)
+  
+  Hyperparameters:
+    max_depth: tree depth (default: unlimited — overfits!)
+      Depth 3: 8 leaves. Depth 10: 1024 leaves.
+      Rule: max_depth ≤ 5-10 for most calibration tasks
+    min_samples_split: minimum samples to split a node (default: 2)
+      Higher = simpler tree. Start with 10-20 for calibration data.
+    min_samples_leaf: minimum samples per leaf (default: 1)
+      Higher = smoother predictions. Start with 5-10.
+  
+  Single decision tree: HIGH VARIANCE (overfits).
+  → Never use a single tree in production.
+  → Use ensemble methods (Random Forest, Gradient Boosting).</code></pre></div>
+
+<h3>Random Forest</h3>
+
+<div class="code-block"><pre><code>  Ensemble of B decision trees, each trained on:
+    1. Bootstrap sample of data (sampling with replacement)
+    2. Random subset of features at each split (typically √p)
+  
+  Prediction: average of all B trees  (regression)
+              majority vote of all B trees (classification)
+  
+  Key hyperparameters:
+    n_estimators (B): number of trees. More = better, diminishing returns.
+      Start: 200. Max useful: 1000-2000.
+    max_features: features per split. √p (regression), p/3 (classif).
+    max_depth: as above. Deeper trees = less bias, more variance.
+  
+  Built-in feature importance:
+    Importance of feature j = total reduction in MSE/Gini from splits on j
+    Normalized so sum = 1
+    → Tells you: "spark angle contributes 40% of prediction power,
+      lambda contributes 30%, VVT contributes 20%, rest = 10%"
+  
+  Calibration advantages:
+    - No feature normalization needed
+    - Handles nonlinearity and interactions automatically
+    - Robust to outliers (each tree sees different bootstrap sample)
+    - Feature importance = sensitivity analysis for free
+    - OOB (out-of-bag) error = built-in validation (no CV needed!)
+  
+  Calibration use:
+    - NOx emission model from engine parameters
+    - BSFC prediction for optimization
+    - Knock intensity prediction
+    - Sensor fault detection (classification: normal vs. fault)</code></pre></div>
+
+<h3>Gradient Boosting Machines (GBM)</h3>
+
+<div class="code-block"><pre><code>  Unlike Random Forest (parallel trees), Gradient Boosting builds
+  trees SEQUENTIALLY — each new tree corrects the errors of all
+  previous trees combined.
+  
+  Algorithm:
+    F₀(x) = ȳ (constant — mean of training data)
+    For m = 1 to M:
+      r_{im} = y_i - F_{m-1}(x_i)    (pseudo-residuals = errors)
+      Train tree h_m on (x_i, r_{im})  (tree fits the errors)
+      F_m(x) = F_{m-1}(x) + η × h_m(x)  (add tree with learning rate)
+  
+  Key hyperparameters:
+    n_estimators (M): number of trees. More with lower η = better.
+    learning_rate (η): step size shrinkage (0.01-0.3)
+      Lower η = more trees needed = better generalization
+      Rule: η=0.1, n_estimators=500 as starting point
+    max_depth: typically 3-6 (shallower than Random Forest!)
+      Depth 3-4: interaction depth limited — reduces overfitting
+    subsample: fraction of data used per tree (0.5-1.0)
+      &lt; 1.0 adds randomness = stochastic gradient boosting
+    min_child_weight: minimum sum of instance weight in child
+    gamma: minimum loss reduction required to split</code></pre></div>
+
+<h3>XGBoost — Production Standard</h3>
+
+<div class="code-block"><pre><code>  XGBoost = Extreme Gradient Boosting. Optimized implementation
+  with regularization, sparsity awareness, and parallelization.
+  
+  Additional features vs. standard GBM:
+    1. L1 + L2 regularization on leaf weights (prevents overfitting)
+       reg_alpha (L1), reg_lambda (L2) — tune with CV
+    2. Column subsampling (like RF) — prevents overfitting
+    3. Shrinkage + row subsampling (two forms of regularization)
+    4. Built-in handling of missing values (learns default direction)
+    5. GPU acceleration for training
+  
+  Calibration-specific tuning (ch84 §84.3):
+    - Spark timing + lambda → NOx: XGBoost with max_depth=4,
+      learning_rate=0.1, n_estimators=300
+    - Typically outperforms Random Forest by 5-10% RMSE
+    - But: more hyperparameters to tune (risk of overfitting)
+  
+  XGBoost vs Random Forest — when to use each:
+    ┌───────────────┬──────────────┬──────────────┐
+    │ Criterion     │ Random Forest│ XGBoost      │
+    ├───────────────┼──────────────┼──────────────┤
+    │ Data size     │ Small-Medium │ Medium-Large │
+    │ Noise level   │ Very robust  │ Can overfit  │
+    │ Interpretability│ High        │ Medium       │
+    │ Training speed│ Fast (par)   │ Moderate     │
+    │ Prediction    │ Fast         │ Fast         │
+    │ Hyperparams   │ Few (easy)   │ Many (expert)│
+    │ Typical perf  │ Good         │ Slightly better│
+    └───────────────┴──────────────┴──────────────┘
+  
+  Recommendation: try Random Forest first (fewer hyperparameters,
+  very robust). Switch to XGBoost if RF performance is insufficient.</code></pre></div>
+
+<h2>96.4 Support Vector Machines (SVM)</h2>
+
+<h3>SVM for Regression (SVR)</h3>
+
+<div class="code-block"><pre><code>  SVR finds a function f(x) = wᵀx + b that deviates from y by
+  at most ε, while being as flat as possible (small ‖w‖).
+  
+  minimize  ½‖w‖² + C × Σ(ξ_i + ξ*_i)
+  subject to y_i - wᵀx_i - b ≤ ε + ξ_i
+             wᵀx_i + b - y_i ≤ ε + ξ*_i
+             ξ_i, ξ*_i ≥ 0
+  
+  Key hyperparameters:
+    ε (epsilon): width of insensitive tube
+      ε = 0: exact fit (risk of overfitting)
+      ε = 0.1: allow 0.1 unit error without penalty
+      Larger ε = simpler model, more tolerant
+    C: penalty for errors outside ε-tube
+      High C: tries hard to fit all points (overfitting risk)
+      Low C: allows more errors (simpler, more robust)
+    Kernel: maps data to higher dimension for nonlinearity
+      'linear': no mapping (linear SVR)
+      'rbf': radial basis function — most common
+        γ: influence radius of each point
+        γ too large: overfitting (each point isolated)
+        γ too small: underfitting (too smooth)
+  
+  SVR in calibration:
+    - Works well for moderate-size datasets (100-1000 points)
+    - RBF kernel captures nonlinear engine behavior
+    - Sensitive to feature scaling (must normalize!)
+    - Less interpretable than trees (no feature importance)
+    - Often outperformed by XGBoost on large datasets</code></pre></div>
+
+<h2>96.5 k-Nearest Neighbors (kNN)</h2>
+
+<div class="code-block"><pre><code>  kNN predicts by averaging (regression) or voting (classification)
+  the k closest training points in feature space.
+  
+  No training — just memorize the dataset.
+  
+  ŷ(x) = (1/k) × Σ_{i ∈ N_k(x)} y_i
+  
+  Hyperparameters:
+    k: number of neighbors
+      k=1: perfect training, terrible test (overfitting)
+      k=√n: rule of thumb starting point
+      k too large: over-smoothed, underfits
+    distance metric:
+      Euclidean: ‖x - x'‖₂ (standard)
+      Mahalanobis: (x-x')ᵀΣ⁻¹(x-x') (accounts for feature correlation)
+      DTW (Dynamic Time Warping): for time series (engine cycles)
+  
+  Calibration use:
+    - Local modeling: predict at untested operating points
+      by averaging nearby dyno measurements
+    - Transient correction: find similar transient events in
+      historical data to predict current response
+    - Anomaly detection: if k nearest neighbors are far away,
+      point is anomalous (sensor fault)
+  
+  Limitation: curse of dimensionality
+    - In 10D feature space, points are "far apart"
+    - Need exponentially more data as dimension increases
+    - max 5-6 features for reasonable kNN performance</code></pre></div>
+
+<h2>96.6 Hyperparameter Tuning — The Calibrator's ML Skill</h2>
+
+<h3>Grid Search vs. Random Search</h3>
+
+<div class="code-block"><pre><code>  Grid search: try all combinations of specified values
+    param_grid = {
+      'max_depth': [3, 5, 7, 10],
+      'n_estimators': [100, 200, 500],
+      'learning_rate': [0.01, 0.05, 0.1]
+    }
+    → 4 × 3 × 3 = 36 combinations × 5-fold CV = 180 fits
+  
+  Random search: sample hyperparameters from distributions
+    - More efficient: covers more values per fit
+    - Better for high-dimensional hyperparameter spaces
+    - 60 random trials often better than 100 grid points
+  
+  Bayesian optimization for hyperparameters:
+    - Model performance as GP over hyperparameters
+    - Expected Improvement acquisition function
+    - 10-20 evaluations sufficient for most models
+    - Significantly more efficient than grid/random search</code></pre></div>
+
+<h3>Cross-Validation</h3>
+
+<div class="code-block"><pre><code>  k-fold cross-validation:
+    1. Split training data into k equal folds
+    2. For fold i: train on k-1 folds, validate on fold i
+    3. Average performance across all k folds
+  
+  k=5 or k=10: standard (bias-variance trade-off in estimate)
+  k=n (LOOCV): leave-one-out — expensive, high variance
+  
+  Stratified k-fold: preserves class proportions in each fold
+    → Essential for classification with imbalanced classes
+    (e.g., 1% misfire events vs 99% normal)
+  
+  Time series CV (expanding window):
+    Train on [t₀, t₁], validate on (t₁, t₂]
+    Train on [t₀, t₂], validate on (t₂, t₃]
+    → Respects temporal order — critical for engine aging studies!</code></pre></div>
+
+<h2>96.7 Model Evaluation — Beyond R²</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Metric</th><th>Formula</th><th>When to Use</th><th>Calibration Example</th></tr>
+<tr><td><strong>R²</strong></td><td>1 - Σ(y-ŷ)²/Σ(y-ȳ)²</td><td>General regression quality (0-1 scale)</td><td>Torque model fit: R² &gt; 0.95</td></tr>
+<tr><td><strong>RMSE</strong></td><td>√(Σ(y-ŷ)²/n)</td><td>Same units as y. Sensitive to outliers.</td><td>BSFC error: RMSE &lt; 2 g/kWh</td></tr>
+<tr><td><strong>MAE</strong></td><td>Σ|y-ŷ|/n</td><td>Robust to outliers. Average absolute error.</td><td>Torque error: MAE &lt; 3 Nm</td></tr>
+<tr><td><strong>MAPE</strong></td><td>100×Σ|(y-ŷ)/y|/n</td><td>Percentage error (0-100%)</td><td>NOx prediction: MAPE &lt; 15%</td></tr>
+<tr><td><strong>Max Error</strong></td><td>max|y-ŷ|</td><td>Worst-case performance</td><td>Peak pressure: max err &lt; 5 bar</td></tr>
+<tr><td><strong>Q² (Q²)</strong></td><td>1 - Σ(y-ŷ_CV)²/Σ(y-ȳ)²</td><td>Cross-validated R² — real predictive power</td><td>Always report Q², not just R²!</td></tr>
+</table></div>
+
+<h2>96.8 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Linear regression is the baseline</strong> — always try it first. If it works well, don't overcomplicate. Coefficients give interpretable sensitivities.</li>
+<li><strong>Ridge/LASSO handle correlated features</strong> — Ridge shrinks all, LASSO selects. Elastic Net combines both. Use when you have many correlated engine parameters.</li>
+<li><strong>Random Forest is the most practical starting point</strong> — no normalization needed, robust to outliers, built-in feature importance, few hyperparameters. Excellent for most calibration regression tasks.</li>
+<li><strong>XGBoost slightly outperforms RF</strong> — but has more hyperparameters and can overfit. Try RF first, then XGBoost if needed.</li>
+<li><strong>SVM works for small-medium datasets</strong> — sensitive to scaling, less interpretable. Often outperformed by tree-based methods on calibration data.</li>
+<li><strong>Always use cross-validation</strong> — R² on training data is meaningless. Report Q² (cross-validated R²). Use temporal CV for time-ordered data.</li>
+<li><strong>Feature importance is free sensitivity analysis</strong> — tree-based models tell you which parameters (spark, lambda, VVT) most affect the output. Use this to prioritize calibration effort.</li>
+<li><strong>Normalize features for SVM, neural networks, kNN</strong> — tree-based models don't need it. kNN suffers from curse of dimensionality beyond 5-6 features.</li>
+</ul>
+</div>
+</div>

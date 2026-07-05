@@ -1,0 +1,339 @@
+<div class="chapter" data-chapter="85">
+<h1 id="ch85" data-chapter="85" class="chapter-heading">85. Control System Fundamentals for Calibration Engineers</h1>
+
+<div class="note-box"><strong>WHY THIS MATTERS:</strong> Every calibration parameter in MG1 exists within a control loop. Spark timing is not a static value — it is the output of a knock control feedback loop. Lambda targets are tracked by a PI controller adjusting injection duration. Idle speed is regulated by a closed-loop torque controller. Understanding control theory transforms you from a "parameter setter" into a "control system calibrator." This chapter builds physical intuition for every control concept, using engine examples throughout.</div>
+
+<h2>85.1 Open-Loop vs Closed-Loop Control</h2>
+
+<h3>Physical Understanding</h3>
+<p>In an engine, every actuator command passes through physical dynamics before producing a measurable effect. The fuel injector opens → fuel flows → mixes with air → combustion occurs → torque is produced. Each step has its own dynamics (time constant, delay, nonlinearity). The choice between open-loop and closed-loop determines how we handle these dynamics.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Concept</th><th>Open-Loop</th><th>Closed-Loop (Feedback)</th></tr>
+<tr><td><strong>Definition</strong></td><td>Command is applied based on a pre-calibrated table. No measurement of the result is used to correct the command.</td><td>The measured output is compared to a target, and the error drives the actuator command until the output matches the target.</td></tr>
+<tr><td><strong>Engine Example</strong></td><td>Fuel injection duration from a look-up table based on speed and load. "Open-loop lambda" during high-load enrichment.</td><td>Lambda sensor feedback corrects injection duration to achieve lambda=1.0. "Closed-loop lambda" during stoichiometric operation.</td></tr>
+<tr><td><strong>Advantage</strong></td><td>Fast response — no waiting for sensor feedback. Works when measurement is unavailable (cold start before sensor heats up).</td><td>Robust to disturbances, component variation, and aging. Automatically corrects errors.</td></tr>
+<tr><td><strong>Disadvantage</strong></td><td>No disturbance rejection. Errors accumulate. Requires precise calibration tables that must cover all conditions.</td><td>Can be slow if the sensor has delay. Can become unstable if controller gain is too high. Requires the sensor to function.</td></tr>
+<tr><td><strong>Calibration Role</strong></td><td>Calibrate the base tables (KF_x maps) that define the open-loop command under all operating conditions.</td><td>Calibrate the controller gains (PI terms), the enable/disable conditions, and the adaptation limits.</td></tr>
+</table></div>
+
+<h3>When Each Is Used in MG1</h3>
+
+<p><strong>Open-loop is used when:</strong></p>
+<ul>
+<li>Cold start — lambda sensor is cold and inactive. Injection duration is purely from calibration tables (KFLFS, KFWS, KFSTR).</li>
+<li>High-load enrichment — lambda target is richer than 1.0. The narrow-band lambda sensor cannot accurately measure rich mixtures.</li>
+<li>WOT (wide-open throttle) — spark timing is from the knock-limited spark advance table, not from knock sensor feedback.</li>
+</ul>
+
+<p><strong>Closed-loop is used when:</strong></p>
+<ul>
+<li>Stoichiometric operation (95% of driving) — lambda control via PI controller on the lambda sensor signal.</li>
+<li>Idle speed control — actual RPM compared to target RPM, throttle/spark adjusted to maintain speed.</li>
+<li>Knock control — knock sensor signal triggers spark retard, then gradually recovers advance.</li>
+<li>Boost control — measured boost pressure compared to target, wastegate duty cycle adjusted.</li>
+</ul>
+
+<h2>85.2 Feedback Control — The Fundamental Idea</h2>
+
+<h3>Physical Understanding</h3>
+<p>Imagine you are driving a car and want to maintain exactly 60 km/h. You look at the speedometer (measurement), compare it to 60 km/h (target), and press the accelerator more or less (actuator command). This is feedback control. The key insight: <strong>you do not need to know the road grade, wind resistance, or tire pressure</strong> — the feedback loop automatically compensates for all disturbances.</p>
+
+<p>In an engine ECU, the same concept applies:</p>
+
+<div class="code-block"><pre><code>  Feedback control structure:
+  
+      target ──→(+)──→[Controller]──→[Actuator]──→[Engine Plant]──→ output
+                 ↑                                         │
+                 │                                         │
+                 └──────────[Sensor]────────────────────────┘
+                 
+  The controller computes: command = f(target - measurement)
+  The plant (engine) has its own dynamics that the controller must account for.</code></pre></div>
+
+<h3>Why Feedback Makes Calibration Easier</h3>
+<p>Without feedback, the calibration table for "injection duration for lambda=1.0 at 2000 RPM, 100 Nm" would need to account for: fuel rail pressure variation, injector flow tolerance (+/- 3%), fuel density variation (winter vs summer gasoline), ethanol content, altitude, intake air temperature, and engine wear. With closed-loop feedback, the controller automatically adjusts for all these — the calibration only needs to provide <strong>reasonable initial values</strong> and let the feedback loop handle the rest.</p>
+
+<h2>85.3 PID Control — Proportional, Integral, Derivative</h2>
+
+<h3>Physical Understanding of Each Term</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Term</th><th>Equation</th><th>Physical Meaning</th><th>Engine Example</th></tr>
+<tr><td><strong>P — Proportional</strong></td><td>u_P = K_p × e(t)</td><td>"React to the present error." The larger the current error, the harder you push back. If speed is 100 RPM below target, increase actuator by a fixed gain times 100 RPM.</td><td>Idle speed control: if RPM drops 50 RPM below target, increase throttle angle by K_p × 50.</td></tr>
+<tr><td><strong>I — Integral</strong></td><td>u_I = K_i × ∫ e(t) dt</td><td>"React to past errors." Accumulates error over time. Eliminates steady-state offset. If there is a persistent load (A/C compressor on), the I-term builds up the necessary additional actuator command.</td><td>Lambda control: if lambda is 1% lean, the I-term gradually increases injection until lambda reaches 1.0 exactly.</td></tr>
+<tr><td><strong>D — Derivative</strong></td><td>u_D = K_d × de/dt</td><td>"Predict future error." Reacts to how fast the error is changing. Provides damping. Prevents overshoot. Rarely used in engine control because sensor noise amplifies.</td><td>Throttle control: if RPM is dropping rapidly toward stall, the D-term adds extra throttle before the error becomes large.</td></tr>
+</table></div>
+
+<h3>Physical Intuition for PID Calibration</h3>
+
+<p><strong>Proportional gain (K_p):</strong> Imagine a spring. Higher K_p = stiffer spring = faster response but more oscillation. If K_p is too low, the system responds sluggishly. If K_p is too high, it overshoots and oscillates. The calibration engineer's task is to find the highest K_p that does not cause oscillation — this gives the fastest stable response.</p>
+
+<p><strong>Integral gain (K_i):</strong> Imagine a weight on a spring, slowly adding force to eliminate any remaining error. Higher K_i = heavier weight = faster offset removal but risk of "integral windup" (the I-term accumulating a large value during a disturbance, causing overshoot when the disturbance ends).</p>
+
+<p><strong>Integral windup — a critical concept:</strong> When the actuator saturates (e.g., throttle is fully open but RPM is still below target), the I-term keeps accumulating because the error never goes to zero. When the disturbance ends, the accumulated I-term causes massive overshoot. <strong>Anti-windup</strong> (freezing the I-term during saturation) is a critical calibration parameter in every MG1 controller.</p>
+
+<h3>PID Tuning Procedure for Calibration Engineers</h3>
+
+<div class="code-block"><pre><code>  PID Tuning Steps (Ziegler-Nichols based):
+  
+  1. Set K_i = 0, K_d = 0 (P-only control)
+  2. Increase K_p until the system oscillates at constant amplitude
+     → This K_p is the "ultimate gain" K_u
+     → The oscillation period is T_u
+  3. For a PI controller (most common in engine control):
+     K_p = 0.45 × K_u
+     K_i = 0.54 × K_u / T_u
+  4. Load the calibrated gains and test:
+     - Apply a step disturbance (e.g., turn A/C on at idle)
+     - Measure settling time and overshoot
+     - If too oscillatory: reduce K_p by 20%
+     - If too slow: increase K_i by 20%
+  5. Validate across all operating conditions:
+     - Different engine speeds, loads, temperatures
+     - Worst-case: cold engine + high load + high altitude</code></pre></div>
+
+<h2>85.4 System Dynamics: First and Second Order</h2>
+
+<h3>Physical Understanding</h3>
+<p>Every physical system resists change. An engine does not instantly produce torque when the throttle opens — air must fill the intake manifold, fuel must mix, the combustion cycle must complete. This resistance to change is characterized by the <strong>time constant</strong> (how fast the system responds) and <strong>dead time / delay</strong> (how long before the system responds at all).</p>
+
+<h3>First-Order Systems (One Energy Storage Element)</h3>
+
+<p><strong>Physical examples in engine:</strong></p>
+<ul>
+<li><strong>Intake manifold filling:</strong> When throttle opens, manifold pressure rises exponentially. The time constant τ = (V_manifold) / (η_vol × V_disp × N/2). Larger manifold = slower response.</li>
+<li><strong>Catalyst heating:</strong> Catalyst temperature rises exponentially toward exhaust gas temperature. Time constant depends on thermal mass.</li>
+<li><strong>EGR path:</strong> EGR rate changes exponentially when EGR valve position changes. Time constant depends on intake volume and pressure difference.</li>
+</ul>
+
+<div class="code-block"><pre><code>  First-order system response:
+  
+  Input step ────┐          ┌─── Output
+                 │          │
+               ──┘          └────────────────
+                            
+  y(t) = K × (1 - e^(-t/τ))  (step response)
+  
+  After 1τ: 63.2% of final value
+  After 3τ: 95.0% of final value
+  After 5τ: 99.3% of final value (steady state)
+  
+  Calibration implication: If you change a parameter, wait 3-5τ
+  before measuring the result. For intake manifold filling at idle,
+  τ ≈ 0.1-0.3 seconds. For catalyst heating, τ ≈ 20-60 seconds.</code></pre></div>
+
+<h3>Second-Order Systems (Two Energy Storage Elements)</h3>
+
+<p><strong>Physical examples in engine:</strong></p>
+<ul>
+<li><strong>Idle speed:</strong> Engine inertia (rotational energy) + intake manifold (air storage) = second-order response. This is why idle speed oscillates if controller gains are wrong — the two energy elements exchange energy like a mass-spring system.</li>
+<li><strong>Turbocharger:</strong> Turbine (thermal energy) + compressor (flow energy) = second-order. Boost pressure response to wastegate change has overshoot and settling time.</li>
+<li><strong>Driveline:</strong> Engine inertia + vehicle inertia connected by a flexible driveline. Torsional oscillations (shuffle) are second-order responses.</li>
+</ul>
+
+<div class="code-block"><pre><code>  Second-order system response depends on damping ratio ζ:
+  
+  ζ &lt; 1: Underdamped — oscillates before settling (most engine systems)
+  ζ = 1: Critically damped — fastest without overshoot
+  ζ &gt; 1: Overdamped — slow, no overshoot
+  
+  Calibration implication: Your PI controller gains determine
+  the closed-loop damping ratio. Higher K_p → lower ζ → more
+  oscillation. Higher K_i → lower effective damping. The "ideal"
+  calibration is typically ζ = 0.7-1.0 (quarter-amplitude decay).</code></pre></div>
+
+<h2>85.5 Dead Time (Transport Delay) and Its Impact</h2>
+
+<h3>Physical Understanding</h3>
+<p>Dead time is the delay between when you change an actuator and when the sensor detects the result. During this delay, the controller sees no change from its action, which can cause instability if not handled properly.</p>
+
+<h3>Engine Examples of Dead Time</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Loop</th><th>Dead Time Source</th><th>Duration</th><th>Calibration Impact</th></tr>
+<tr><td>Lambda control</td><td>Exhaust gas travel from exhaust valve to lambda sensor. Engine cycle time (2 revs = 1 cycle). Sensor response time.</td><td>50-500 ms depending on RPM and exhaust flow velocity</td><td>PI gains must be reduced when dead time is long (idle, low RPM). At high RPM, dead time is shorter — higher gains possible.</td></tr>
+<tr><td>EGR control</td><td>Exhaust gas travel from exhaust manifold to intake, then through the intake stroke.</td><td>100-1000 ms</td><td>EGR controller must be slow enough to avoid oscillation from the delay.</td></tr>
+<tr><td>Boost control</td><td>Turbine speed change takes time. Wastegate actuator has pneumatic delay.</td><td>200-2000 ms</td><td>Boost controller gains are speed-dependent. Higher RPM = shorter delay = higher gain possible.</td></tr>
+<tr><td>Catalyst temperature</td><td>Thermal mass of the catalyst brick. Heat transfer through the substrate.</td><td>5-60 seconds</td><td>Catalyst temperature "control" is very slow — use feedforward (model-based) rather than feedback.</td></tr>
+</table></div>
+
+<h3>The Smith Predictor — Handling Dead Time</h3>
+<p>For loops with significant dead time (like lambda control at idle), a Smith predictor structure uses a plant model to predict the undelayed response, allowing higher controller gains without instability:</p>
+
+<div class="code-block"><pre><code>  Smith Predictor Structure:
+  
+  target ──→(+)──→[Controller]──→[Plant]──→[Delay]──→ output
+             ↑          │
+             │          ▼
+             │   ┌──────────────┐
+             │   │  Plant Model  │────→(+)──→(−)──┐
+             │   └──────────────┘       ↑         │
+             │                          │         │
+             └──────────────────────────┘─────────┘
+               
+  Calibration of Smith predictor:
+  - Plant model: identified from step tests (gain + time constant)
+  - Delay: measured from crankshaft to sensor at each operating point
+  - Stored in calibration tables (KF_x)</code></pre></div>
+
+<h2>85.6 Discretization: Why Everything is Digital in the ECU</h2>
+
+<h3>Physical Understanding</h3>
+<p>The engine runs continuously (analog), but the ECU computes at discrete time intervals (digital). The choice of computation rate (sampling time) directly affects controller performance and calibration parameters.</p>
+
+<h3>MG1 Computation Rates</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Task</th><th>Rate</th><th>Trigger</th><th>Control Loops Executed</th></tr>
+<tr><td>Angle-synchronous (fast)</td><td>Every crankshaft angle event</td><td>6° or 30° CA interrupt</td><td>Fuel injection timing, spark timing, knock detection window</td></tr>
+<tr><td>Time-synchronous (medium)</td><td>10-100 ms</td><td>Timer interrupt</td><td>Lambda control (PI update), idle speed control, boost control</td></tr>
+<tr><td>Slow tasks</td><td>100 ms - 1 second</td><td>Background loop</td><td>Adaptive learning updates, diagnostics, catalyst monitoring</td></tr>
+</table></div>
+
+<h3>Calibration Implication of Sampling Time</h3>
+
+<p><strong>Rule of thumb:</strong> The sampling time should be at most 1/10th of the dominant time constant. For a lambda loop with τ = 200 ms, the controller must update at least every 20 ms. If the ECU runs the lambda task at 50 ms, the maximum achievable controller bandwidth is limited.</p>
+
+<p><strong>Aliasing — a practical concern:</strong> If the ECU samples a signal at a rate slower than twice the highest frequency in the signal (Nyquist criterion), high-frequency content masquerades as low-frequency content. This is why knock sensor signals are processed in the analog domain (band-pass filter at 5-15 kHz) before the ECU reads them — the ECU cannot sample fast enough to process raw knock vibration.</p>
+
+<h2>85.7 Stability and Robustness</h2>
+
+<h3>Physical Understanding</h3>
+<p>A control loop is stable if, after a disturbance, the output eventually settles to a steady value. An unstable loop oscillates with increasing amplitude until something limits it (actuator saturation, or engine damage). Stability is determined by the <strong>phase margin</strong> and <strong>gain margin</strong> of the open-loop transfer function.</p>
+
+<h3>Practical Stability Assessment for Calibrators</h3>
+
+<div class="code-block"><pre><code>  Stability Tests for Any Control Loop:
+  
+  1. Step Response Test:
+     - Apply a step change in target (or disturbance)
+     - Observe the output
+     - STABLE: output converges to target, may oscillate 1-3 times
+       with decreasing amplitude
+     - UNSTABLE: output oscillates with constant or growing amplitude
+  
+  2. Stability Margins:
+     - Gain margin &gt; 6 dB: the gain could increase 2x before instability
+     - Phase margin &gt; 45°: the delay could increase by 45° before instability
+     - Calibrator rule: if the loop oscillates with 2+ overshoots, reduce
+       K_p by 30% and re-test
+  
+  3. Robustness to Operating Point:
+     - Test the controller at: idle, cruise, high load, overrun
+     - The controller must be stable at ALL operating points
+     - Use gain scheduling (different K_p per speed/load region)
+       stored in KF_PID_KP and KF_PID_KI calibration tables</code></pre></div>
+
+<h2>85.8 Gain Scheduling — The Calibrator's Primary Tool</h2>
+
+<h3>Physical Understanding</h3>
+<p>Engine dynamics change dramatically across the operating range. At idle, the intake manifold filling time constant is ~0.3 seconds. At high RPM, it is ~0.05 seconds. A single fixed-gain controller would be either too oscillatory at high RPM or too sluggish at idle. <strong>Gain scheduling</strong> changes controller gains based on the operating condition — and this is stored as calibration tables.</p>
+
+<h3>MG1 Gain Scheduling Architecture</h3>
+
+<div class="code-block"><pre><code>  Gain-scheduled PI controller:
+  
+  Each operating region has its own K_p and K_i:
+  
+    K_p = f(speed, load)  → stored in KF_x_KP[nspeed][nload]
+    K_i = f(speed, load)  → stored in KF_x_KI[nspeed][nload]
+    
+  Example: Lambda PI controller gains in MG1:
+  
+    RPM ↓ \ Load →    10 Nm    50 Nm   100 Nm   200 Nm   350 Nm
+    800  RPM         0.05/0.1  0.08/0.2  0.10/0.3  0.08/0.2  0.05/0.1
+    2000 RPM         0.10/0.2  0.15/0.3  0.20/0.4  0.15/0.3  0.10/0.2
+    4000 RPM         0.15/0.3  0.20/0.4  0.25/0.5  0.20/0.4  0.15/0.3
+    6000 RPM         0.12/0.2  0.18/0.4  0.22/0.5  0.18/0.4  0.12/0.2
+  
+  Format: K_p / K_i
+  Note: Gains are higher at mid-speed (better mixing, faster exhaust flow,
+  shorter dead time). Gains are reduced at extremes (low RPM = long dead
+  time, high RPM = cycle-to-cycle variation).</code></pre></div>
+
+<h2>85.9 Feedforward Control — The Unsung Hero</h2>
+
+<h3>Physical Understanding</h3>
+<p>Feedback control is reactive — it waits for an error before acting. Feedforward control is proactive — it anticipates the required command based on the target and a model of the system. Every well-calibrated engine uses extensive feedforward to make feedback control work better.</p>
+
+<h3>Engine Control Feedforward Examples</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Loop</th><th>Feedforward Source</th><th>How It Works</th></tr>
+<tr><td>Lambda</td><td>KF_x_INJ_DUR base injection table</td><td>Base injection = air_mass / (14.7 × lambda_target). The PI controller only adds a small correction. Without feedforward, the I-term would need to carry the entire injection — slow and unstable.</td></tr>
+<tr><td>Idle speed</td><td>KF_x_IDLE_THR base throttle position</td><td>Base throttle to maintain idle speed at warm engine. The PI controller only corrects for disturbances (A/C, alternator load).</td></tr>
+<tr><td>Boost pressure</td><td>KF_x_WG_DUTY base wastegate map</td><td>Base wastegate duty cycle to achieve target boost. The PI controller trims around this base value.</td></tr>
+<tr><td>Transient torque</td><td>KF_x_TPL_TORQUE_FILL transient compensation</td><td>During tip-in, extra fuel is injected (transient enrichment) before the lambda loop detects the lean excursion.</td></tr>
+</table></div>
+
+<h3>Feedforward + Feedback = The Calibration Sweet Spot</h3>
+
+<div class="code-block"><pre><code>  Combined control:
+  
+  total_command = feedforward(target) + feedback(error)
+  
+  Calibration approach:
+  1. Calibrate feedforward first (base tables) → get within 10% of target
+  2. Calibrate feedback (PI gains) → correct the remaining 10%
+  3. Validate: with both active, the PI controller should only provide
+     5-15% of the total command at steady state
+  4. If the I-term contribution exceeds 20%, the feedforward table needs
+     recalibration — the feedback loop is working too hard</code></pre></div>
+
+<h2>85.10 Practical Control Loop Identification</h2>
+
+<h3>How to Measure System Dynamics on the Dyno</h3>
+
+<div class="code-block"><pre><code>  Step Test Procedure for Any Engine Actuator:
+  
+  Equipment needed: INCA, step generator (or manual), data logging at 100 Hz
+  
+  1. Stabilize engine at operating point (e.g., 2000 RPM, 100 Nm)
+  2. Apply a step change to the actuator command:
+     - Spark timing: advance by 5° in one step
+     - Lambda target: change from 1.0 to 0.95 in one step
+     - Wastegate duty: change from 40% to 50% in one step
+  3. Log the response of the controlled variable:
+     - Torque response to spark step (fast: 1-2 engine cycles)
+     - Lambda response to injection step (medium: 3-10 cycles)
+     - Boost response to wastegate step (slow: 10-50 cycles)
+  4. Extract parameters from the logged response:
+     - Dead time T_d: time from step until output first changes
+     - Time constant τ: time to reach 63.2% of final change
+     - Steady-state gain K: final change / step magnitude
+     - Natural frequency ω_n (if oscillatory): from oscillation period
+  5. Use these parameters to calculate initial PI gains:
+     - For lambda loop (dead-time dominant):
+       K_p = 0.5 / K   (K is the DC gain)
+       K_i = K_p / (3 × T_d)
+     - For boost loop (time-constant dominant):
+       K_p = 1.0 / K
+       K_i = K_p / τ</code></pre></div>
+
+<h2>85.11 Key MG1 Control System Parameters</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Function</th><th>Typical Range</th></tr>
+<tr><td>KFPID_LA_KP</td><td>Lambda PI controller — proportional gain</td><td>0.05 - 0.50 (speed/load dependent)</td></tr>
+<tr><td>KFPID_LA_KI</td><td>Lambda PI controller — integral gain</td><td>0.05 - 0.50 (speed/load dependent)</td></tr>
+<tr><td>KFPID_LA_AW</td><td>Lambda anti-windup threshold</td><td>5-20% injection correction</td></tr>
+<tr><td>KFPID_ID_KP</td><td>Idle speed PI — proportional gain</td><td>0.01 - 0.10 Nm/RPM</td></tr>
+<tr><td>KFPID_ID_KI</td><td>Idle speed PI — integral gain</td><td>0.001 - 0.01 Nm/(RPM·s)</td></tr>
+<tr><td>KFPID_BS_KP</td><td>Boost pressure PI — proportional gain</td><td>0.1 - 0.5 %duty/mbar</td></tr>
+<tr><td>KFPID_BS_KI</td><td>Boost pressure PI — integral gain</td><td>0.01 - 0.1 %duty/(mbar·s)</td></tr>
+<tr><td>KFLSD_KNK_RCVRY</td><td>Knock retard recovery rate</td><td>0.1 - 1.0 °/s (engine speed dependent)</td></tr>
+<tr><td>KFTCO_TPL_TQFL</td><td>Transient torque fill fuel mass</td><td>5-30 mg/injection</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Every calibration parameter is part of a control loop</strong> — understanding the loop structure tells you how to calibrate each parameter.</li>
+<li><strong>Feedback control is robust but limited by dead time</strong> — longer exhaust path = slower lambda control. This is a fundamental physical constraint.</li>
+<li><strong>Feedforward does the heavy lifting</strong> — base calibration tables should get within 10% of target. The feedback loop only cleans up the remaining error.</li>
+<li><strong>Gain scheduling is the calibrator's primary tool</strong> — engine dynamics change 10x across the operating range. You must have speed/load-dependent gains.</li>
+<li><strong>Stability is non-negotiable</strong> — an unstable controller damages the engine. Always test the step response and check oscillation decay.</li>
+<li><strong>Integral windup is the most common calibration mistake</strong> — always calibrate the anti-windup strategy for any controller with an I-term.</li>
+<li><strong>System identification saves time</strong> — a 5-minute step test gives you the plant parameters needed to calculate initial PI gains, replacing hours of trial-and-error.</li>
+</ul></div>
+
+</div>

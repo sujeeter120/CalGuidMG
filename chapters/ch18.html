@@ -1,0 +1,87 @@
+<div class="chapter" data-chapter="18">
+<h1 id="ch18" data-chapter="18" class="chapter-heading">18. Transient Calibration Deep Dive</h1>
+<p>Transient calibration determines the subjective drivability feel and real-world emissions performance of the vehicle. In MG1, transient calibration is more complex than MED17 because the function-based torque structure computes intermediate values dynamically, and transient errors in the model propagate through the entire control system. This chapter covers tip-in/tip-out response, torque reserve management, transient lambda control, and model-predictive approaches for transient optimization.</p>
+<h2>18.1 Transient Torque Response Architecture</h2>
+<p>When the driver presses the accelerator, the following chain of events must complete within a few hundred milliseconds to deliver responsive torque:</p>
+<div class="code-block"><pre><code>  Tip-in torque response timeline:
+    t=0:      Pedal position change detected by TQMG
+    t=0-5ms:  KFPED evaluates -&gt; driver torque request [%]
+    t=5-10ms: Torque arbitration (MDKOG): driver + limiters + system requests
+    t=10ms:   KFMIRL converts final torque request to target cylinder charge [%]
+    t=10-50ms: Boost target calculation -&gt; wastegate duty adjustment
+               Throttle opens (throttle lag: 50-150ms mechanical)
+    t=50-300ms: Manifold filling dynamics (intake lag: 2-10 engine cycles)
+    t=100ms:  Torque reserve: ignition retard temporary, lambda enrichment temporary
+    t=100-500ms: Actual cylinder charge (RL_W) reaches target (RLSOL_W)
+    t=100-500ms: Lambda controller responds to transient enrichment requirement
+    t=200-500ms: Boost builds to new target (turbo lag: 500-2000ms full spool)
+    t=500-2000ms: Boost reaches steady state -&gt; torque settles to steady-state level
+  During the boost lag period, MG1 uses:
+    - Ignition retard reserve (ETAZW &lt; 1.0) to hold extra torque margin
+    - Lambda transient enrichment (ETALAM &lt; 1.0 via lean -&gt; rich sweep)
+    - Throttle overshoot (open beyond steady-state target, then close back)</code></pre></div>
+<h2>18.2 Torque Reserve Management</h2>
+<p>Torque reserve is the strategy of running the engine at a higher load than immediately required, using ignition retard and/or lambda offset to reduce delivered torque to the desired level. When more torque is demanded, the retard/lambda is removed to release the reserve torque immediately — much faster than waiting for the air path to respond.</p>
+<div class="table-wrap"><table><tr><th>Reserve Type</th><th>Mechanism</th><th>Response Time</th><th>Limitations</th></tr>
+<tr><td>Ignition retard reserve</td><td>Advance ignition toward KFZWOP (MBT)</td><td>1-2 engine cycles (10-20ms)</td><td>Limited range: 5-15 deg max. Larger range at high load. Cannot exceed MBT.</td></tr>
+<tr><td>Lambda lean reserve</td><td>Lean from rich lambda toward 1.0</td><td>1-2 engine cycles (10-20ms)</td><td>Limited range: 0.05-0.10 lambda. Risk of NOx spike if too lean.</td></tr>
+<tr><td>Throttle overshoot</td><td>Open throttle beyond steady-state target</td><td>50-150ms (air path lag)</td><td>High overshoot can cause boost oscillation. Calibrate damping.</td></tr>
+<tr><td>Boost pressure reserve</td><td>Hold boost at a higher level than needed</td><td>500-2000ms (turbo lag)</td><td>Fuel consumption penalty. Only effective for transient to higher load.</td></tr></table></div>
+<p>MG1 transient reserve calibration parameters:</p>
+<p><strong>Spark reserve: </strong>KFTQ_RES_SPK: maximum torque reserve from ignition retard [%]. 2D map (RPM, load). At low load, &lt; 5% reserve. At high load, up to 15-20% reserve. <span class="cal-note"><strong>RESERVE RELEASE:</strong> KFTQ_RES_REL rate is the most common drivability mistake — release too fast = torque jerk, too slow = soggy response. Calibrate to 10–30% per cycle and validate subjectively with a trained driver.</span></p>
+<p><strong>Lambda reserve: </strong>KFTQ_RES_LAM: maximum torque reserve from lambda offset [%]. Calibrated: 2-8% depending on lambda enrichment strategy.</p>
+<p><strong>Throttle overshoot: </strong>KFTQ_RES_THR: throttle overshoot factor [% above steady-state]. 110-130% at tip-in, decaying to 100% over KFTQ_RES_THR_T (200-500ms).</p>
+<p><strong>Reserve release rate: </strong>KFTQ_RES_REL: release rate of torque reserve [% per cycle]. Too fast = torque jerk. Too slow = soggy response. Calibrate to 10-30% per cycle release.</p>
+<h2>18.3 Tip-In Calibration Procedure</h2>
+<p><strong>Step 1 - Define: </strong>1. Define tip-in conditions: from steady-state at [RPM, load] to target [RPM, load]. Standard tip-in test: 1500 RPM, 0.5 bar -&gt; 1.5 bar boost within 500ms pedal application.</p>
+<p><strong>Step 2 - Baseline: </strong>2. Disable all transients (KFTQ_RES_SPK=0, KFTQ_LAM_TRANS=0). Measure base torque response. Document torque rise time, overshoot, settling time.</p>
+<p><strong>Step 3 - Spark reserve: </strong>3. Enable spark reserve only. Set KFTQ_RES_SPK to 10% at the tip-in load point. Measure: torque should rise faster but may have ignition efficiency dip. Adjust KFTQ_RES_SPK shape.</p>
+<p><strong>Step 4 - Lambda: </strong>4. Add lambda transient enrichment: KFTQ_TRANS_LAM baseline 0.05 lambda enrichment during tip-in. Measure: faster torque rise but lambda dip may increase NOx/PN. Adjust enrichment amount and duration.</p>
+<p><strong>Step 5 - Throttle: </strong>5. Add throttle overshoot: KFTQ_RES_THR set to 120% for 200ms. Measure: faster air charge build but risk of boost surge. Reduce if compressor surge noise audible.</p>
+<p><strong>Step 6 - Combined: </strong>6. Combine all three reserves: verify torque response time &lt; 300ms to 90% target. Fine-tune reserve release timing to eliminate torque overshoot &gt; 5%.</p>
+<p><strong>Step 7 - Subjective: </strong>7. Driveability assessment: subjective evaluation by trained driver. Use AVL-DRIVE or similar metric. Target score &gt; 8/10 for all tip-in events.</p>
+<h2>18.4 Tip-Out Calibration</h2>
+<p>Tip-out (accelerator release) is equally important for drivability. The ECU must reduce torque without driveline oscillations, backfire, or emissions spikes.</p>
+<p><strong>Fuel cut: </strong>KFTQ_TIPOUT_FUEL: fuel cut activation threshold. Below this torque request, fuel injection is fully cut. Set to 2-5% torque request. Too aggressive = driveline shuffle.</p>
+<p><strong>Lambda: </strong>KFTQ_TIPOUT_LAM: transient lean spike management. When fuel cut ends, lambda can spike rich. KFTQ_TIPOUT_LAM enriches temporarily to prevent lean misfire. Typical: 0.5-1.0s after tip-out.</p>
+<p><strong>Dashpot: </strong>KFTQ_TIPOUT_DASH: dashpot function (throttle closure rate limit). Prevents abrupt manifold vacuum drop. Calibrate: throttle closes to idle over 100-300ms, not instant.</p>
+<p><strong>Spark: </strong>KFTQ_TIPOUT_SPK: ignition angle during tip-out. Retard slightly (2-5 deg) to smooth torque reduction. Combined with throttle slot and fuel cut timing.</p>
+<h2>18.5 Transient Lambda Compensation</h2>
+<p>Transient lambda compensation addresses the wall film dynamics of TGDI systems. Fuel injected into the intake port or cylinder does not all enter the combustion chamber in the same cycle — a fraction forms a liquid film on the wall and evaporates over subsequent cycles.</p>
+<div class="code-block"><pre><code>  Wall film compensation model:
+    m_fuel_inj = m_fuel_req + m_film_comp
+    m_film_comp = X_film * (m_fuel_req - m_fuel_req_prev) - m_film_evap
+    where:
+      X_film = fuel film fraction [0-1]
+      m_film_evap = m_film_current / tau_film (film evaporation rate)
+      tau_film = film time constant [cycles]
+  MG1 implements this with:
+    KFFUEL_WALL_X: wall film fraction map [%] vs RPM x load
+    KFFUEL_WALL_TAU: wall film time constant map [cycles] vs RPM x load
+    KFFUEL_WALL_TEMP: temperature correction of film fraction vs coolant + fuel temp</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td>KFFUEL_WALL_X</td><td>Wall film fraction [%]. 0% at high load/hot, 30-50% at low load/cold.</td><td>Step fuel injection: inject +50% fuel mass for 1 cycle. Measure lambda via UEGO. Film fraction = (lambda_error_magnitude) / (lambda_step_change). <span class="cal-note"><strong>WALL FILM WARNING:</strong> If lambda overshoots target rich (goes below target before settling), X_film is under-estimated — increase by 0.02 increments. If lambda converges slowly (&gt;2s), tau is too high — reduce by 0.5 cycle increments.</span></td></tr>
+<tr><td>KFFUEL_WALL_TAU</td><td>Wall film time constant [cycles]. Number of cycles for film to decay to 63% of initial.</td><td>After step injection, measure lambda recovery time. tau = cycles to reach 63% of steady-state lambda. Typical: 2-10 cycles.</td></tr>
+<tr><td>KFFUEL_WALL_TEMP</td><td>Temperature correction factor for film fraction.</td><td>Repeat step injection test at coolant temps: -20C, 0C, 20C, 60C, 90C. Fit exponential curve: X_film(T) = X_film_base * exp(-T/T_ref).</td></tr>
+<tr><td>KFFUEL_TRANS_TIPIN</td><td>Additional fuel during tip-in [% enrichment vs steady-state].</td><td>Tip-in test: measure lambda dip. Enrich by KFFUEL_TRANS_TIPIN to keep lambda within 0.02 of target. Calibrate: linear with load step magnitude.</td></tr></table></div>
+<h2>18.6 Transient Boost Control</h2>
+<p>Transient boost control fills the gap between throttle opening and turbo spool-up. During this period, the engine operates in naturally aspirated mode until the exhaust energy is sufficient to spin the turbocharger.</p>
+<p><strong>Spool duty: </strong>KFLDRW_SPOOL: wastegate duty during spool mode [% PWM]. Higher duty = lower WG flow = faster spool. Calibrate: start at 100% duty (fully closed WG), reduce to maintain overshoot &lt; 100 mbar.</p>
+<p><strong>Spool enrichment: </strong>KFLDR_SPOOL_LAM: lambda enrichment during spool. Richer lambda = higher exhaust energy = faster spool. Calibrate: 0.85-0.90 lambda during first 1-2 seconds of tip-in, then blend to target lambda.</p>
+<p><strong>Spool spark: </strong>KFLDR_SPOOL_SPK: ignition retard during spool. Retard = higher EGT = more exhaust energy. Calibrate: 2-5 deg retard during spool phase. Trade-off: lower torque during spool vs faster spool.</p>
+<p><strong>Boost preload: </strong>KFTQ_BOOST_PRELOAD: pre-load boost target before tip-in completes. ECU predicts tip-in from pedal rate and begins opening wastegate/throttle before torque request is fully processed. Reduces perceived lag by 100-300ms.</p>
+<h2>18.7 Model-Predictive Transient Control in MG1</h2>
+<p>Later MG1 variants (post-2021, Strategy 2) feature model-predictive control for transient optimization. The ECU predicts the torque trajectory over the next 500-2000ms based on driver pedal behavior and selects the optimal combination of spark reserve, lambda reserve, throttle overshoot, and boost preload to achieve the desired torque response with minimum fuel consumption.</p>
+<p><strong>MPC model: </strong>The MPC uses a simplified physics model of the air path, fuel path, and torque generation. Model parameters are calibrated from dyno measurements.</p>
+<p><strong>Prediction horizon: </strong>KFTQ_MPC_HORIZON: prediction horizon [ms]. Longer horizon = better optimization but more computation. Typical: 500-2000 ms.</p>
+<p><strong>Torque weight: </strong>KFTQ_MPC_WEIGHT_TQ: weight on torque tracking error in the cost function. Higher = faster response but more reserve usage (higher fuel consumption).</p>
+<p><strong>Fuel weight: </strong>KFTQ_MPC_WEIGHT_FUEL: weight on fuel consumption. Higher = slower transient response but better efficiency. Trade-off tuned per OEM preference.</p>
+<div class="note-box"><em>NOTE: MPC-based transient control significantly reduces calibration effort compared to traditional map-based transient tables. MG1 Strategy 2 with MPC can reduce transient calibration time by 30-50% while achieving better drivability scores. However, the physics model must be accurately calibrated first — errors in the air charge or torque model will degrade MPC performance.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch58 covers dyno measurement chain requirements for transient data acquisition (sampling rates, sensor response times, crank angle encoder synchronization). Ch59 covers the transient testing procedures (§59.4) including load steps, speed ramps, and gear-shift simulation used to calibrate the transient functions described in this chapter.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Torque reserve is the key to transient response:</strong> Spark reserve gives 1–2 cycle response (10–20ms), lambda reserve adds 2–8%, throttle overshoot fills the air path lag. Calibrate in order: spark → lambda → throttle → combined.</li>
+<li><strong>Tip-in procedure:</strong> Follow the 7-step sequence — disable all transients first (baseline), then enable spark, lambda, throttle reserve sequentially. Validate each step before combining. Target: 300ms to 90% torque, lambda deviation &lt; 0.02.</li>
+<li><strong>Wall film model:</strong> If lambda overshoots rich on tip-in, X_film is under-estimated (increase by 0.02). If lambda converges slowly (&gt;2s), tau is too high (reduce by 0.5 cycles). Validate at multiple coolant temps.</li>
+<li><strong>Boost spool coordination:</strong> During spool-up, close WG (100% duty), enrich lambda to 0.85–0.90, retard spark 2–5 deg. The spool strategy trades immediate torque for faster boost build — calibrate based on drivability vs response priority.</li>
+</ul></div>
+</div>

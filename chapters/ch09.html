@@ -1,0 +1,140 @@
+<div class="chapter" data-chapter="9">
+<h1 id="ch09" data-chapter="9" class="chapter-heading">9. Boost Control Calibration</h1>
+<p>Boost control in MG1 follows the same architectural principles as MED17 (target pressure -&gt; PID controller -&gt; wastegate actuation) but uses function-based parameters, enhanced compressor protection models, and model-based feed-forward control.</p>
+<h2>9.1 Boost Target Structure</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Function</th><th>Calibration Notes</th></tr>
+<tr><td>LDRXN</td><td>Maximum cylinder charge limit [% or mg/stroke]. The boost ceiling.</td><td>Primary boost target. 2D map (RPM, load limit). Derate at altitude via KFPLDR_LAD.</td></tr>
+<tr><td>LDRUN</td><td>Boost pressure target [mbar abs]. Derived from LDRXN via charge-&gt;pressure model.</td><td>Not directly calibrated. Derived automatically. If LDRXN changes, LDRUN follows.</td></tr>
+<tr><td>KFLDRW</td><td>Wastegate base duty cycle [% PWM]. Feed-forward map for steady-state.</td><td>2D map (RPM, boost setpoint). Calibrated by sweeping WG duty at each point.</td></tr>
+<tr><td>KFP_LDR</td><td>Boost PID proportional gain.</td><td>Higher = faster response, risk of overshoot. Typical: 0.5-3.0.</td></tr>
+<tr><td>KFI_LDR</td><td>Boost PID integral gain.</td><td>Eliminates steady-state error. Higher = faster convergence, risk of oscillation. Typical: 0.1-1.0.</td></tr>
+<tr><td>KFD_LDR</td><td>Boost PID derivative gain.</td><td>Usually 0 or minimal. Can cause noise sensitivity with digital sensor input.</td></tr>
+<tr><td>KFPLDR_LAD</td><td>Altitude derating of boost target [factor 0-1].</td><td>1.0 at sea level. ~0.7 at 4000m. Prevents turbo overspeed at altitude.</td></tr>
+<tr><td>KFLDRW_SPOOL</td><td>Wastegate spool mode duty [%]. Used during turbo spool-up before boost builds.</td><td>Higher duty = faster spool = more overshoot risk. Critical for tip-in response.</td></tr></table></div>
+<p>The boost control system in MG1 follows a cascade structure: torque demand determines LDRXN (cylinder charge limit), which is converted to LDRUN (boost pressure target) via the charge-to-pressure model (SDM3 or similar). The PID controller with feed-forward base duty cycle (KFLDRW) generates the wastegate PWM command to track LDRUN.</p>
+<div class="code-block"><pre><code>  Boost Control Signal Path:
+  Torque Demand -&gt; MDRED -&gt; LDRXN -&gt; LDRUN -&gt; PID + KFLDRW -&gt; WG_PWM -&gt; Wastegate -&gt; Boost
+                                                                                    |
+                                                                                    v
+                                                                          Boost Sensor (TMAP)
+  Key relationships:
+    LDRUN = f(LDRXN, RPM, ETA_LAD)       -- charge-to-pressure conversion
+    WG_PWM = KFLDRW + PID(LDRUN - P_SENSOR)  -- combined feed-forward/feedback
+    ETA_LAD = f(altitude)                 -- volumetric efficiency correction</code></pre></div>
+<h2>9.2 Wastegate Characterization Procedure</h2>
+<p>Wastegate characterization is a critical step that determines the base feed-forward map (KFLDRW) and reveals mechanical properties (preload, hysteresis, spring rate) that affect boost control robustness. This procedure replaces the simple KFLDRW sweep described in earlier sections with a statistically rigorous characterization.</p>
+<h3>9.2.1 Mechanical Preload Measurement</h3>
+<p>Before any dynamometer testing, measure the wastegate actuator mechanical preload. This determines the minimum boost pressure required to begin opening the wastegate and establishes the baseline for actuator calibration.</p>
+<p><strong>Actuator stroke test: </strong>Apply regulated shop air (0-2 bar) to wastegate actuator. Record actuator rod displacement vs. pressure. Create actuator force balance curve.</p>
+<p><strong>Crack-open pressure: </strong>Note the crack-open pressure: the pressure at which actuator rod begins moving. Typical range: 0.3-0.8 bar gauge for production wastegates.</p>
+<p><strong>Hysteresis measurement: </strong>Measure hysteresis: record opening and closing curves. Hysteresis &gt; 0.15 bar indicates excessive friction or binding. Document in calibration report.</p>
+<p><strong>Full closure verification: </strong>Ensure wastegate flapper closes fully with zero actuator force. If not, adjust actuator linkage or preload spacer. Calibrate KFPLDR_VORSP (preload correction map) to account for production tolerance.</p>
+<div class="table-wrap"><table><tr><th>Wastegate Mechanical Parameter</th><th>Measurement Method</th><th>Acceptable Range</th><th>Calibration Impact</th></tr>
+<tr><td>Crack-open pressure</td><td>Apply increasing pressure to actuator. Record pressure at 0.1mm rod displacement.</td><td>0.3-0.8 bar(g)</td><td>Below 0.3 bar -&gt; early wastegate opening reduces max boost. Above 0.8 bar -&gt; overboost risk at low RPM. Adjust KFPLDR_VORSP.</td></tr>
+<tr><td>Full-open pressure</td><td>Continue pressure increase until rod reaches mechanical stop.</td><td>1.2-2.0 bar(g)</td><td>Determines maximum wastegate flow capacity. Low full-open pressure may limit high-RPM boost control authority.</td></tr>
+<tr><td>Hysteresis</td><td>Record rod position vs. pressure for increasing and decreasing pressure. Measure difference at midpoint.</td><td>&lt; 0.15 bar</td><td>High hysteresis causes boost oscillation and inconsistent closed-loop control. Compensate via KFLDRW_HYS map if available.</td></tr>
+<tr><td>Actuator stroke length</td><td>Measure from fully closed to fully open rod position.</td><td>5-15 mm</td><td>Short stroke limits flow range. Long stroke may cause flapper-to-housing contact.</td></tr>
+<tr><td>Spring rate</td><td>Calculate from force-displacement slope. K = dF/dx.</td><td>10-50 N/mm</td><td>Affects boost transient response. Higher spring rate = faster closure but higher cracking pressure.</td></tr></table></div>
+<h3>9.2.2 Steady-State Wastegate Sweep</h3>
+<p>After mechanical characterization, perform a systematic wastegate duty cycle sweep on the dynamometer to build the KFLDRW base map. This must be repeated for each engine configuration due to exhaust manifold geometry and turbine trim differences.</p>
+<div class="code-block"><pre><code>  KFLDRW Sweep Procedure:
+  1. Disable PID controller (KFP_LDR = 0, KFI_LDR = 0)
+  2. Disable compressor protection features (surge, overspeed)
+  3. For each RPM point (500 RPM resolution, 1000-6500 RPM):
+     a. Stabilize engine at desired RPM and load (e.g., 60% load)
+     b. Set wastegate duty to starting value (e.g., 10%)
+     c. Wait for boost stabilization (5-10 seconds)
+     d. Record: boost pressure, wastegate duty, mass flow, compressor PR
+     e. Increment WG duty by 5% steps to 90%
+     f. Repeat for decreasing duty to capture hysteresis
+  4. Build KFLDRW from data: at each RPM, find WG duty that produces target boost
+  5. Validate: re-apply KFLDRW without PID, verify steady-state error &lt; 20 mbar
+  Data analysis: KFLDRW(RPM, LDRUN_target) = WG_duty_median(across N sweeps)</code></pre></div>
+<p><strong>Repeatability: </strong>Run at least 3 sweeps per engine configuration (different days, ambient conditions). Use median, not mean, to reject outlier points caused by transient disturbances.</p>
+<p><strong>Ambient correction: </strong>Correct wastegate duty for ambient pressure: KFLDRW is typically normalized to sea-level reference. Apply altitude correction if ambient pressure deviates &gt; 50 mbar from reference.</p>
+<p><strong>Sweep curve analysis: </strong>Plot boost vs. WG duty for each RPM. The curve should show three regions: dead-zone (duty too low to overcome spring), linear region (boost proportional to duty), and saturation (wastegate fully open, boost limited by turbine capability).</p>
+<p><strong>Irregularities: </strong>If KFLDRW shows irregular shape (non-monotonic, flat spots, sharp transitions), investigate: wastegate binding, turbine housing cracks, actuator diaphragm leak, or exhaust leak before turbine.</p>
+<div class="note-box"><em>NOTE: A properly characterized KFLDRW reduces the burden on the boost PID controller. If the feed-forward map is accurate to within 50 mbar, the PID controller only needs to correct residuals, enabling lower gain values that improve stability and reduce oscillation tendency. Target: KFLDRW accuracy &lt; 30 mbar steady-state error. <span class="cal-note"><strong>KFLDRW:</strong> target &lt; 30 mbar steady-state error from feed-forward — the PID should only correct residuals, not provide the bulk of the boost control effort</span></em></div>
+<h3>9.2.3 Dynamic Wastegate Characterization</h3>
+<p>Steady-state characterization does not capture the wastegate's dynamic response. The dynamic behavior (actuator time constant, pneumatic line delay, flapper inertia) affects transient boost control and must be characterized separately.</p>
+<div class="table-wrap"><table><tr><th>Dynamic Parameter</th><th>Characterization Method</th><th>Typical Range</th><th>Effect on Calibration</th></tr>
+<tr><td>Actuator time constant (tau)</td><td>Step WG duty from 20% to 60%. Record boost response. Fit first-order model: P(t) = P_ss * (1 - exp(-t/tau)).</td><td>50-200 ms</td><td>Short tau = fast response, less PID phase lag. Long tau requires lower PID gains to avoid oscillation. Consider KFLDR_DYNAMP dynamic compensation.</td></tr>
+<tr><td>Pneumatic line delay</td><td>Step WG duty at ECU. Measure time until actuator pressure changes (use pressure transducer at actuator).</td><td>10-50 ms</td><td>Long delay = communication latency. Can cause PID instability at high gains.</td></tr>
+<tr><td>Flapper overshoot</td><td>Record boost during fast WG closing (90% -&gt; 20% duty). Measure boost peak beyond steady-state.</td><td>10-50 mbar</td><td>High overshoot = poor damping. May require KFLDR_DAMP damping factor.</td></tr>
+<tr><td>Boost build rate</td><td>Record maximum dp/dt during spool-up from zero boost. Normalized by exhaust energy.</td><td>50-500 mbar/s at max</td><td>Used to calibrate KFLDRW_SPOOL spool duty profile. Faster build rate = lower required spool duty.</td></tr></table></div>
+<h3>9.2.4 Boost PID Gain Scheduling</h3>
+<p>MG1 supports gain scheduling for the boost PID controller, allowing different KFP_LDR and KFI_LDR values across the operating range. This is essential because boost plant dynamics change significantly with RPM and load.</p>
+<div class="code-block"><pre><code>  Gain Scheduling Strategy:
+  Operating Region         | KFP_LDR | KFI_LDR | Rationale
+  -------------------------|---------|---------|----------------------------
+  Low RPM, Low Load        |  1.0    |  0.2    | Low exhaust energy, slow response
+  Low RPM, High Load       |  2.5    |  0.5    | High energy, needs fast response to avoid overshoot
+  Mid RPM, High Load       |  2.0    |  0.4    | Peak efficiency region, stable plant
+  High RPM                 |  1.5    |  0.3    | High mass flow, reduced sensitivity to WG
+  Overrun (fuel cut)       |  0.0    |  0.0    | PID disabled during overrun
+  Altitude derate          | KFLDR_LAD| KFLDR_LAD| Reduce gains at altitude (KFLDR_LAD &lt; 1.0)
+  Tuning rule:
+    1. Set KFI_LDR = 0. Tune KFP_LDR for fastest response without overshoot
+    2. Increase KFI_LDR until steady-state error &lt; 10 mbar within 2 seconds
+    3. Reduce both by 20% for robustness margin</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Tuning Guidance</th></tr>
+<tr><td>KFP_LDR(RPM, load)</td><td>Proportional gain map. Controls immediate response to boost error.</td><td>Increase for faster spool. Decrease if overshoot &gt; 50 mbar. Typical range: 0.5-3.0.</td></tr>
+<tr><td>KFI_LDR(RPM, load)</td><td>Integral gain map. Eliminates steady-state error.</td><td>Increase if steady-state error &gt; 10 mbar after 2s. Decrease if low-frequency oscillation (0.5-2 Hz) observed. Typical range: 0.1-1.0.</td></tr>
+<tr><td>KFD_LDR(RPM, load)</td><td>Derivative gain map. Dampens overshoot and improves transient response.</td><td>Use sparingly. Typical: 0.01-0.1. Can amplify sensor noise. Consider filtering.</td></tr>
+<tr><td>KFLDR_ACTOR_DYN</td><td>Actuator dynamics compensation [ms]. Compensates for pneumatic delay.</td><td>Set to measured actuator tau (50-200 ms). Reduces PID phase lag.</td></tr>
+<tr><td>KFLDR_INT_LIM</td><td>Integral anti-windup limit [% duty]. Clamps integrator to prevent windup during saturation.</td><td>Typical: 10-30% above KFLDRW base value. Prevents overshoot after WG saturation.</td></tr>
+<tr><td>KFLDR_FF_ADAPT</td><td>Feed-forward adaptation rate. Adjusts KFLDRW based on long-term PID output.</td><td>Typical: 0.01-0.1 per cycle. Slow adaptation prevents windup due to component aging.</td></tr></table></div>
+<h2>9.3 Compressor Protection Features</h2>
+<p>MG1 includes comprehensive compressor protection features that override boost target when hardware limits are approached. These protections must be calibrated carefully to prevent engine damage while avoiding false activations that degrade drivability.</p>
+<div class="table-wrap"><table><tr><th>Protection Feature</th><th>Trigger Condition</th><th>Action</th><th>Calibration Parameters</th></tr>
+<tr><td>Turbo speed limit</td><td>Compressor shaft speed exceeds material limit (typically 150,000-250,000 RPM depending on turbo size).</td><td>Reduce LDRXN limit until speed is below threshold. Wastegate opened if limit persists.</td><td>KFLDR_NMAX: speed limit map [RPM]. KFLDR_NMAX_DERATE: derating rate [%/s]. Speed sensor may not be present on all variants.</td></tr>
+<tr><td>Surge prevention</td><td>Compressor operating point enters surge region (high PR, low flow). Detected via pressure ratio vs. corrected flow monitoring.</td><td>Boost target reduced or wastegate opened to move operating point right on compressor map.</td><td>KFLDR_SURGE_LINE: surge boundary [PR vs. corrected flow]. KFLDR_SURGE_MARGIN: safety margin to surge line [%].</td></tr>
+<tr><td>Compressor outlet temperature</td><td>T_comp_out &gt; 180C continuous or &gt; 200C peak. Indicates compressor operating outside efficient island.</td><td>Boost target reduced progressively. Higher temperature = larger reduction.</td><td>KFLDR_TMAX: max compressor outlet temperature [C]. KFLDR_TMAX_DERATE: temperature derating curve.</td></tr>
+<tr><td>Overboost limiter</td><td>Measured boost exceeds target by &gt; calibrated threshold for &gt; calibrated time.</td><td>Open wastegate fully for 1 second, then resume PID control. May apply exponential backoff for repeated events.</td><td>KFLDR_OB_THRESH: overboost threshold [mbar above target]. KFLDR_OB_TIME: overboost detection time [ms]. KFLDR_OB_HOLD: wastegate hold-open time [ms].</td></tr>
+<tr><td>Exhaust backpressure</td><td>Turbine inlet pressure exceeds structural limit. Detected via model or sensor (if equipped).</td><td>Reduce boost target. If backpressure persists, limit engine load via torque intervention.</td><td>KFLDR_EXH_PMAX: max exhaust backpressure [mbar]. KFLDR_EXH_DERATE: backpressure derating rate.</td></tr></table></div>
+<h2>9.4 Boost System Dynamics &amp; Transient Calibration</h2>
+<p>Transient boost behavior is a critical drivability metric. Poor transient calibration results in turbo lag (perceived as sluggish response), boost overshoot (felt as surge), or boost undershoot (loss of acceleration after tip-in). MG1 provides specific parameters for transient boost optimization.</p>
+<h3>9.4.1 Spool Mode Calibration</h3>
+<p>Spool mode is activated during tip-in when turbo speed is low. The wastegate is held closed (or at a calibrated duty) to maximize exhaust energy delivered to the turbine. Calibrating spool mode correctly is essential for minimizing turbo lag.</p>
+<p><strong>Spool duty: </strong>KFLDRW_SPOOL: wastegate duty during spool mode [% PWM]. Typically 0-20% (nearly closed). Higher duty = faster spool = more overshoot risk when boost arrives.</p>
+<p><strong>Spool timeout: </strong>KFSPOOL_TIME: maximum spool mode duration [s]. If boost does not build within this time, exit spool mode and use normal PID control. Prevents wastegate stuck-closed condition.</p>
+<p><strong>Spool exit threshold: </strong>KFSPOOL_EXIT: boost threshold for exiting spool mode [mbar]. When boost reaches this level, transition from spool mode to normal closed-loop control. Typical: 70-90% of target boost.</p>
+<p><strong>Calibration process: </strong>Spool mode calibration process: start with KFLDRW_SPOOL = 0% (fully closed). Measure boost build time from tip-in to 90% of target. If &gt; 1 second, increase KFLDRW_SPOOL in 5% steps. Target: build time &lt; 500ms for sport calibration, &lt; 800ms for comfort calibration.</p>
+<h3>9.4.2 Tip-In / Tip-Out Compensation</h3>
+<p>Tip-in (rapid accelerator pedal increase) requires coordinated boost, air charge, and ignition response. Tip-out (rapid pedal release) requires boost blow-off management to prevent compressor surge and pressure spikes.</p>
+<p><strong>Tip-in boost preload: </strong>Tip-in: KFLDR_TIPIN applies a feed-forward boost target increase [mbar] for a calibrated duration. This anticipates the torque demand before the PID controller can react. Typical: 50-150 mbar for 200-500ms.</p>
+<p><strong>Ignition coordination: </strong>Tip-in: coordinate with KFZWOP transient retard to manage torque build rate. Retard ignition during boost spool to prevent torque spike, then ramp to MBT as boost stabilizes.</p>
+<p><strong>Tip-out wastegate: </strong>Tip-out: open wastegate fully for KFLDR_TIPOUT_HOLD [ms]. This rapidly reduces boost before the PID can react. Accompanied by throttle closure and, if severe, fuel cut.</p>
+<p><strong>Surge prevention on tip-out: </strong>Tip-out: monitor for compressor surge. If pressure ratio exceeds surge margin during tip-out, extend wastegate open duration and/or increase throttle reopening.</p>
+<h3>9.4.3 Altitude &amp; Temperature Compensation</h3>
+<p>Boost calibration must adapt to ambient conditions. MG1 provides correction maps that modify boost targets and PID gains based on altitude and intake temperature.</p>
+<p><strong>Altitude derating: </strong>KFPLDR_LAD: boost target altitude derating [factor]. 1.0 at sea level, decreasing to ~0.7 at 4000m. Shape determined by turbocharger compressor map: derate begins when ambient pressure falls below compressor map reference.</p>
+<p><strong>PID gain altitude correction: </strong>KFLDR_LAD: PID gain altitude correction [factor]. At altitude, lower air density reduces turbo response. KFLDR_LAD typically increases gains by 10-30% at 2000m to maintain response.</p>
+<p><strong>IAT correction: </strong>KFLDR_IAT: boost target intake temperature correction [factor]. Hot intake air ( &gt; 40C ) increases knock tendency, requiring lower boost. Cold intake ( &lt; -10C ) may increase boost within mechanical limits.</p>
+<p><strong>Turbo speed altitude derate: </strong>KFLDR_SPEED_DERATE: turbo speed altitude derating [factor]. At altitude, compressor must work harder for same boost ratio. Derate speed limit by 5-15% at 3000m to maintain margin.</p>
+<h2>9.5 Calibration Constraints &amp; Optimization Techniques</h2>
+<p>Boost control calibration involves inherent trade-offs between response, stability, component protection, and emissions. The following constraints and optimization techniques should guide calibration decisions.</p>
+<div class="table-wrap"><table><tr><th>Constraint Category</th><th>Constraint</th><th>Impact on Calibration</th><th>Optimization Strategy</th></tr>
+<tr><td>Hardware (hard)</td><td>Turbo shaft speed limit. Exceeding material limit for &gt;1 second can cause turbine/compressor wheel contact with housing.</td><td>LDRXN must never produce LDRUN that exceeds speed limit at current RPM and ambient conditions.</td><td>Use turbo speed sensor if available. If not, model-based speed estimation with 15% safety margin. Calibrate KFLDR_NMAX with measured data from turbo supplier.</td></tr>
+<tr><td>Hardware (hard)</td><td>Wastegate actuator spring preload. Minimum boost before WG can crack open.</td><td>LDRUN below crack-open pressure cannot be controlled (WG is fully closed -&gt; boost uncontrolled).</td><td>Set minimum controllable LDRUN &gt; crack-open pressure + 50 mbar margin. If minimum is too high, use smaller wastegate actuator spring.</td></tr>
+<tr><td>Hardware (soft)</td><td>Wastegate pneumatic line delay. 10-50 ms between ECU command and actuator response.</td><td>PID gains limited by phase lag. Maximum KFP without oscillation: ~0.5/(tau_plant + tau_actuator).</td><td>Minimize pneumatic line length. Use direct mount actuator. Implement KFLDR_ACTOR_DYN compensation.</td></tr>
+<tr><td>Emissions (soft)</td><td>High boost increases NOx formation. Boost target must be compatible with EGR rate and catalyst NOx conversion.</td><td>LDRXN at high-load medium-RPM may need derating to meet NOx targets.</td><td>Coordinate with KFEGR (EGR rate map). Higher EGR allows higher boost for same NOx. Consider RDE NOx compliance.</td></tr>
+<tr><td>Drivability (soft)</td><td>Boost overshoot &gt; 100 mbar causes perceptible surge. Boost lag &gt; 800ms causes perceptible turbo lag.</td><td>KFP_LDR must balance response vs. overshoot. KFLDRW_SPOOL must balance lag vs. surge.</td><td>Use feed-forward (accurate KFLDRW) to minimize PID workload. Calibrate KFLDRW_SPOOL boundary at each RPM.</td></tr>
+<tr><td>Durability (soft)</td><td>Repeated overboost events reduce turbo bearing life. Target: &lt; 1 overboost event per 1000 drive cycles.</td><td>KFLDR_OB_THRESH must be high enough to avoid nuisance triggers, low enough to protect turbo.</td><td>Statistical analysis: measure boost overshoot distribution. Set KFLDR_OB_THRESH at 99.9th percentile of normal variation.</td></tr>
+<tr><td>Safety (hard)</td><td>Boost control failure must result in limp-home mode (ASIL decomposition with torque monitoring).</td><td>If boost exceeds plausibility limit for &gt; 500ms, set boost-related DTC and reduce torque.</td><td>KFLDR_OBSERV_TIME: observation time before fault confirmation. Must be &lt; calibration responsible time (typically 1s).</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>Optimization Technique</th><th>Description</th><th>Effort</th><th>Impact</th></tr>
+<tr><td>Model-based feed-forward</td><td>Replace steady-state KFLDRW with a physics-based feed-forward model that predicts required WG duty from compressor map, exhaust enthalpy model, and engine state.</td><td>3-4 weeks</td><td>+++ Reduces PID workload by 80%. Enables lower PID gains. Improves transient response. Requires validated compressor map and exhaust temperature model.</td></tr>
+<tr><td>Statistical wastegate characterization</td><td>Run 10+ WG sweeps across multiple days. Use median to build KFLDRW. Measure and document hysteresis. Build WG model with crack-open pressure, full-open pressure, and spring rate.</td><td>1 week per engine</td><td>++ Reduces KFLDRW error from 50 mbar to &lt; 20 mbar. Critical for production calibration robustness across temperature and manufacturing tolerance.</td></tr>
+<tr><td>Adaptive boost control</td><td>Implement long-term adaptation of KFLDRW using PID output. If PID output consistently &gt; 5% above KFLDRW at a given operating point, adjust KFLDRW by 1% per adaptation cycle.</td><td>2-3 weeks</td><td>++ Self-corrects for wastegate aging, actuator degradation, and exhaust system changes. Reduces service-related boost issues.</td></tr>
+<tr><td>Predictive spool control</td><td>Anticipate tip-in using pedal rate of change. Start spool mode before boost is requested. Use low WG duty (5-10%) during steady-state cruise to keep turbo spinning at higher speed.</td><td>3-4 weeks</td><td>+++ Reduces turbo lag by 200-300ms. Requires pedal gradient analysis and system-level torque coordination.</td></tr>
+<tr><td>Coordinated boost-torque management</td><td>During transient, coordinate boost build with ignition retard and throttle control. Use ignition retard to mask boost lag, ramping to MBT as boost reaches target.</td><td>2 weeks</td><td>++ Reduces perceived turbo lag without hardware changes. Critical for downsized engines with high specific torque.</td></tr>
+<tr><td>Altitude-adaptive PID scheduling</td><td>Use live ambient pressure measurement to adjust PID gains. At altitude, increase KFP_LDR by 10-30% to compensate for slower turbo response due to lower exhaust density.</td><td>1 week</td><td>+ Maintains consistent drivability across altitude conditions. Prevents lean boost oscillation at high altitude.</td></tr></table></div>
+<div class="note-box"><em>NOTE: Altitude compensation details are covered in Chapter 25 (Altitude &amp; Environmental Compensation). The KFPLDR_LAD derating curve, KFLDR_LAD PID correction, and turbo speed altitude limits are fully documented there. Boost calibration at sea level should always include 15-20% margin at the turbo speed limit to allow for altitude operation without triggering compressor protection.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch58 covers dyno facility requirements (charge air cooling, exhaust back-pressure simulation) and actuator checkout procedures (wastegate/VNT sweep, throttle characterization) required before boost calibration. Ch59 covers the full-load torque curve development (§59.2.1) and transient boost testing procedures (§59.4).</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Feed-forward first:</strong> Accurate KFLDRW is the key — target &lt; 30 mbar steady-state error from feed-forward alone.</li>
+<li><strong>Characterize mechanically:</strong> Measure wastegate crack-open pressure, hysteresis, and spring rate before dyno sweeps.</li>
+<li><strong>Spool mode:</strong> Directly determines turbo lag — target &lt; 500 ms build time for sport calibration, &lt; 800 ms for comfort.</li>
+<li><strong>Compressor protection:</strong> Validate speed, surge, and temperature limits across full range to prevent false triggers.</li>
+</ul></div>
+</div>

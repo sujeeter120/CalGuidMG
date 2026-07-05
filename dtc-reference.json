@@ -1,0 +1,209 @@
+[
+  {
+    "code": "P0011",
+    "system": "VVT System",
+    "severity": "high",
+    "description": "Camshaft Position 'A' - Timing Over-Advanced or System Performance (Bank 1)",
+    "probableCause": "VVT phaser stuck advanced, oil pressure insufficient, camshaft position sensor misaligned, or timing chain stretched",
+    "action": "Verify oil pressure and level. Check VVT actuator operation. Inspect camshaft position sensor alignment. Perform VVT actuation sweep test.",
+    "params": ["KFCAM_IN", "KFVVT_RATE", "KFCAM_START"],
+    "chapter": 12,
+    "testCase": "TC-CAMP-001"
+  },
+  {
+    "code": "P0016",
+    "system": "Crankshaft/Camshaft Correlation",
+    "severity": "high",
+    "description": "Crankshaft Position - Camshaft Position Correlation (Bank 1 Sensor A)",
+    "probableCause": "Timing chain/belt skipped tooth, incorrect cam/crank sensor installation, stretched timing chain, or ECU correlation window not calibrated",
+    "action": "Check timing chain/belt alignment. Verify cam/crank sensor installation and gap. Inspect correlation window calibration (KFCAM_CRK_CORR).",
+    "params": ["KFCAM_CRK_CORR", "KFCAM_START"],
+    "chapter": 51,
+    "testCase": "TC-CAMP-003"
+  },
+  {
+    "code": "P0101",
+    "system": "MAF Sensor",
+    "severity": "medium",
+    "description": "Mass Air Flow (MAF) Circuit Range/Performance Problem",
+    "probableCause": "MAF sensor contamination (oil/dirt), incorrect KFH_AFM linearization, air leak downstream of MAF, or sensor aging",
+    "action": "Inspect and clean MAF sensor element. Verify KFH_AFM linearization curve. Check for intake leaks. Perform MAF vs LFE comparison.",
+    "params": ["KFH_AFM"],
+    "chapter": 8,
+    "testCase": "TC-ACHC-003"
+  },
+  {
+    "code": "P0102",
+    "system": "MAF Sensor",
+    "severity": "medium",
+    "description": "Mass Air Flow (MAF) Circuit Low Input",
+    "probableCause": "MAF sensor circuit open/short, sensor unplugged, or complete sensor failure",
+    "action": "Check MAF sensor wiring and connector. Verify 5V reference and signal output. Replace sensor if circuit integrity confirmed.",
+    "params": ["KFH_AFM"],
+    "chapter": 8
+  },
+  {
+    "code": "P0113",
+    "system": "IAT Sensor",
+    "severity": "low",
+    "description": "Intake Air Temperature (IAT) Circuit High Input",
+    "probableCause": "IAT sensor open circuit (high resistance), poor connector contact, or sensor damaged",
+    "action": "Check IAT sensor resistance at known temperature. Verify connector pins for corrosion. Replace sensor if out of spec.",
+    "params": ["KFT_ANS"],
+    "chapter": 42
+  },
+  {
+    "code": "P0261",
+    "system": "Injector Circuit",
+    "severity": "high",
+    "description": "Cylinder 1 Injector Circuit Low",
+    "probableCause": "Injector short circuit to ground, injector coil failure (winding shorted), or ECU driver fault",
+    "action": "Measure injector resistance (spec: 0.5-1.5 ohms). Check injector wiring for short to ground. Swap injector to verify ECU driver integrity.",
+    "params": ["KFINJ_CHAR"],
+    "chapter": 22
+  },
+  {
+    "code": "P0300",
+    "system": "Misfire Detection",
+    "severity": "high",
+    "description": "Random/Multiple Cylinder Misfire Detected",
+    "probableCause": "Fuel system issue (low pressure, injector clogging), ignition system fault, vacuum leak, or mechanical compression loss",
+    "action": "Check KFMIS_DOGS thresholds. Inspect spark plugs and ignition coils. Perform compression test. Check fuel rail pressure during load. Analyze misfire counter per cylinder.",
+    "params": ["KFMIS_DOGS", "KFMIS_DOGR", "KFMIS_MIL_THRESH"],
+    "chapter": 13,
+    "testCase": "TC-DIAG-001"
+  },
+  {
+    "code": "P0420",
+    "system": "TWC Catalyst",
+    "severity": "medium",
+    "description": "Catalyst System Efficiency Below Threshold (Bank 1)",
+    "probableCause": "TWC aged beyond useful life, oxygen storage capacity (OSC) depleted, catalyst poisoned (oil/fuel contaminants), or exhaust leak",
+    "action": "Check KFKAT_OSC_MIN threshold. Perform OSC test via lambda perturbation. Inspect catalyst for physical damage. Verify post-cat lambda sensor response.",
+    "params": ["KFKAT_OSC_MIN", "KFZW_KAT"],
+    "chapter": 33,
+    "testCase": "TC-DIAG-002"
+  },
+  {
+    "code": "P0430",
+    "system": "TWC Catalyst",
+    "severity": "medium",
+    "description": "Catalyst System Efficiency Below Threshold (Bank 2)",
+    "probableCause": "TWC aged beyond useful life, oxygen storage capacity depleted, or exhaust leak on Bank 2",
+    "action": "Check KFKAT_OSC_MIN threshold for Bank 2. Perform OSC test. Inspect catalyst and exhaust system.",
+    "params": ["KFKAT_OSC_MIN"],
+    "chapter": 33,
+    "testCase": "TC-DIAG-002"
+  },
+  {
+    "code": "P0501",
+    "system": "Vehicle Speed Sensor",
+    "severity": "low",
+    "description": "Vehicle Speed Sensor (VSS) Circuit Range/Performance",
+    "probableCause": "Wheel speed sensor fault, ABS module communication error, or CAN signal missing",
+    "action": "Check wheel speed sensor signal. Verify CAN bus communication with ABS/ESP module. Inspect sensor wiring and air gap.",
+    "chapter": 55
+  },
+  {
+    "code": "P0507",
+    "system": "Idle Speed Control",
+    "severity": "medium",
+    "description": "Idle Air Control System RPM Higher Than Expected",
+    "probableCause": "Vacuum leak (PCV system, intake manifold gasket), throttle plate stuck slightly open, or idle control calibration incorrect",
+    "action": "Check KFN_LEER_LAD calibration. Inspect for vacuum leaks. Perform throttle adaptation reset. Verify idle speed control PI gains.",
+    "params": ["KFN_LEER_LAD", "KFTQ_RES"],
+    "chapter": 20,
+    "testCase": "TC-IDLE-001"
+  },
+  {
+    "code": "P0601",
+    "system": "ECU Internal Fault",
+    "severity": "high",
+    "description": "Internal Control Module Memory Check Sum Error",
+    "probableCause": "ECU flash corruption, memory check sum mismatch after calibration update, or hardware EEPROM failure",
+    "action": "Re-flash ECU with correct calibration. Verify check sum after programming. Replace ECU if hardware fault confirmed.",
+    "chapter": 26
+  },
+  {
+    "code": "P0606",
+    "system": "ECU Internal Fault",
+    "severity": "high",
+    "description": "ECU Processor Fault / Torque Monitoring Path Error",
+    "probableCause": "Torque path comparison (Path 1/2/3) detected discrepancy exceeding TQ_MON_THRESH, ASIL-D safety fault triggered",
+    "action": "Check TQ_MON_THRESH calibration. Verify KFMIOP_MON and KFMIRL_MON are properly synchronized. Check for sensor drift causing path divergence.",
+    "params": ["TQ_MON_THRESH", "TQ_MON_TIMEOUT", "KFMIOP_MON", "KFMIRL_MON"],
+    "chapter": 7,
+    "testCase": "TC-VECM-003"
+  },
+  {
+    "code": "P112F",
+    "system": "Torque Monitoring",
+    "severity": "high",
+    "description": "Torque Monitoring Path 2/3 Discrepancy (MG1-Specific)",
+    "probableCause": "KFMIOP_MON or KFMIRL_MON not updated after KFMIOP change, or sensor drift causing path mismatch",
+    "action": "Verify KFMIOP_MON = KFMIOP and KFMIRL_MON = KFMIRL. Check TQ_MON_THRESH calibration. Perform round-trip test.",
+    "params": ["TQ_MON_THRESH", "KFMIOP_MON", "KFMIRL_MON"],
+    "chapter": 7,
+    "testCase": "TC-VECM-003"
+  },
+  {
+    "code": "P11A8",
+    "system": "Air Charge Model",
+    "severity": "medium",
+    "description": "Air Charge Model Plausibility (MG1-Specific)",
+    "probableCause": "Measured RL_W differs from modeled charge beyond ACHC_MON_THRESH; MAF sensor drift, VE model degradation, or intake leak",
+    "action": "Check ACHC_MON_THRESH calibration. Verify MDKCHRG coefficients. Perform MAF sensor linearization check. Inspect intake system for leaks.",
+    "params": ["ACHC_MON_THRESH", "MDKCHRG_A0", "MDKCHRG_A1", "MDKCHRG_A2", "MDKCHRG_A3", "MDKCHRG_A4", "MDKCHRG_A5", "MDKCHRG_A6", "MDKCHRG_A7", "MDKCHRG_A8"],
+    "chapter": 8,
+    "testCase": "TC-ACHC-001"
+  },
+  {
+    "code": "U0101",
+    "system": "CAN Bus Communication",
+    "severity": "high",
+    "description": "Lost Communication with Transmission Control Module (TCM)",
+    "probableCause": "CAN bus wiring fault, TCM power loss, or TCM internal failure",
+    "action": "Check CAN bus wiring continuity and termination. Verify TCM power and ground. Check for CAN bus short circuits.",
+    "chapter": 5
+  },
+  {
+    "code": "U0109",
+    "system": "CAN Bus Communication",
+    "severity": "high",
+    "description": "Lost Communication with Fuel Pump Control Module (FPCM)",
+    "probableCause": "CAN bus wiring fault, FPCM power loss, or FPCM internal failure",
+    "action": "Check CAN bus wiring to FPCM. Verify FPCM power supply. Check FPCM ground connection.",
+    "chapter": 48
+  },
+  {
+    "code": "P0010",
+    "system": "VVT System",
+    "severity": "medium",
+    "description": "Camshaft Position 'A' Actuator Circuit (Bank 1)",
+    "probableCause": "VVT solenoid circuit open/short, solenoid coil failure, or ECU driver fault",
+    "action": "Measure VVT solenoid resistance. Check wiring for open/short. Verify ECU PWM output with oscilloscope.",
+    "params": ["KFCAM_IN", "KFVVT_RATE"],
+    "chapter": 12,
+    "testCase": "TC-CAMP-003"
+  },
+  {
+    "code": "P0030",
+    "system": "Oxygen Sensor Heater",
+    "severity": "medium",
+    "description": "HO2S Heater Control Circuit (Bank 1 Sensor 1)",
+    "probableCause": "Heater element open circuit, heater circuit short to ground/battery, or ECU driver fault",
+    "action": "Measure O2 sensor heater resistance (spec: 3-15 ohms). Check heater wiring. Verify ECU heater PWM output.",
+    "chapter": 53,
+    "testCase": "TC-DIAG-003"
+  },
+  {
+    "code": "P0036",
+    "system": "Oxygen Sensor Heater",
+    "severity": "medium",
+    "description": "HO2S Heater Control Circuit (Bank 1 Sensor 2)",
+    "probableCause": "Post-cat O2 sensor heater circuit fault",
+    "action": "Measure post-cat O2 sensor heater resistance. Check wiring continuity.",
+    "chapter": 53,
+    "testCase": "TC-DIAG-003"
+  }
+]
