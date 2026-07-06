@@ -1,0 +1,875 @@
+<div class="chapter" data-chapter="105">
+<h1 id="ch105" data-chapter="105" class="chapter-heading">105. Transformer Architecture — Fundamentals &amp; Detail</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> The Transformer architecture has become the dominant deep learning model across NLP, time series, and increasingly, engineering applications. Unlike RNNs/LSTMs which process sequences step-by-step, Transformers process all elements in parallel using a mechanism called self-attention. This chapter provides a comprehensive treatment of the Transformer: the attention mechanism from first principles, multi-head attention, positional encoding, the full encoder-decoder architecture, training considerations, and practical applications in powertrain calibration and time series forecasting. No prior Transformer knowledge is assumed.</div>
+
+<h2>105.1 Why Transformers? — The Limitations of RNNs and LSTMs</h2>
+
+<h3>The Sequential Bottleneck</h3>
+<p>Before Transformers (2017), the dominant architecture for sequential data was the Recurrent Neural Network (RNN) and its variants (LSTM, GRU). These process sequences one element at a time:</p>
+
+<div class="code-block"><pre><code>  RNN processing is inherently sequential:
+  
+  Time:    t₁        t₂        t₃        t₄        t₅
+          ┌──┐      ┌──┐      ┌──┐      ┌──┐      ┌──┐
+  Input:  │x₁│────→│x₂│────→│x₃│────→│x₄│────→│x₅│
+          └──┘      └──┘      └──┘      └──┘      └──┘
+            │         │         │         │         │
+            ▼         ▼         ▼         ▼         ▼
+          ┌──┐      ┌──┐      ┌──┐      ┌──┐      ┌──┐
+  Hidden: │h₁│────→│h₂│────→│h₃│────→│h₄│────→│h₅│
+          └──┘      └──┘      └──┘      └──┘      └──┘
+  
+  Problem: Step t₂ cannot be computed until t₁ is done.
+            t₃ cannot be computed until t₂ is done.
+            → NO PARALLELIZATION possible.
+            → Training is slow for long sequences.
+  
+  Additional problems:
+  ────────────────────
+  1. Vanishing gradients: information from early steps is lost
+     as it passes through many time steps (mitigated by LSTM gates, 
+     but not eliminated).
+  
+  2. Limited context: even LSTMs struggle with sequences longer 
+     than 200-300 steps. The "memory" is finite.
+  
+  3. Fixed-length context: LSTM processes left-to-right and must
+     compress all past information into a single hidden state vector.
+     This is a bottleneck — one vector must carry everything.</code></pre></div>
+
+<h3>What the Transformer Does Differently</h3>
+<p>The Transformer abandons recurrence entirely. Instead of processing step-by-step, it looks at ALL positions simultaneously and learns which positions are relevant to each other:</p>
+
+<div class="code-block"><pre><code>  Transformer processes ALL positions in parallel:
+  
+       ┌──────────────────────────────────────┐
+       │           Self-Attention             │
+       │                                      │
+       │  x₁ ←──→ x₂ ←──→ x₃ ←──→ x₄ ←──→ x₅ │
+       │  │        │        │        │        │  │
+       │  │  "How much does each position     │  │
+       │  │   attend to every other position?" │  │
+       └──────────────────────────────────────┘
+  
+  Key advantages:
+  ───────────────
+  1. PARALLEL: all positions computed simultaneously
+     → Training is 10-100× faster than equivalent RNN
+  
+  2. DIRECT CONNECTIONS: any position can attend to any other
+     → No information loss over long distances
+     → Maximum path length = 1 (vs N for RNN)
+  
+  3. FULL CONTEXT: each output sees the ENTIRE input sequence
+     → No compression bottleneck
+  
+  4. SCALABLE: larger models + more data = better performance
+     (unlike RNNs which hit diminishing returns)</code></pre></div>
+
+<div class="qa-pair">
+<h3>Why does this matter for calibration?</h3>
+<p><strong>Engine data has very long-range dependencies.</strong> The effect of a cold start at t=0 seconds affects catalyst light-off at t=30 seconds, NOx emissions at t=200 seconds, and cumulative fuel consumption at t=1800 seconds (end of WLTC). An RNN/LSTM would struggle to connect these events. A Transformer can directly attend from the end of the cycle back to the start.</p>
+</div>
+
+<h2>105.2 The Attention Mechanism — From First Principles</h2>
+
+<h3>The Intuition: Looking Things Up in a Database</h3>
+<p>Attention is a "soft database lookup." Imagine you have a database of key-value pairs and a query:</p>
+<ul>
+<li><strong>Query (Q):</strong> What you are looking for</li>
+<li><strong>Keys (K):</strong> Labels for each entry in the database</li>
+<li><strong>Values (V):</strong> The actual content of each entry</li>
+</ul>
+<p>You compare the query to each key to find the best match, then return the corresponding value (or a weighted average of values).</p>
+
+<div class="code-block"><pre><code>  Database lookup analogy:
+  
+  Query: "What is the exhaust temperature at high load?"
+  
+  ┌──────────────┬──────────────────┬──────────────────┐
+  │  Key         │  Value           │  Similarity       │
+  ├──────────────┼──────────────────┼──────────────────┤
+  │ "idle"       │ 350°C            │ Low (not relevant)│
+  │ "cruise"     │ 600°C            │ Medium            │
+  │ "high load"  │ 850°C            │ HIGH (best match) │
+  │ "overrun"    │ 300°C            │ Low               │
+  └──────────────┴──────────────────┴──────────────────┘
+  
+  Soft attention: instead of picking just the best match, we take a 
+  WEIGHTED AVERAGE of all values, where the weights are the 
+  similarity scores.
+  
+  Result: mostly "high load" value, slightly influenced by "cruise"
+  → 800°C (weighted towards the closest match)</code></pre></div>
+
+<h3>Scaled Dot-Product Attention — The Math</h3>
+
+<div class="code-block"><pre><code>  Attention(Q, K, V) = softmax(Q × Kᵀ / √dₖ) × V
+  
+  ─────────────────────────────────────────────────────────────────────
+  Step 1: Compute similarity scores
+    Scores = Q × Kᵀ     [matrix multiply: queries × keys]
+    
+    If Q has shape (sequence_length, dₖ) and K has shape (sequence_length, dₖ):
+      Scores shape = (sequence_length, sequence_length)
+      Scores[i][j] = dot product of query at position i with key at position j
+  
+  Step 2: Scale by √dₖ
+    Scores = Scores / √dₖ
+    
+    Why scale? For large dₖ, dot products grow large in magnitude,
+    pushing the softmax into regions with extremely small gradients.
+    Scaling prevents this. √dₖ is derived from the variance of the dot product.
+  
+  Step 3: Apply softmax (row-wise)
+    Weights = softmax(Scores, dim=-1)
+    
+    Converts scores to probabilities: Σⱼ Weights[i][j] = 1
+    Weights[i][j] = "how much position i attends to position j"
+    
+  Step 4: Weighted sum of values
+    Output = Weights × V     [matrix multiply: weights × values]
+    
+    Output[i] = Σⱼ Weights[i][j] × V[j]
+               = weighted combination of all values, weighted by attention
+  
+  ─────────────────────────────────────────────────────────────────────
+  
+  Nucleus:
+  
+    Attention(Q,K,V) = softmax(QKᵀ/√dₖ)V
+  
+  The operation is differentiable — gradients flow through all steps.
+  This is why attention can be LEARNED.</code></pre></div>
+
+<h3>Step-by-Step Numerical Example</h3>
+
+<div class="code-block"><pre><code>  Simplified: 3 time steps, dₖ = 4
+  
+  Q = K = V = [same matrix — this is SELF-attention]
+  
+  ┌──────┬──────┬──────┬──────┐
+  │ 0.2  │ 0.8  │ -0.3 │ 0.5  │  ← position 1 (e.g., idle)
+  │ 0.6  │ -0.1 │ 0.4  │ 0.7  │  ← position 2 (e.g., acceleration)
+  │ -0.4 │ 0.3  │ 0.9  │ -0.2 │  ← position 3 (e.g., cruise)
+  └──────┴──────┴──────┴──────┘
+  
+  Step 1: Scores = Q × Kᵀ
+    ┌─────────────────────┐
+    │ 1.02  │ 0.60 │ 0.05 │  ← pos1 attends to pos1,2,3
+    │ 0.60  │ 1.02 │ 0.47 │  ← pos2 attends to pos1,2,3
+    │ 0.05  │ 0.47 │ 1.10 │  ← pos3 attends to pos1,2,3
+    └─────────────────────┘
+    Diagonal is highest (each position attends most to itself)
+  
+  Step 2: Scale by √dₖ = √4 = 2
+    ┌──────────────────────┐
+    │ 0.51  │ 0.30 │ 0.025│
+    │ 0.30  │ 0.51 │ 0.235│
+    │ 0.025 │ 0.235│ 0.55 │
+    └──────────────────────┘
+  
+  Step 3: Softmax (row-wise)
+    ┌───────────────────────────┐
+    │ 0.38  │ 0.31 │ 0.31 │    ← pos1: 38% to itself, 31% to others
+    │ 0.32  │ 0.39 │ 0.29 │    ← pos2: 39% to itself
+    │ 0.30  │ 0.31 │ 0.39 │    ← pos3: 39% to itself
+    └───────────────────────────┘
+    Each row sums to 1.0.
+  
+  Step 4: Output = Weights × V
+    ┌─────────────────────┐
+    │ 0.14  │ 0.33 │ ...  │    ← each output is a weighted 
+    │ 0.15  │ 0.33 │ ...  │       combination of all inputs
+    │ 0.14  │ 0.33 │ ...  │
+    └─────────────────────┘
+  
+  Interpretation: each output position now contains information
+  from ALL input positions, weighted by relevance.
+  
+  REAL models use dₖ = 64-128, not 4. The matrix is much larger.</code></pre></div>
+
+<h2>105.3 Self-Attention — The Core Innovation</h2>
+
+<h3>What Makes Self-Attention Special</h3>
+<p>In <strong>self-attention</strong>, Q, K, and V all come from the SAME input sequence. Each position "looks at" every other position to build a context-aware representation. This is the key difference from RNNs: instead of compressing the past into a hidden state, the model can directly access any past (or future!) position.</p>
+
+<div class="code-block"><pre><code>  Self-attention visualization:
+  
+  Input sequence: [RPM_t1, RPM_t2, RPM_t3, RPM_t4, RPM_t5]
+  
+  Output for position t₃:
+    RPM_t₃_out = w₁ × RPM_t₁ + w₂ × RPM_t₂ + w₃ × RPM_t₃ 
+                + w₄ × RPM_t₄ + w₅ × RPM_t₅
+  
+  Where weights w₁...w₅ are LEARNED based on the content.
+  
+  If the model learns that RPM changes at t₂ are predictive of
+  RPM at t₃, it will assign high weight w₂.
+  
+  The attention pattern tells us WHAT the model considers important:
+  ──────────────────────────────────────────────────────────────
+  
+  Attention pattern examples:
+  
+  Diagonal (each attends to itself):
+    ██░░░░
+    ░░██░░    → Each position only cares about itself
+    ░░░░██      (useless — no context sharing)
+  
+  Full (all attend to all):
+    ██████
+    ██████    → Complete mixing of information
+    ██████      (typical for deep layers)
+  
+  Local (attend to neighbors):
+    ███░░░
+    █████░    → Each position looks at 2-3 neighbors
+    ░█████      (like a CNN with large kernel)
+  
+  Sparse (attend to specific positions):
+    █░░░█░
+    ░█░░░█    → Each position picks 1-2 specific positions
+    █░█░░░      (efficient for very long sequences)</code></pre></div>
+
+<h2>105.4 Multi-Head Attention — Looking at Different Things</h2>
+
+<h3>Why One Attention Pattern Is Not Enough</h3>
+<p>In engine calibration, different relationships operate simultaneously and independently:</p>
+<ul>
+<li><strong>One attention head</strong> might learn: "torque depends most on spark timing at the same time step" (diagonal attention)</li>
+<li><strong>Another head</strong> might learn: "exhaust temperature depends on spark timing from 5 seconds ago" (offset attention)</li>
+<li><strong>Another head</strong> might learn: "NOx depends on lambda from the past 3 seconds" (local attention)</li>
+</ul>
+<p>Multi-head attention runs multiple attention operations in parallel, each with different learned Q, K, V projections, allowing the model to capture different types of relationships simultaneously.</p>
+
+<div class="code-block"><pre><code>  Multi-Head Attention:
+  
+  Instead of one attention function with d_model inputs:
+    head₁ = Attention(Q₁, K₁, V₁)  — captures relationship type A
+    head₂ = Attention(Q₂, K₂, V₂)  — captures relationship type B
+    head₃ = Attention(Q₃, K₃, V₃)  — captures relationship type C
+    ...
+    headₕ = Attention(Qₕ, Kₕ, Vₕ)  — captures relationship type H
+  
+  Each head operates on projected subspaces of dimension dₖ = d_model / h:
+    Qᵢ = X × Wqᵢ    where Wqᵢ shape = (d_model, dₖ)
+    Kᵢ = X × Wkᵢ    where Wkᵢ shape = (d_model, dₖ)
+    Vᵢ = X × Wvᵢ    where Wvᵢ shape = (d_model, dᵥ)
+  
+  Then all heads are concatenated and projected back:
+    MultiHead(Q, K, V) = Concat(head₁, ..., headₕ) × Wo
+    where Wo shape = (h × dᵥ, d_model)
+  
+  Typical values:
+    h  = 8 heads
+    dₖ = 64 (d_model / h = 512 / 8)
+    dᵥ = 64 (same as dₖ typically)
+    d_model = 512 (base Transformer)
+  
+  Total parameter count of multi-head attention:
+    Wq: d_model × dₖ × h = 512 × 64 × 8 = 262,144
+    Wk: same as Wq                          = 262,144
+    Wv: same as Wq                          = 262,144
+    Wo: (h × dᵥ) × d_model = 512 × 512      = 262,144
+    Total ≈ 1 million parameters (tiny! See why Transformers scale?)</code></pre></div>
+
+<div class="note-box"><strong>Why multi-head works:</strong> Each head's Wq, Wk, Wv matrices are randomly initialized and learn DIFFERENT projections during training. This forces each head to specialize. In practice, some heads learn local patterns (attend to nearby positions), some learn global patterns (attend to far positions), and some learn semantic relationships (attend to positions with related content).</div>
+
+<h2>105.5 Positional Encoding — Giving the Model a Sense of Order</h2>
+
+<h3>The Problem: Permutation Invariance</h3>
+<p>Self-attention is permutation-invariant — it treats the input as a SET, not a SEQUENCE. "RPM=800 then RPM=2000" produces the same attention output as "RPM=2000 then RPM=800" if the values are swapped. But order matters critically in engine data: cause precedes effect, spark happens before combustion, injection happens before exhaust.</p>
+
+<p><strong>Positional encoding</strong> adds information about the position of each element in the sequence, allowing the model to use order information.</p>
+
+<div class="code-block"><pre><code>  Sinusoidal Positional Encoding (original Transformer):
+  
+  PE(pos, 2i)   = sin(pos / 10000^(2i / d_model))
+  PE(pos, 2i+1) = cos(pos / 10000^(2i / d_model))
+  
+  Where:
+    pos = position in the sequence (0, 1, 2, ...)
+    i   = dimension index (0, 1, 2, ..., d_model/2)
+    d_model = model dimension (e.g., 512)
+  
+  Why sinusoidal?
+  ──────────────
+  1. Each dimension has a different frequency
+     - Low dimensions (small i): high frequency (change rapidly with position)
+     - High dimensions (large i): low frequency (change slowly with position)
+  
+  2. The encoding is DETERMINISTIC — no learned parameters
+     - Can generalize to sequence lengths not seen during training
+  
+  3. The encoding has linear relationships
+     - PE(pos + k) can be expressed as a linear function of PE(pos)
+     - The model can learn to attend to "relative positions" easily
+  
+  Visualization of position encoding:
+  ─────────────────────────────────
+  Dimension 0 (fastest):
+    Position: 0  ──"──"──"──"──"──"──"──"──"──"─→
+    Value:    sin(pos / 10000^0) = sin(pos)
+    → oscillates every 2π ≈ 6.3 positions
+  
+  Dimension 128 (slowest for d_model=512):
+    Position: 0  ───────────────────"───"───"───"───
+    Value:    sin(pos / 10000^(128/512)) = sin(pos / 10000^0.25)
+    → oscillates every 2π × 10 ≈ 63 positions
+  
+  Together: the encoding creates a UNIQUE fingerprint for each position.
+  The model learns to decode position from this fingerprint.</code></pre></div>
+
+<h3>Learned Positional Encoding</h3>
+<p>Many modern Transformers (BERT, GPT) use <strong>learned</strong> positional embeddings instead of sinusoidal. Each position gets a learnable vector. This is more flexible but cannot extrapolate to longer sequences than seen during training.</p>
+
+<div class="code-block"><pre><code>  Learned positional encoding:
+  
+  PE = Embedding(max_seq_len, d_model)
+  
+  Each position 0, 1, 2, ..., max_seq_len-1 has its OWN learnable vector.
+  The vectors are updated during training via backpropagation.
+  
+  Trade-off:
+  ─────────
+  Sinusoidal:   + Extrapolates to unseen lengths
+                - Fixed, cannot adapt to data
+  Learned:      + Adapts to the specific data distribution
+                - Cannot handle sequences longer than training max</code></pre></div>
+
+<h2>105.6 The Full Transformer Architecture</h2>
+
+<h3>Encoder-Decoder Structure</h3>
+
+<div class="code-block"><pre><code>  Full Transformer architecture (original — for sequence-to-sequence tasks):
+  
+  ┌───────────────────┐      ┌───────────────────┐
+  │    ENCODER        │      │    DECODER        │
+  │  (stack of N)     │      │  (stack of N)     │
+  │                   │      │                   │
+  │ ┌─────────────┐   │      │ ┌─────────────┐   │
+  │ │ Add & Norm  │   │      │ │ Add & Norm  │   │
+  │ │   (Layer)   │   │      │ │   (Layer)   │   │
+  │ └──────┬──────┘   │      │ └──────┬──────┘   │
+  │        │          │      │        │          │
+  │ ┌──────┴──────┐   │      │ ┌──────┴──────┐   │
+  │ │  Feed-     │   │      │ │  Feed-     │   │
+  │ │  Forward   │   │      │ │  Forward   │   │
+  │ │  (MLP)     │   │      │ │  (MLP)     │   │
+  │ └──────┬──────┘   │      │ └──────┬──────┘   │
+  │        │          │      │        │          │
+  │ ┌──────┴──────┐   │      │ ┌──────┴──────┐   │
+  │ │ Add & Norm  │   │      │ │ Add & Norm  │   │
+  │ │   (Layer)   │   │      │ │   (Layer)   │   │
+  │ └──────┬──────┘   │      │ └──────┬──────┘   │
+  │        │          │      │        │          │
+  │ ┌──────┴──────┐   │      │ ┌──────┴──────┐   │
+  │ │ Multi-Head  │   │      │ │ Multi-Head  │   │
+  │ │ Self-Attn   │   │      │ │ Cross-Attn  │   │
+  │ └──────┬──────┘   │      │ └──────┬──────┘   │
+  │        │          │      │        │          │
+  │ ┌──────┴──────┐   │      │ ┌──────┴──────┐   │
+  │ │  Position   │   │      │ │ Add & Norm  │   │
+  │ │  Encoding   │   │      │ └──────┬──────┘   │
+  │ └──────┬──────┘   │      │        │          │
+  │        │          │      │ ┌──────┴──────┐   │
+  │    Input          │      │ │ Masked      │   │
+  │    Embedding      │      │ │ Multi-Head  │   │
+  │                   │      │ │ Self-Attn   │   │
+  └───────────────────┘      │ └──────┬──────┘   │
+                              │        │          │
+                              │ ┌──────┴──────┐   │
+                              │ │  Position   │   │
+                              │ │  Encoding   │   │
+                              │ └──────┬──────┘   │
+                              │        │          │
+                              │    Output         │
+                              │    Embedding      │
+                              └───────────────────┘
+  
+  N = 6 (original Transformer)
+  d_model = 512
+  d_ff = 2048 (feed-forward inner dimension)
+  h = 8 attention heads
+  Total parameters ≈ 65 million (base Transformer)</code></pre></div>
+
+<h3>Encoder Block — Detailed View</h3>
+
+<div class="code-block"><pre><code>  Each encoder layer has two sub-layers:
+  
+  1. Multi-Head Self-Attention
+     Input → LayerNorm → MultiHead(Q,K,V) → Residual + Input → Output₁
+     
+     - LayerNorm: normalizes across features (mean=0, variance=1)
+       Prevents activations from growing too large
+       γ × (x - μ) / σ + β  (learnable scale γ and shift β)
+     
+     - MultiHead: as described in section 105.4
+     
+     - Residual connection: Output = LayerNorm(Input + Attention)
+       "Highway" that allows gradients to flow directly
+       Essential for training deep (6+ layer) networks
+       Prevents vanishing gradients
+  
+  2. Feed-Forward Network (MLP)
+     Input → LayerNorm → Linear(d_model → d_ff) → ReLU → Linear(d_ff → d_model) → Residual + Input → Output₂
+     
+     - Two linear layers with a ReLU activation
+     - Inner dimension d_ff = 4 × d_model (typically 2048 for d_model=512)
+     - Each position is processed independently (same MLP, different content)
+     - This is where the model "thinks" about the attended information
+  
+  Full encoder layer:
+    x₁ = LayerNorm(x + MultiHeadSelfAttention(x))
+    x₂ = LayerNorm(x₁ + FFN(x₁))
+    
+    Output shape: (sequence_length, d_model) — same as input</code></pre></div>
+
+<h3>Decoder Block — Generating Output Sequences</h3>
+
+<div class="code-block"><pre><code>  Each decoder layer has THREE sub-layers:
+  
+  1. Masked Multi-Head Self-Attention
+     Same as encoder self-attention, but with MASKING.
+     The mask prevents position i from attending to positions > i.
+     This ensures the model can only use PAST outputs when predicting
+     the next output — it cannot "cheat" by looking at future tokens.
+     
+     Mask: Upper triangular matrix with -∞
+     ┌─────────────────┐
+     │ 0   -∞   -∞  -∞ │
+     │ 0    0   -∞  -∞ │    Position 3 can attend to 
+     │ 0    0    0  -∞ │    positions 1, 2, 3 but NOT 4
+     │ 0    0    0   0 │
+     └─────────────────┘
+  
+  2. Cross-Attention (Encoder-Decoder Attention)
+     Q = decoder hidden state (from masked self-attention)
+     K = encoder output
+     V = encoder output
+     
+     This is how the decoder "reads" the encoder's output.
+     Each decoder position can attend to ALL encoder positions
+     (no masking in cross-attention).
+     
+     Connection: The encoder processes the input sequence once.
+     The decoder generates each output step by attending to the 
+     encoder's representation of the entire input.
+  
+  3. Feed-Forward Network
+     Same as encoder FFN.
+  
+  For time series forecasting (no decoder needed):
+    - Use only the encoder stack
+    - Add a regression head on top (linear layer: d_model → 1)
+    - This is called an "encoder-only" Transformer
+    - Examples: BERT-style models for time series</code></pre></div>
+
+<h3>Layer Normalization — Why It Is Essential</h3>
+
+<div class="code-block"><pre><code>  Layer Normalization:
+  
+  LayerNorm(x) = γ × (x - μ) / √(σ² + ε) + β
+  
+  Where:
+    μ = mean of all features in this layer (for this sample)
+    σ = standard deviation of all features
+    ε = small constant (1e-5) for numerical stability
+    γ = learnable scale parameter (initialized to 1)
+    β = learnable shift parameter (initialized to 0)
+  
+  Why LayerNorm and not BatchNorm?
+  ─────────────────────────────────
+  - BatchNorm normalizes across the BATCH dimension
+    → Bad for Transformers: sequences have different lengths,
+      and batch statistics are unstable during online learning
+  - LayerNorm normalizes across the FEATURE dimension
+    → Works for any sequence length, any batch size
+    → Stable during both training and inference
+  
+  Effect of LayerNorm:
+  ───────────────────
+  Without LayerNorm, activations grow with each layer:
+    Layer 1: mean=0.2, Layer 2: mean=0.8, Layer 3: mean=2.4...
+    → Exploding activations → NaN loss
+  
+  With LayerNorm:
+    Every layer's output has mean=0, variance=1 (before γ,β scaling)
+    → Stable training, allows much deeper networks
+  
+  In Transformers: LayerNorm is applied BEFORE each sub-layer
+  (Pre-LN, which is more stable than Post-LN used in the original paper)</code></pre></div>
+
+<h2>105.7 Training Transformers — Special Considerations</h2>
+
+<h3>Key Differences from Training RNNs or CNNs</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Aspect</th><th>Transformer</th><th>RNN/LSTM</th><th>Why</th></tr>
+<tr><td><strong>Learning rate</strong></td><td>Lower (1e-4 to 3e-4)</td><td>Higher (1e-3 to 1e-2)</td><td>Transformers are sensitive to large updates. The "no warmup" rule: use linear warmup + decay schedule.</td></tr>
+<tr><td><strong>Optimizer</strong></td><td>Adam (β₁=0.9, β₂=0.98, ε=1e-9)</td><td>Adam or SGD</td><td>β₂=0.98 (higher than default 0.999) because attention gradients are sparse.</td></tr>
+<tr><td><strong>Warmup steps</strong></td><td>4000 (original) or 10% of training</td><td>Not needed</td><td>Prevents attention weights from collapsing to uniform distribution early in training.</td></tr>
+<tr><td><strong>Weight decay</strong></td><td>0.01-0.1</td><td>Often 0</td><td>Prevents overfitting in large models.</td></tr>
+<tr><td><strong>Dropout</strong></td><td>0.1-0.2 (on attention weights + FFN)</td><td>0.2-0.5</td><td>Lower dropout than RNNs because attention provides inherent regularization.</td></tr>
+<tr><td><strong>Gradient clipping</strong></td><td>1.0 (gradient norm)</td><td>Often needed</td><td>Still important despite LayerNorm. Prevents rare extreme attention weights from causing gradient spikes.</td></tr>
+<tr><td><strong>Batch size</strong></td><td>Large (64-1024 sequences)</td><td>Small (16-64)</td><td>Transformers need large batches for stable attention statistics.</td></tr>
+</table></div>
+
+<h3>Learning Rate Schedule — Cosine with Warmup</h3>
+
+<div class="code-block"><pre><code>  Learning rate schedule for Transformer training:
+  
+  lr = d_model^(-0.5) × min(step^(-0.5), step × warmup^(-1.5))
+  
+      lr
+      ↑
+      │        ╱
+      │      ╱    (linear warmup)
+      │    ╱
+      │  ╱
+      │╱
+      └─────────────────────────────────────→ step
+           ↑
+       warmup_steps
+      (typically 4000)
+  
+  Intuition:
+  ──────────
+  - Warmup: gradually increase LR from 0 to peak
+    Allows attention patterns to stabilize before large updates
+  
+  - Decay: decrease LR as training progresses
+    Fine-tunes the learned representations
+  
+  - d_model^(-0.5): larger models need lower peak LR
+    d_model=512 → peak ≈ 2e-3
+    d_model=1024 → peak ≈ 7e-4</code></pre></div>
+
+<h3>Memory and Computational Complexity</h3>
+
+<div class="code-block"><pre><code>  Complexity comparison:
+  ──────────────────────
+  
+  Operation                Complexity per Layer   Sequential Ops   Max Path Length
+  ──────────────────────────────────────────────────────────────────────────────
+  Self-Attention           O(n² × d)               O(1)              O(1)
+  Recurrent (RNN)          O(n × d²)               O(n)              O(n)
+  Convolutional            O(k × n × d)            O(1)              O(logₖ(n))
+  (where k = kernel size)
+  
+  n = sequence length
+  d = representation dimension
+  k = kernel size
+  
+  The O(n²) of self-attention is both the power and the curse:
+  
+  ──► POWER: every pair of positions directly connected in one step
+      → Maximum path length = 1 (best possible)
+      → No information loss over long distances
+  
+  ──► CURSE: memory scales as O(n²)
+      → n=100:   10,000 attention weights  (fine)
+      → n=1000:  1,000,000 attention weights (manageable)
+      → n=10000: 100,000,000 attention weights (too large!)
+  
+  For calibration time series (n=1800 for WLTC at 1 Hz):
+    Transformer with n=1800 → 3.24M attention weights per head
+    With 8 heads and 6 layers → 155M weights just for attention
+    Total model: 65M + 155M = 220M parameters (large but feasible)
+    
+  For raw engine data (n=180000 at 100 Hz):
+    O(n²) is impossible → need efficient attention variants:
+    - Informer: ProbSparse attention O(n log n)
+    - Linformer: linear attention O(n)
+    - Reformer: LSH attention O(n log n)</code></pre></div>
+
+<h2>105.8 Transformer Variants for Time Series and Engineering</h2>
+
+<h3>Encoder-Only Transformers for Forecasting</h3>
+<p>For time series forecasting (predicting future values from past values), the decoder is unnecessary. An encoder-only Transformer with a regression head is used:</p>
+
+<div class="code-block"><pre><code>  Time Series Transformer (encoder-only):
+  
+  Input: [x_t-n, ..., x_t-2, x_t-1]  (n past time steps)
+  
+     ┌─────────────────────────────────────┐
+     │         Transformer Encoder         │
+     │      (stack of self-attention +     │
+     │            feed-forward)            │
+     └─────────────────────────────────────┘
+                      │
+              ┌───────┴───────┐
+              │   Regression  │
+              │     Head      │
+              │ (Linear layer)│
+              └───────┬───────┘
+                      │
+  Output: [x_t+1, x_t+2, ..., x_t+h]  (h future steps)
+  
+  Key adaptation for time series:
+  ──────────────────────────────
+  1. Input embedding: project each time step's features to d_model
+     (typically a linear layer: n_features → d_model)
+  
+  2. Time features: add position encoding + temporal features
+     (hour of day, day of week, engine cycle number)
+  
+  3. Output: linear projection from d_model to forecast horizon
+  
+  4. Loss: MAE or MSE between predicted and actual future values</code></pre></div>
+
+<h3>Informer — Efficient Transformer for Long Sequences</h3>
+<p>The Informer (2021, Zhou et al.) addresses the O(n²) limitation for long time series. It is the most practical Transformer variant for calibration applications where sequence lengths can reach 1800+ steps (full WLTC at 1 Hz).</p>
+
+<div class="code-block"><pre><code>  Informer innovations:
+  
+  1. ProbSparse Self-Attention — O(n log n)
+     ─────────────────────────
+     Observation: Only a few attention dot-product pairs contribute
+     significantly. Most pairs have near-zero attention.
+     
+     Standard: compute ALL n² dot products → O(n²)
+     ProbSparse: identify the TOP-u most "active" queries using 
+       KL-divergence approximation, compute only those → O(n log n)
+     
+     The query sparsity score:
+       M(qᵢ, K) = ln(Σⱼ exp(qᵢ × kⱼᵀ / √d)) - (1/n) × Σⱼ(qᵢ × kⱼᵀ / √d)
+     
+     Higher M = more "active" query (attends to many diverse keys)
+     Lower M = uniform attention (can be approximated)
+     
+     Only top 25% of queries are computed in full.
+     Rest are approximated by uniform distribution.
+  
+  2. Self-Attention Distilling
+     ──────────────────────────
+     Each encoder layer reduces sequence length by half using
+     1D convolutional pooling with stride 2.
+     
+     Layer 1: n = 1800
+     Layer 2: n = 900
+     Layer 3: n = 450
+     ...
+     
+     → Total complexity drops from O(n² × L) to O(n² + (n/2)² + ...)
+     → Approximately O(n²) instead of O(n² × L)
+  
+  3. Generative-Style Decoder
+     ────────────────────────
+     Instead of step-by-step prediction (slow), the Informer 
+     generates the entire forecast in ONE forward pass.
+     
+     Decoder input: [start token + zero padding for forecast horizon]
+     Decoder output: full forecast sequence
+     
+     → Forecasting speed: O(1) per prediction (vs O(h) for ARIMA)</code></pre></div>
+
+<div class="note-box"><strong>Calibration relevance:</strong> The Informer can process a complete WLTC (1800 seconds) with multiple signals (RPM, load, lambda, spark, temperatures) as a single input sequence. This enables end-to-end emission prediction across the full drive cycle. Training time is hours instead of days compared to LSTM. Memory footprint is manageable on a single GPU.</div>
+
+<h3>Other Important Variants</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Variant</th><th>Key Innovation</th><th>Complexity</th><th>Best For</th></tr>
+<tr><td><strong>Informer</strong></td><td>ProbSparse attention + distilling + generative decoder</td><td>O(n log n)</td><td>Long time series forecasting (WLTC, RDE drive cycles)</td></tr>
+<tr><td><strong>Autoformer</strong></td><td>Replaces attention with auto-correlation (series periodicity)</td><td>O(n log n)</td><td>Highly seasonal data (emission cycles, thermal cycles)</td></tr>
+<tr><td><strong>FEDformer</strong></td><td>Frequency-enhanced attention (Fourier basis)</td><td>O(n)</td><td>Signals with clear frequency content (vibration, knock)</td></tr>
+<tr><td><strong>PatchTST</strong></td><td>Divides time series into patches (sub-sequences), processes patches</td><td>O(n²/p²)</td><td>Long sequences where local patterns matter (p = patch size)</td></tr>
+<tr><td><strong>TimesNet</strong></td><td>Transforms 1D time series into 2D tensors (period × interval), uses 2D CNN</td><td>O(n)</td><td>Multi-periodic signals (engine cycles within drive cycles)</td></tr>
+<tr><td><strong>Reformer</strong></td><td>LSH (Locality-Sensitive Hashing) for approximate attention</td><td>O(n log n)</td><td>Extremely long sequences (100k+ steps — fleet data over months)</td></tr>
+</table></div>
+
+<h2>105.9 Position Encoding Beyond Sinusoidal — Advanced Methods</h2>
+
+<h3>Relative Position Encoding</h3>
+<p>For many time series tasks, what matters is not absolute position but <strong>relative distance</strong> — "the torque 3 steps ago is more relevant than the torque 10 steps ago." Relative position encoding replaces absolute positions with learned distances between positions.</p>
+
+<div class="code-block"><pre><code>  Relative position encoding:
+  
+  Instead of adding a position vector to each input:
+    xᵢ = xᵢ + PE(i)
+  
+  The attention score between position i and j depends on their 
+  RELATIVE distance (i - j):
+    
+    Score(i, j) = (Qᵢ × Kⱼᵀ + Qᵢ × R(i-j)ᵀ) / √dₖ
+    
+    Where R(i-j) is a learned embedding for distance (i - j)
+  
+  Advantages:
+  ───────────
+  - Invariant to sequence length (same relative patterns at any position)
+  - Better generalization to unseen sequence lengths
+  - Captures the intuition: "recent past matters more than distant past"
+  
+  In calibration terms:
+  - The effect of spark timing on torque is the same at position 100
+    as at position 1000 (it depends on relative time, not absolute cycle)
+  - Relative encoding captures this naturally</code></pre></div>
+
+<h3>Rotary Position Embedding (RoPE)</h3>
+<p>RoPE (2021) encodes position by rotating the query and key vectors by an angle proportional to position. It combines absolute position encoding (each position has a unique representation) with relative attention (the attention score naturally depends on relative distance).</p>
+
+<div class="code-block"><pre><code>  RoPE — Rotary Position Embedding:
+  
+  Instead of adding position to the input, RoPE rotates the 
+  query and key vectors in 2D subspaces:
+  
+    Q_rotated = R(θ, pos) × Q
+    K_rotated = R(θ, pos) × K
+    
+  Where R(θ, pos) is a rotation matrix:
+    ┌───────────────────┐
+    │ cos(pos·θᵢ)  -sin │
+    │ sin          cos  │ × rotation in 2D subspace i
+    └───────────────────┘
+  
+  Key property:
+    Q(pos_i) × K(pos_j)ᵀ depends ONLY on (i - j)
+    → Attention score naturally becomes relative!
+  
+  RoPE is used in:
+  - Llama, Mistral, GPT-NeoX (modern LLMs)
+  - Time Series Transformers that need relative position
+  - Models that need to extrapolate beyond training length</code></pre></div>
+
+<h2>105.10 Attention Visualization — Interpreting What the Model Learned</h2>
+
+<h3>Reading Attention Maps</h3>
+<p>One of the greatest advantages of Transformers is interpretability. The attention weights tell you exactly which parts of the input the model considers relevant for each output — no black box guessing.</p>
+
+<div class="code-block"><pre><code>  Attention map visualization for engine data:
+  
+  Example: Transformer trained to predict exhaust temperature
+  from [RPM, load, spark, lambda, coolant temp] over 100 time steps.
+  
+    ┌──────────────────────────────────────────────────┐
+    │  Head 3 — "spark-to-temperature delay"           │
+    │                                                  │
+    │        Attended Input Position                   │
+    │        ────────────────────                      │
+    │        1    25    50    75    100                │
+    │ Out 1  ■    □    □    □    □    ← only attends to self │
+    │ Out 25 □    ■    ■    □    □    ← attends to self + recent│
+    │ Out 50 □    □    ■    ■    ■    ← attends to local window │
+    │ Out 75 □    □    □    ■    ■                           │
+    │ Out 100□    □    □    □    ■                           │
+    │                                                  │
+    │   Pattern: DIAGONAL with local spread            │
+    │   → The model learns "temperature depends on     │
+    │      recent spark timing (last 5-10 steps)"      │
+    └──────────────────────────────────────────────────┘
+  
+    ┌──────────────────────────────────────────────────┐
+    │  Head 7 — "cold start memory"                    │
+    │                                                  │
+    │        Attended Input Position                   │
+    │        1    25    50    75    100                │
+    │ Out 1  ■    □    □    □    □                     │
+    │ Out 25 ■    □    □    □    □                     │
+    │ Out 50 ■    □    □    □    □                     │
+    │ Out 75 ■    □    □    □    □                     │
+    │ Out 100■    □    □    □    □                     │
+    │                                                  │
+    │   Pattern: ALL attend to position 1 (cold start) │
+    │   → The model learned that cold start conditions │
+    │      affect the ENTIRE drive cycle               │
+    └──────────────────────────────────────────────────┘
+  
+  Interpreting attention helps calibration engineers:
+  1. Verify the model learned physically correct relationships
+  2. Detect spurious correlations (model attending to wrong inputs)
+  3. Understand which sensors matter most for each prediction
+  4. Build trust in the model's predictions</code></pre></div>
+
+<h2>105.11 Transformers vs Other Architectures for Calibration</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Architecture</th><th>Strengths</th><th>Weaknesses</th><th>Best Calibration Use</th></tr>
+<tr><td><strong>LSTM/GRU</strong></td><td>Efficient for short sequences (&lt;200 steps). Low memory. Well-understood. Easy to train on small data.</td><td>Sequential (slow training). Forgets long-range dependencies. Single direction (no future context).</td><td>Real-time ECU inference where memory is limited. Short-horizon prediction (1-10 steps ahead). Simple dynamic models.</td></tr>
+<tr><td><strong>1D CNN</strong></td><td>Fastest inference. Parallelizable. Low memory. Works well for local patterns.</td><td>Limited receptive field (need many layers for long range). No global context. Struggles with variable-length dependencies.</td><td>Knock detection (very short, local signal). Real-time sensor filtering. On-ECU deployment (200 µs inference).</td></tr>
+<tr><td><strong>Transformer</strong></td><td>Best long-range dependencies. Fully parallel training. Global context at every layer. Interpretable (attention maps). Scales with data.</td><td>O(n²) memory for long sequences. Large model (too big for current ECUs). Needs more data than LSTM/CNN. Sensitive to training hyperparameters.</td><td>Offline analysis (full drive cycle prediction). Fleet data analysis. Pre-training for fine-tuning to specific engines. Multi-signal fusion.</td></tr>
+<tr><td><strong>Informer</strong></td><td>O(n log n) complexity. Handles 10k+ step sequences. Generative forecasting (one-shot).</td><td>More complex implementation. Less community adoption. Newer — fewer proven applications.</td><td>Long-horizon emission prediction over full RDE cycles. Fleet-wide monitoring with daily/weekly sequences.</td></tr>
+<tr><td><strong>TCN</strong></td><td>Causal (no future leakage). Parallel training. Stable gradients. Smaller than Transformer.</td><td>Still limited receptive field vs Transformer. Less flexible for variable-length dependencies.</td><td>Real-time prediction where causality matters. Good balance of performance and efficiency.</td></tr>
+</table></div>
+
+<div class="qa-pair">
+<h3>Which should I use for my calibration task?</h3>
+<p><strong>For real-time ECU deployment:</strong> 1D CNN (if local features suffice) or TCN (if moderate range needed). Transformers are too large for current ECUs.</p>
+<p><strong>For offline analysis:</strong> Transformer (if long-range dependencies matter and sequence length &lt; 2000) or Informer (if longer).</p>
+<p><strong>For hybrid (offline train, on-ECU deploy):</strong> Train a Transformer offline, then distill it into a smaller TCN or CNN for deployment. The Transformer teacher captures long-range patterns; the student network learns to approximate them efficiently.</p>
+<p><strong>When in doubt, start with a simple model (LSTM or TCN) and only move to Transformer if the simple model cannot capture the necessary dependencies.</strong></p>
+</div>
+
+<h2>105.12 Practical Example — Predicting Catalyst Temperature with a Transformer</h2>
+
+<div class="code-block"><pre><code>  Problem: Predict catalyst front temperature 10 seconds ahead
+  using past 60 seconds of engine data.
+  
+  Data: [RPM, load, spark_adv, lambda, coolant_temp, airflow]
+  sampled at 10 Hz → 600 time steps input, 100 steps output
+  
+  Model architecture:
+  ─────────────────
+  
+  Encoder-only Transformer:
+  
+  1. Input projection: Linear(6 → d_model=128)
+     Projects 6 engine signals to 128-dim embedding
+  
+  2. Positional encoding: Sinusoidal (PE for 600 positions)
+  
+  3. Transformer encoder: 4 layers, 4 heads, d_ff=512
+  
+     Layer 1: MultiHead(d_model=128, h=4, dₖ=32) + FFN(128→512→128)
+     Layer 2: MultiHead(d_model=128, h=4, dₖ=32) + FFN(128→512→128)
+     Layer 3: MultiHead(d_model=128, h=4, dₖ=32) + FFN(128→512→128)
+     Layer 4: MultiHead(d_model=128, h=4, dₖ=32) + FFN(128→512→128)
+  
+  4. Output head: Linear(128 → 100)
+     Predicts 100 future time steps (10 seconds at 10 Hz)
+  
+  Total parameters:
+    Input projection:    6 × 128 = 768
+    Positional encoding: 0 (sinusoidal, no learned params)
+    4× Attention layers: 4 × (4 × 3 × 128 × 32 + 4 × 32 × 128) ≈ 262k
+    4× FFN layers:       4 × (2 × 128 × 512) ≈ 524k
+    Output head:         128 × 100 = 12,800
+    Total: ≈ 800k parameters (tiny Transformer!)
+  
+  Training:
+    Loss: Huber loss (robust to outliers in temperature data)
+    Optimizer: AdamW (lr=1e-4, weight_decay=0.01)
+    Batch size: 32 sequences
+    Warmup: 1000 steps
+    Total epochs: 50
+  
+  Expected performance:
+    - RMSE: 8-12°C (vs 15-20°C for LSTM, 25-30°C for ARIMA)
+    - Training time: 30 min on single GPU (vs 2 hr for LSTM)
+    - Inference: 5 ms per prediction (not real-time capable on ECU)
+  
+  Attention interpretation:
+    - Head 1: attends to spark advance 5-15 seconds ago (thermal inertia)
+    - Head 2: attends to lambda transitions (exothermic reactions)
+    - Head 3: attends to coolant temperature (heat soak)
+    - Head 4: attends to airflow changes (convective heat transfer)</code></pre></div>
+
+<h2>105.13 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<ul>
+<li><strong>The Transformer replaces recurrence with attention:</strong> instead of processing sequences step-by-step (RNN/LSTM), it processes all positions in parallel using self-attention. This enables 10-100× faster training and direct connections between any positions.</li>
+<li><strong>Scaled dot-product attention is the core operation:</strong> Attention(Q,K,V) = softmax(QKᵀ/√dₖ)V. Queries "ask" what to look for, keys "describe" what each position contains, values "provide" the content. The scaling factor √dₖ prevents vanishing gradients in the softmax.</li>
+<li><strong>Multi-head attention learns multiple relationship types:</strong> each head learns different Q, K, V projections, allowing the model to capture different patterns simultaneously — local dependencies in one head, long-range in another, semantic relationships in a third.</li>
+<li><strong>Positional encoding gives the model a sense of order:</strong> sinusoidal encoding creates unique fingerprints for each position using sine/cosine functions at different frequencies. Relative position encoding and RoPE improve generalization by focusing on distance rather than absolute position.</li>
+<li><strong>The Transformer trades O(n²) memory for O(1) path length:</strong> self-attention's quadratic complexity is both its power (every position directly connects to every other) and its limitation (sequence length must be managed). For n &gt; 2000, use efficient variants like Informer.</li>
+<li><strong>For calibration tasks, encoder-only Transformers are most relevant:</strong> time series forecasting uses the encoder to process past data and a regression head to predict future values. The decoder is only needed for sequence-to-sequence generation.</li>
+<li><strong>Transformers are not yet deployable on ECUs:</strong> with 100k+ parameters and O(n²) memory, they are too large for current production ECUs. Use offline training with distillation to a smaller TCN/CNN for deployment, or use them for offline analysis only.</li>
+<li><strong>Attention maps provide built-in interpretability:</strong> visualizing which past timesteps the model attends to reveals physically meaningful relationships. This helps calibration engineers verify that the model learned correct physics, not spurious correlations.</li>
+<li><strong>Start simple, escalate only when needed:</strong> LSTM or TCN is often sufficient for short-horizon prediction (< 10 steps ahead). Move to Transformer or Informer only when the task requires long-range dependencies (> 100 steps) or when training speed is critical.</li>
+</ul>
+</div>
+
+</div>

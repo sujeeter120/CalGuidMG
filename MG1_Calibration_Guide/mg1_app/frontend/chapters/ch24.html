@@ -1,0 +1,80 @@
+<div class="chapter" data-chapter="24">
+<h1 id="ch24" data-chapter="24" class="chapter-heading">24. Hybrid &amp; 48V Integration</h1>
+<p>MG1 is designed for integration with hybrid powertrains, including 48V mild hybrid (MHEV), full hybrid (HEV), and plug-in hybrid (PHEV) architectures. The torque structure in MG1 natively supports hybrid torque arbitration, allowing seamless coordination between the internal combustion engine and electric machine(s).</p>
+<h2>24.1 Hybrid Architecture Support in MG1</h2>
+<div class="table-wrap"><table><tr><th>Hybrid Type</th><th>Voltage</th><th>Electric Machine</th><th>MG1 Integration Level</th></tr>
+<tr><td>48V MHEV (P0)</td><td>48V</td><td>BSG (Belt Starter Generator) via belt drive</td><td>Low: torque assist via additional torque request in TQMG. Stop-start coordination.</td></tr>
+<tr><td>48V MHEV (P2)</td><td>48V</td><td>e-machine between engine and transmission (clutch-isolated)</td><td>Medium: electric torque replaces engine torque in TQMG. Electric launch, sailing, boost.</td></tr>
+<tr><td>48V MHEV (P4)</td><td>48V</td><td>e-machine on rear axle</td><td>Medium: torque vectoring + electric boost. TQMG coordinates front/rear torque split.</td></tr>
+<tr><td>HEV (P2.5)</td><td>200-400V</td><td>e-machine integrated in transmission (e.g., Hyundai/Kia TMED)</td><td>High: full torque split. MG1 torque structure supports blended torque request from HCU.</td></tr>
+<tr><td>PHEV (P2/P3)</td><td>300-400V</td><td>High-power e-machine (50-150 kW)</td><td>High: electric-only driving, blended torque, regenerative braking. MG1 supports EV mode via ICE disconnect clutch.</td></tr></table></div>
+<h2>24.2 Hybrid Torque Arbitration</h2>
+<p>MG1 TQMG module receives torque requests from the Hybrid Control Unit (HCU) via CAN/FlexRay. <span class="cal-note"><strong>KFHYB_TQ_ICE_MAX:</strong> MG1 does not split torque — the HCU sends an ICE torque target, and MG1 limits it against internal constraints. Always validate that KFHYB_TQ_ICE_MAX does not create a torque deadband between ICE and e-machine handover.</span> The torque arbitration logic coordinates engine and electric machine torque to meet the driver demand:</p>
+<div class="code-block"><pre><code>  Hybrid torque arbitration:
+  Total torque request = Driver torque + ACC/ADAS + ESP/TC + Transmission
+  HCU splits total request:
+    ICE_target = HCU_ICE_request (via CAN to MG1)
+    EM_target = HCU_EM_request (via CAN to inverter)
+  MG1 receives ICE_target and:
+    1. Limits ICE_target to MG1 internal limits (KFMIOP, MDMAXNMOT, etc.)
+    2. Adds start/stop coordination (ICM_START, ICM_STOP requests from HCU)
+    3. Provides engine status feedback (ready for start, torque available, etc.)
+    4. Monitors actual torque vs HCU_request for safety and diagnostic purposes
+  Hybrid-specific MG1 parameters:
+    KFHYB_TQ_EM_MIN: minimum e-machine torque for coordinated control [Nm]
+    KFHYB_TQ_ICE_MAX: maximum ICE torque request from HCU [%]
+    KFHYB_START_SPD: minimum engine speed for HCU engagement [RPM]</code></pre></div>
+<h2>24.3 48V MHEV Calibration Considerations</h2>
+<div class="table-wrap"><table><tr><th>Function</th><th>MG1 Calibration Parameter</th><th>Description</th></tr>
+<tr><td>Belt Starter Generator (BSG) start</td><td>KFHYB_BSG_START</td><td>BSG-assisted engine start: BSG spins engine to 600-800 RPM before first injection. Faster and quieter than conventional starter. Calibration: target RPM, fuel injection timing relative to BSG engagement.</td></tr>
+<tr><td>Torque assist</td><td>KFHYB_BSG_ASSIST</td><td>During tip-in, BSG provides 5-15 Nm within 50ms while engine torque builds. Reduces perceived turbo lag. Calibration: assist torque magnitude [Nm] vs duration [s].</td></tr>
+<tr><td>Sailing / coasting</td><td>KFHYB_BSG_SAIL</td><td>At low load (&lt; 10% torque, speed &lt; 130 km/h), engine can decouple from driveline and shut off. MG1 stores ICE state for rapid restart. Calibration: KFHYB_SAIL_SPD_MAX, KFHYB_SAIL_SOC_MIN.</td></tr>
+<tr><td>Regenerative braking</td><td>KFHYB_BSG_RECUP</td><td>During deceleration, BSG recovers 3-10 kW. MG1 reduces DFCO activation speed to avoid conflict with regen. Calibration: KFHYB_RECUP_TQ_MAX [Nm], KFHYB_RECUP_BLEND rate [% per 10ms].</td></tr>
+<tr><td>Battery SOC management</td><td>KFHYB_SOC_TARGET</td><td>MG1 adjusts idle speed and alternator load based on 48V battery SOC. If SOC &lt; 30%, increase idle speed and reduce electrical load. If SOC &gt; 80%, reduce charging.</td></tr></table></div>
+<h2>24.4 Engine Start-Stop Coordination</h2>
+<p>Hybrid start-stop is more sophisticated than conventional start-stop. The e-machine spins the engine to starting speed while MG1 coordinates fuel injection and ignition:</p>
+<p><strong>Start fuel: </strong>KFHYB_START_FUEL: fuel injection start delay after BSG engagement [ms]. Typical: 100-300ms after engine reaches starting speed. Allows oil pressure to build before combustion.</p>
+<p><strong>Start spark: </strong>KFHYB_START_SPK: ignition angle during hybrid start [deg BTDC]. Similar to cold start but typically more advanced because engine is warm. Typical: 10-15 deg BTDC.</p>
+<p><strong>Torque handoff: </strong>KFHYB_START_TQ: torque target during hybrid start [Nm]. BSG provides initial torque, ICE builds torque to take over. Smooth handoff: KFHYB_START_BLEND: blend rate [Nm/cycle].</p>
+<p><strong>Stop fuel: </strong>KFHYB_STOP_FUEL: fuel cut timing during engine stop [ms before engine speed reaches 0]. Allows final combustion events without unburned HCs. Typical: cut fuel 200-500ms before stop.</p>
+<h2>24.5 Hybrid-Specific Thermal Management</h2>
+<p>Hybrid operation changes thermal behavior significantly. The engine may run less frequently or at different operating points, affecting CAT temperature management:</p>
+<p><strong>CAT temp model: </strong>KFHYB_CAT_TEMP_REF: reference catalyst temperature for hybrid operation [C]. Since the engine may not run continuously, the ECU maintains a thermal model of the catalyst even during engine-off phases.</p>
+<p><strong>CAT heating request: </strong>KFHYB_CAT_HEAT: if predicted CAT temperature drops below KFHYB_CAT_TLIGHT (typically 400C) and engine start is expected within KFHYB_START_WINDOW (30-120s), MG1 requests HCU to start the engine for CAT heating.</p>
+<p><strong>Oil temp: </strong>KFHYB_OIL_TEMP: oil temperature model for hybrid. Long engine-off periods allow oil to cool. MG1 uses KFHYB_OIL_TIME: oil cool-down time constant [minutes]. Affects friction model (MDVERL) and start calibration.</p>
+<h2>24.6 e-Machine Torque Accuracy Calibration</h2>
+<p>Hybrid torque accuracy is critical for drivability and torque monitoring. The e-machine torque must match the HCU request within tight tolerances, or the total torque delivered to the wheels may deviate from driver demand.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td>KFHYB_EM_TQ_ACC</td><td>e-machine torque accuracy limit [%]. Maximum deviation between requested and actual e-machine torque.</td><td>HCU logs EM_request vs EM_actual from inverter feedback. Target: &lt; 5% error. Calibrate tolerance threshold for torque monitoring.</td></tr>
+<tr><td>KFHYB_EM_TQ_DELAY</td><td>e-machine torque response delay [ms]. Time from torque request to actual torque delivery.</td><td>Measured from step torque request. Typical: 10-50ms for 48V BSG, 5-20ms for HV e-machines. Adjust torque blending rates to match.</td></tr>
+<tr><td>KFHYB_EM_TQ_RATE</td><td>e-machine torque ramp rate limit [Nm/s]. Maximum rate of torque change to prevent driveline oscillations.</td><td>Calibrate from vehicle testing. Typical: 500-2000 Nm/s. Higher for sport mode, lower for comfort.</td></tr>
+<tr><td>KFHYB_EM_TQ_OFFSET</td><td>e-machine zero-torque offset calibration [Nm]. Torque measured when zero torque is requested (drag torque).</td><td>Measured during coast-down at various speeds. Compensate offset in HCU torque request to TQMG.</td></tr>
+<tr><td>KFHYB_EM_TQ_FILTER</td><td>e-machine torque signal filter time constant [ms]. Low-pass filter on EM_actual signal received from inverter.</td><td>Typical: 20-100ms. Longer filter = smoother but slower torque monitoring response.</td></tr></table></div>
+<h2>24.7 Hybrid Torque Hole Compensation</h2>
+<p>During gear shifts in hybrid transmissions (DCT, automatic), torque interruption can cause a "torque hole" — a momentary reduction in wheel torque. MG1 coordinates with the HCU to fill this torque hole using the e-machine:</p>
+<p><strong>Pre-shift fill: </strong>KFHYB_SHIFT_PRETQ: pre-shift e-machine torque increase [Nm]. Before the shift, e-machine torque is increased to pre-load the driveline. Applied 100-300ms before shift start.</p>
+<p><strong>Shift hold: </strong>KFHYB_SHIFT_HOLD: e-machine torque hold during shift [Nm]. During the inertia phase of the shift, the e-machine holds torque while engine torque is reduced for gear change.</p>
+<p><strong>Post-shift blend: </strong>KFHYB_SHIFT_BLEND: torque blend rate after shift [Nm/cycle]. After gear engagement, engine torque ramps in and e-machine torque ramps out. Smooth handoff prevents shuffle.</p>
+<p><strong>Spark intervention: </strong>KFHYB_SHIFT_SPK: ignition intervention during shift. MG1 can retard spark during shift to reduce engine torque transient if e-machine cannot fully compensate.</p>
+<h2>24.8 HV Battery Thermal Management Interaction</h2>
+<p>High-voltage battery temperature affects available e-machine power and regenerative braking capacity. MG1 receives battery thermal status from the Battery Management System (BMS) and adjusts calibration accordingly:</p>
+<p><strong>Battery power limit: </strong>KFHYB_BAT_TQ_MAX: maximum e-machine torque available as a function of battery temperature and SOC. At low temperature (&lt; 0C), power limited. At high temperature (&gt; 45C), power derated.</p>
+<p><strong>Regen derating: </strong>KFHYB_BAT_RECUP_MAX: maximum regenerative torque as function of battery temperature. Cold battery cannot accept high regeneration current. KFHYB_RECUP_TQ_MAX is further limited by battery temp.</p>
+<p><strong>Battery heating: </strong>KFHYB_BAT_WARMUP: request to increase engine load for battery warming. If battery temperature &lt; KFHYB_BAT_WARM_TEMP (typically -10C), MG1 increases idle speed and/or load to generate more alternator/BSG output for battery heating.</p>
+<p><strong>Battery cooling: </strong>KFHYB_BAT_COOL: request for increased cooling load. If battery temperature &gt; 45C, MG1 may increase fan speed, reduce engine load, or request reduced regen to manage battery temperature.</p>
+<h2>24.9 Hybrid OBD Monitoring</h2>
+<p>Hybrid powertrains introduce new OBD monitoring requirements. MG1-specific hybrid OBD monitors include:</p>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Description</th><th>Calibration Parameters</th></tr>
+<tr><td>Torque monitoring with hybrid</td><td>Path 1-3 monitoring must account for e-machine torque. MG1 compares: Path1_torque + EM_torque vs Path2_torque + EM_torque vs Path3_torque.</td><td>KFHYB_MON_TQ_TOL: additional tolerance for hybrid mode [+/- %]. Wider tolerance during hybrid operation to account for EM torque estimation error.</td></tr>
+<tr><td>Engine-off catalyst monitoring</td><td>During extended EV mode, catalyst temperature drops. MG1 predicts CAT temp during engine-off and requests engine start if CAT cooling threatens light-off.</td><td>KFHYB_MON_CAT_TEMP: CAT temperature prediction model for engine-off. KFHYB_MON_CAT_TIME: maximum engine-off time before CAT temp drops below threshold [s].</td></tr>
+<tr><td>HCU-MG1 communication monitoring</td><td>Plausibility check on HCU torque requests. If ICE_request from HCU differs from what MG1 expects (based on driver demand + hybrid mode), DTC set.</td><td>KFHYB_MON_TQ_DELTA: maximum allowed deviation between HCU ICE_request and MG1 expected ICE torque [Nm]. KFHYB_MON_TQ_TIMEOUT: communication timeout [ms].</td></tr>
+<tr><td>Start-stop cycle counter</td><td>Monitors number of hybrid start-stop cycles. If start-stop frequency exceeds calibrated limit (indicating possible battery issue), DTC set.</td><td>KFHYB_MON_START_CNT: maximum starts per hour. KFHYB_MON_SOC_MIN: minimum SOC for start-stop enable. Prevents battery depletion.</td></tr>
+<tr><td>Regenerative braking monitor</td><td>Monitors regen torque vs expected regen from deceleration rate. If regen less than expected for given deceleration, friction brakes must compensate (monitor for brake system interface).</td><td>KFHYB_MON_RECUP_DELTA: expected vs actual regen torque tolerance [Nm].</td></tr></table></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch37 covers conventional (non-hybrid) start-stop calibration including enable/inhibit conditions (§37.2), stop sequence (§37.3), restart strategy (§37.4), and starter protection (§37.5). Hybrid start-stop (§24.4) uses e-machine assistance for faster/queter restarts whereas conventional start-stop relies on the starter motor alone — the restart strategy parameters differ significantly.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>HCU vs MG1 roles:</strong> HCU splits total torque between ICE and e-machine — MG1 only receives an ICE target and applies its internal limits via KFMIOP, MDMAXNMOT, etc.</li>
+<li><strong>Start-stop handoff:</strong> calibrate KFHYB_START_BLEND for smooth torque transition from e-machine to ICE over 10-20 cycles — abrupt handoff causes driveline shuffle.</li>
+<li><strong>CAT thermal management:</strong> during EV mode the catalyst cools — KFHYB_CAT_HEAT must request engine start before CAT drops below light-off temperature (typically 400°C).</li>
+<li><strong>e-machine torque accuracy:</strong> KFHYB_EM_TQ_ACC tolerance (typically &lt; 5%) directly affects total wheel torque accuracy — calibrate using inverter feedback logging.</li>
+</ul></div>
+</div>

@@ -1,0 +1,245 @@
+<div class="chapter" data-chapter="60">
+<h1 id="ch60" data-chapter="60" class="chapter-heading">60. Test Matrix: Calibration Verification &amp; Validation</h1>
+
+<p>This appendix provides a comprehensive test matrix for every MG1 module and sub-module. Each test case defines the verification procedure, acceptance criteria, required equipment, and source chapter. Use this matrix as a checklist during calibration development, gate reviews, and production release validation.</p>
+
+<p><strong>How to Use:</strong> Each test case is identified by a unique TC ID (e.g., TC-VECM-001). The matrix is organized by function group. Before any test, complete the prerequisite tests listed in the Reference chapter. Record all results with test ID, date, engineer, and ambient conditions. <span class="cal-note"><strong>TC IDs:</strong> always record the full test context (date, engineer, ambient conditions, engine serial number, calibration version) with every result. Incomplete records are considered non-compliant during certification audits</span></p>
+
+<h2>60.1 VECM — Torque Model</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-VECM-001</td><td>KFMIOP torque model validation</td><td>Stabilize 20 operating points (5 loads x 4 speeds). Record actual torque (torque flange) vs. KFMIOP predicted torque. Calculate RMSE.</td><td>RMSE &lt; 2% of MDNORM; max error &lt; 5% at any point; no systematic offset &gt; 1%</td><td>Torque flange, INCA, CAMEO</td><td>ch06</td></tr>
+<tr><td>TC-VECM-002</td><td>KFMIRL inverse model validation</td><td>For each KFMIOP validation point, verify KFMIRL(KFMIOP) maps back to within 2% of original air charge.</td><td>Round-trip error &lt; 2% air charge; monotonic in both directions</td><td>INCA, torque flange</td><td>ch06</td></tr>
+<tr><td>TC-VECM-003</td><td>Torque monitoring path (KFMIOP_MON)</td><td>Introduce deliberate KFMIOP_MON offset of +10%. Verify ECU enters torque monitoring limp mode within TQ_MON_TIMEOUT.</td><td>Limp mode activation within spec; diagnostic DTC set; torque reduction &gt; 50%</td><td>INCA, breakout box</td><td>ch07, ch30</td></tr>
+<tr><td>TC-VECM-004</td><td>Mechanical loss model (MDVERL)</td><td>Motored engine at 5 speeds (1000-6000 RPM) at 90 &deg;C coolant/oil. Measure friction torque via torque flange.</td><td>KFMDVERL matches measured friction within &plusmn;5%; friction extrapolation to &minus;20 &deg;C within &plusmn;15%</td><td>Torque flange, coolant conditioner</td><td>ch06</td></tr>
+<tr><td>TC-VECM-005</td><td>Efficiency model (ETAZW, ETALAM)</td><td>At 2000/4000 RPM / 10 bar, sweep spark from MBT &minus;15 to MBT +3 &deg;CA in 2 &deg; steps. Compare measured vs. predicted torque.</td><td>ETAZW accuracy &lt; 3% error; ETALAM accuracy &lt; 2% error; combined efficiency &lt; 4% error</td><td>Indicom, torque flange, INCA</td><td>ch06</td></tr>
+</table></div>
+
+<h2>60.2 TQMG — Torque Management</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-TQMG-001</td><td>Pedal map (KFPED) characterization</td><td>Sweep pedal 0-100% in 5% steps at 1500, 3000 RPM. Record actual torque delivery vs. KFPED requested torque.</td><td>Torque delivery within &plusmn;3% of pedal request; deadzone &lt; 3% pedal; full-load position &gt; 90% pedal</td><td>Pedal simulator, torque flange, INCA</td><td>ch49</td></tr>
+<tr><td>TC-TQMG-002</td><td>Driving mode switching (Normal/Sport/Eco)</td><td>Activate each driving mode at idle and 2000 RPM / 5 bar. Verify KFPED map switches within 100 ms and torque changes smoothly.</td><td>Mode switch &lt; 100 ms; torque step &lt; 3% overshoot; no perceptible delay</td><td>CAN stressor, INCA</td><td>ch49</td></tr>
+<tr><td>TC-TQMG-003</td><td>Torque arbitration (driver vs. ADAS/ESP)</td><td>With driver torque request at 50%, inject ESP torque reduction request (CAN message) for 5%, 20%, 50%. Verify TQMG arbitration selects minimum torque.</td><td>TQMG output = min(requests); ramp rate complies with KFTQ_RAMP; no torque spike at release</td><td>CAN stressor, INCA</td><td>ch50</td></tr>
+<tr><td>TC-TQMG-004</td><td>Torque limiter validation (by gear, temp)</td><td>Operate at gear 1, 3, 5 at WOT. Verify MDMAXGEAR limits torque as calibrated. Raise coolant to 110 &deg;C, verify KFTQ_THERM_RED active.</td><td>Torque limited to within &plusmn;2% of MDMAXGEAR target; thermal reduction latency &lt; 200 ms</td><td>Torque flange, CAN, INCA</td><td>ch06, ch56</td></tr>
+</table></div>
+
+<h2>60.3 ACHC — Air Charge Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-ACHC-001</td><td>Volumetric efficiency model (MDKCHRG)</td><td>Run 40-point DoE covering 1000-6000 RPM, 2-20 bar BMEP. Compare actual air mass (LFE) vs. RL_W from speed-density calculation.</td><td>RMSE &lt; 1.5% air charge; max error &lt; 3% at any point; no bias &gt; 1% across RPM range</td><td>LFE, INCA, CAMEO</td><td>ch08</td></tr>
+<tr><td>TC-ACHC-002</td><td>Throttle characteristic (KFTHR_KENN)</td><td>Motored sweep at 2000 RPM, throttle 5-100% in 2% steps. Record effective area vs. throttle angle. Fit KFTHR_KENN curve.</td><td>KFTHR_KENN accuracy &lt; 2% area; hysteresis &lt; 3%; return-to-default repeatable within 1%</td><td>Throttle breakout, pressure sensors, INCA</td><td>ch08, ch58</td></tr>
+<tr><td>TC-ACHC-003</td><td>MAF/HFM sensor linearization (KFH_AFM)</td><td>Compare MAF sensor output to LFE reference at 10 airflow points from idle to WOT. Adjust KFH_AFM linearization curve.</td><td>MAF error &lt; 2% vs. LFE after correction; no non-monotonic regions; zero-offset &lt; 0.5%</td><td>LFE, MAF breakout, INCA</td><td>ch08</td></tr>
+<tr><td>TC-ACHC-004</td><td>VVT influence on VE (KFVVT_CHRG)</td><td>At 2000, 4000 RPM / 10 bar, sweep intake cam full range (50 &deg;CA) in 5 &deg; steps. Measure air charge vs. cam position.</td><td>KFVVT_CHRG correction accuracy &lt; 2% air charge; monotonic VE change with cam angle</td><td>INCA, LFE, VVT sweep tool</td><td>ch08, ch12</td></tr>
+<tr><td>TC-ACHC-005</td><td>MAP sensor correction (KFMP_KORR)</td><td>At engine-off, record MAP sensor reading vs. barometric reference (weather station). Apply KFMP_KORR offset.</td><td>MAP sensor &plusmn;5 mbar after correction; correction stable within &plusmn;2 mbar across 3 key cycles</td><td>Barometric reference, INCA</td><td>ch08</td></tr>
+</table></div>
+
+<h2>60.4 BOOS — Boost Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-BOOS-001</td><td>Wastegate base duty (KFLDRW) map</td><td>Sweep WG duty 0-100% at WOT at 1500, 2500, 4000, 5500 RPM. Record boost vs. duty for each speed. Fit KFLDRW.</td><td>KFLDRW accuracy &lt; 30 mbar; hysteresis &lt; 5% duty; monotonic boost response</td><td>INCA, boost pressure sensor</td><td>ch09</td></tr>
+<tr><td>TC-BOOS-002</td><td>Boost PID gain tuning (KFP_LDR, KFI_LDR)</td><td>Step boost target from 0.5 to 1.5 bar at 3000 RPM. Record settling time, overshoot, steady-state error for each PID gain set.</td><td>Settling time &lt; 1.5 s; overshoot &lt; 5%; steady-state error &lt; 10 mbar; stable across RPM range</td><td>INCA, CAMEO step generator</td><td>ch09</td></tr>
+<tr><td>TC-BOOS-003</td><td>Spool mode calibration (KFLDRW_SPOOL)</td><td>Tip-in from 0 to 100% pedal at 2000 RPM. Measure time from tip-in to 90% of target boost. Adjust KFLDRW_SPOOL duty.</td><td>Spool time &lt; 500 ms (sport) / &lt; 800 ms (comfort); no boost overshoot at target arrival</td><td>INCA, CAN, torque flange</td><td>ch09</td></tr>
+<tr><td>TC-BOOS-004</td><td>Altitude derating (KFPLDR_LAD)</td><td>Simulate altitude 0-3000 m via ambient pressure sensor manipulation. Record boost target, actual boost, and torque at WOT 3000 RPM.</td><td>Boost derating matches KFPLDR_LAD curve within &plusmn;20 mbar; torque reduction &gt; 10% at 2000 m</td><td>Altitude simulator, INCA</td><td>ch09, ch25</td></tr>
+<tr><td>TC-BOOS-005</td><td>Compressor surge line protection</td><td>Rapid tip-out from WOT 4000 RPM to 0% pedal. Record compressor outlet pressure and MAF during transient. Verify no surge cycle.</td><td>No surge detected (audible or on KFLDR_SURGE monitor); WG opens fully within 200 ms of tip-out</td><td>Microphone, INCA, boost sensor</td><td>ch09</td></tr>
+</table></div>
+
+<h2>60.5 IGNM — Ignition &amp; Knock Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-IGNM-001</td><td>KFZWOP (MBT) sweep calibration</td><td>At 20 operating points (5 loads x 4 speeds), sweep spark from MBT predicted &minus;15 &deg;CA to +5 &deg;CA in 2 &deg; steps. Find torque peak.</td><td>KFZWOP accuracy &lt; 2 &deg;CA from measured MBT; smooth surface (no peaks &gt; 3 &deg;CA from neighbors)</td><td>Indicom, torque flange, CAMEO</td><td>ch10</td></tr>
+<tr><td>TC-IGNM-002</td><td>Knock detection threshold (KFKR_AMP)</td><td>At full-load 2000, 4000 RPM, advance spark in 0.5 &deg; steps until knock detected on all cylinders. Compare ECU knock intensity to Indicom reference.</td><td>Knock threshold consistent across cylinders (&plusmn;0.5 &deg;CA); false knock rate &lt; 0.1% over 1000 cycles</td><td>Indicom, INCA, knock sensor breakout</td><td>ch10</td></tr>
+<tr><td>TC-IGNM-003</td><td>Knock adaptation rate (KFKR_RATE, KFKR_MAX)</td><td>Operate at full-load 3000 RPM for 10 min. Monitor per-cylinder knock adaptation values. Apply high-octane fuel and verify adaptation advances timing.</td><td>Max adaptation (KFKR_MAX) &le; 6 &deg;CA; rate (KFKR_RATE) achieves 90% adaptation within 30 min; individual cylinder adaptation within &plusmn;2 &deg;CA</td><td>Fuel switching rig, INCA, Indicom</td><td>ch10</td></tr>
+<tr><td>TC-IGNM-004</td><td>Catalyst heating retard (KFZW_KAT)</td><td>Cold start at 20 &deg;C coolant. Record KFZW_KAT activation timing, CAT temperature rise rate, and HC emissions during light-off phase.</td><td>CAT light-off &lt; 30 s; HC emissions &lt; limit during first 120 s; EGT &lt; 950 &deg;C during heating</td><td>Emissions bench, EGT sensors, INCA</td><td>ch10, ch17</td></tr>
+<tr><td>TC-IGNM-005</td><td>LSPI detection &amp; avoidance</td><td>Operate at LSPI-prone region (1500-3000 RPM, 15-22 bar BMEP) for 60 min. Count LSPI events via KFLSPI_COUNT. Verify avoidance strategy activates.</td><td>LSPI events &lt; 1 per 1000 cycles; KFLSPI fuel enrichment activates within 2 engine cycles; no engine damage</td><td>Indicom (high-rate), INCA</td><td>ch23</td></tr>
+</table></div>
+
+<h2>60.6 FUEL — Fuel Path &amp; Lambda Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-FUEL-001</td><td>Lambda target (LAMBAS) map validation</td><td>At 30 steady-state points (6 loads x 5 speeds), verify actual lambda matches LAMBAS target within controller bandwidth. Measure BSFC and emissions at each point.</td><td>Lambda control &plusmn;0.01 of target steady-state; BSFC within 2% of expected; emissions within 80% of limits</td><td>Lambda sensors (pre/post), fuel balance, emissions bench</td><td>ch11</td></tr>
+<tr><td>TC-FUEL-002</td><td>Lambda PI controller tuning (KFP_LAM_PRE, KFI_LAM_PRE)</td><td>Step lambda target 1.0 to 0.9 at 2000 RPM / 5 bar. Record settling time, overshoot, and steady-state ripple.</td><td>Settling time &lt; 1.5 s; overshoot &lt; 0.02 lambda; steady-state ripple &lt; 0.005 lambda</td><td>INCA, CAN, lambda controller breakout</td><td>ch11, ch53</td></tr>
+<tr><td>TC-FUEL-003</td><td>Wall film model (KFFUEL_WALL_TAU, KFFUEL_WALL_X)</td><td>Step load from 2 to 10 bar BMEP at 2000 RPM. Record lambda excursion during transient. Adjust wall film parameters.</td><td>Lambda dip &gt; 0.85 during tip-in; recovery to &plusmn;0.02 within 1 s; no overshoot on tip-out</td><td>Lambda sensor, INCA, torque flange</td><td>ch11, ch18</td></tr>
+<tr><td>TC-FUEL-004</td><td>Fuel trim system (STFT/LTFT)</td><td>Introduce deliberate injector flow offset of +5% on one cylinder. Verify STFT reacts within 2 s and LTFT learns permanent correction within 60 s.</td><td>STFT response &lt; 2 s; LTFT convergence &lt; 60 s; fuel trim limit (KFFUEL_TRIM_LIMIT) prevents excessive adaptation</td><td>Injector flow bench, INCA</td><td>ch11</td></tr>
+<tr><td>TC-FUEL-005</td><td>Power enrichment (LAM_PWR_ON)</td><td>Sweep load from idle to WOT at 2000, 3000, 4000 RPM. Record load threshold where LAM_PWR_ON activates enrichment. Measure EGT and torque.</td><td>Power enrichment activates within 5% of calibrated LAM_PWR_ON threshold; EGT stays &lt; 950 &deg;C; torque gain &ge; 3% from enrichment</td><td>INCA, EGT sensors, torque flange</td><td>ch11, ch34</td></tr>
+<tr><td>TC-FUEL-006</td><td>Post-cat lambda control</td><td>Operate at 2000 RPM / 5 bar, step pre-cat lambda 1.0 to 1.05 for 10 s. Measure post-cat lambda response and catalyst OSC utilization.</td><td>Post-cat lambda stays within &plusmn;0.05 during OSC; OSC capacity utilization &gt; 60%; sensor response &lt; 500 ms</td><td>Dual lambda sensors, INCA</td><td>ch11, ch33</td></tr>
+</table></div>
+
+<h2>60.7 CAMP — Camshaft Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-CAMP-001</td><td>VVT target map (KFCAM_IN, KFCAM_EX) validation</td><td>Run 30-point DoE (5 loads x 6 speeds) sweeping intake/exhaust cam positions. Measure BSFC, NOx, COV of IMEP at each point.</td><td>Optimal cam positions minimize BSFC at each point; NOx &lt; 80% of limit; COV of IMEP &lt; 3%</td><td>Cam sweep tool, INCA, emissions bench</td><td>ch12</td></tr>
+<tr><td>TC-CAMP-002</td><td>VVT actuation rate (KFVVT_RATE)</td><td>Command full intake cam sweep (most retarded to most advanced) at 2000 RPM / 5 bar. Record actual cam position vs. time.</td><td>Actuation rate meets KFVVT_RATE target; settling time &lt; 300 ms; no overshoot &gt; 2 &deg;CA</td><td>Cam position breakout, INCA, oil temp sensor</td><td>ch12, ch58</td></tr>
+<tr><td>TC-CAMP-003</td><td>Cam position sensor plausibility</td><td>Induce cam position sensor fault (disconnect sensor, short circuit, signal offset). Verify DIAG sets DTC within specified time.</td><td>DTC set within 2 s; limp-home cam position active; engine continues running with fixed cam position</td><td>Sensor fault injection box, INCA</td><td>ch12, ch51</td></tr>
+<tr><td>TC-CAMP-004</td><td>Cam phaser oil pressure sensitivity</td><td>At oil temperatures 50, 90, 120 &deg;C, measure VVT step response 0 &rarr; 30 &deg;CA at idle and 2000 RPM.</td><td>Response time &lt; 500 ms at 90 &deg;C; degraded &lt; 1500 ms at 50 &deg;C; monotonic at all temperatures</td><td>Oil temp sensor, INCA, cam position breakout</td><td>ch12, ch43</td></tr>
+</table></div>
+
+<h2>60.8 COMP — Component Protection</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-COMP-001</td><td>EGT model validation</td><td>Run 20 steady-state points (4 loads x 5 speeds). Compare measured EGT (thermocouple) to modelled EGT from COMP module.</td><td>RMSE &lt; 30 &deg;C; max error &lt; 50 &deg;C; transient response &lt; 2 s delay vs. measured</td><td>EGT thermocouples, INCA</td><td>ch34</td></tr>
+<tr><td>TC-COMP-002</td><td>Component protection torque reduction</td><td>Operate at WOT 4000 RPM until EGT exceeds KFCOMP_EGT_LIMIT (950 &deg;C). Verify torque reduction path activates (spark retard &rarr; enrichment &rarr; throttle close).</td><td>Spark retard activates first within 200 ms; enrichment at &gt; 5 &deg;C above limit; throttle close at &gt; 10 &deg;C above limit</td><td>EGT sensors, INCA, torque flange</td><td>ch21</td></tr>
+<tr><td>TC-COMP-003</td><td>Boost pressure derating</td><td>Raise intake air temperature to 60 &deg;C. Compare full-load boost target with 25 &deg;C baseline. Verify derating activates.</td><td>Boost derating &ge; 10% at 60 &deg;C IAT; torque reduction &ge; 5%; smooth transition without oscillation</td><td>Charge air heater, INCA</td><td>ch09, ch21</td></tr>
+</table></div>
+
+<h2>60.9 IDLE — Idle Speed Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-IDLE-001</td><td>Idle speed regulation</td><td>At 90 &deg;C coolant, record idle speed over 60 s. Measure RPM deviation from KFN_LEER_LAD target. Apply A/C compressor load (200 Nm &plusmn; 50).</td><td>Idle speed &plusmn;20 RPM of target; load step recovery &lt; 500 ms; RPM droop &lt; 50 RPM</td><td>CAN (A/C request), INCA, current clamp</td><td>ch20</td></tr>
+<tr><td>TC-IDLE-002</td><td>Idle torque reserve (KFTQ_RES)</td><td>At idle with A/C off, record spark reserve (ETAZW) and throttle reserve. Activate A/C and verify torque reserve covers additional load.</td><td>Spark reserve &ge; 5 &deg;CA at idle; torque reserve &ge; 100% of maximum auxiliary load; no RPM dip &gt; 50 RPM on load apply</td><td>CAN, INCA, current clamp</td><td>ch20, ch50</td></tr>
+<tr><td>TC-IDLE-003</td><td>Anti-stall strategy</td><td>Rapid clutch engagement (manual trans) or torque converter load (auto trans) at idle. Verify RPM recovery and stall prevention.</td><td>Minimum RPM &gt; KFN_LEER_LAD &minus; 100 RPM; recovery within 1 s; no stall over 100 consecutive engagements</td><td>Transmission test rig, INCA</td><td>ch20</td></tr>
+</table></div>
+
+<h2>60.10 DIAG — Diagnostics &amp; OBD</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-DIAG-001</td><td>Misfire detection (KFMIS_DOGS)</td><td>Disable one cylinder for 10, 50, 100, 200 consecutive cycles at 2000 RPM / 3 bar. Record misfire detection rate via DIAG and ionization feedback.</td><td>Detection &gt; 90% for &ge; 50 consecutive misfires; no false positive over 1000 normal cycles; MIL illuminates at 2% misfire rate</td><td>Injector cutoff relay, INCA, emissions bench</td><td>ch13, ch27</td></tr>
+<tr><td>TC-DIAG-002</td><td>Catalyst monitor (KFKAT_OSC_MIN)</td><td>Age TWC to 50%, 75%, 100% of useful life. Measure OSC via lambda perturbation. Verify DIAG sets DTC when OSC below threshold.</td><td>DTC set when OSC &lt; KFKAT_OSC_MIN; false pass rate &lt; 0.5%; monitor completes within 2 drive cycles</td><td>Oven-aged catalysts, dual lambda sensors</td><td>ch27, ch33</td></tr>
+<tr><td>TC-DIAG-003</td><td>Oxygen sensor monitor</td><td>Replace pre-cat lambda sensor with aged sensor (response time 200 ms slower). Verify sensor monitor detects degradation.</td><td>DTC set within 2 drive cycles for response time &gt; 150 ms; heater monitor detects short/open circuit within 1 s</td><td>Aged sensor set, sensor fault box, INCA</td><td>ch27, ch53</td></tr>
+<tr><td>TC-DIAG-004</td><td>Comprehensive component monitoring (DSM)</td><td>Execute all DSM enabling conditions (drive cycle trace). Verify each monitor executes within its scheduled window and completes or reports pending.</td><td>All monitors complete within 1 drive cycle; no monitor stuck "not ready" for &gt; 3 cycles; DFC MIL threshold activates MIL correctly</td><td>Drive cycle simulator (chassis dyno), INCA, diagnostic scan tool</td><td>ch27</td></tr>
+</table></div>
+
+<h2>60.11 Injection System</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-INJ-001</td><td>Injector flow characterization (KFINJ_CHAR)</td><td>Flow-bench test: measure fuel mass over 1000 injections at 5 ET values (0.5, 1.0, 2.0, 3.0, 4.0 ms) at 200 and 350 bar rail pressure for each injector.</td><td>Flow variation &lt; 2% across cylinders after coding; linearity R2 &gt; 0.99; MET &lt; 0.4 ms</td><td>Injector flow bench, precision balance</td><td>ch22</td></tr>
+<tr><td>TC-INJ-002</td><td>Rail pressure control (KFIL_PRESS_TARGET)</td><td>Step target rail pressure 200 &rarr; 350 bar at 2000 RPM / 10 bar. Record settling time and steady-state regulation.</td><td>Settling &lt; 1 s; steady-state &plusmn;5 bar; max overshoot &lt; 20 bar; stable during injection events</td><td>Rail pressure sensor (external), INCA</td><td>ch22, ch58</td></tr>
+<tr><td>TC-INJ-003</td><td>Multi-injection strategy (pilot + main + post)</td><td>At 2000 RPM / 5 bar, enable pilot and post injection. Record combustion noise (Indicom), PN emissions, and EGT vs. single injection baseline.</td><td>Combustion noise reduction &ge; 2 dB with pilot; PN reduction &ge; 50% with split injection; EGT increase &ge; 30 &deg;C with post</td><td>Indicom, PN counter, emissions bench</td><td>ch22</td></tr>
+<tr><td>TC-INJ-004</td><td>HPFP delivery capability</td><td>At WOT, sweep RPM 1000-6000 in 500 RPM increments. Record rail pressure at each point. Verify HPFP maintains target pressure.</td><td>Rail pressure within 20 bar of target at all WOT points; delivery rate &ge; engine fuel demand + 20% margin</td><td>Rail pressure sensor, INCA, fuel flow meter</td><td>ch22, ch48</td></tr>
+</table></div>
+
+<h2>60.12 Aftertreatment: GPF, TWC, SCR</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-AT-001</td><td>GPF soot load model validation</td><td>Load GPF to 3, 6, 9 g/L soot. Measure ΔP vs. modelled soot load at 3 flow points. Verify regeneration triggers at KFGPF_SOOT_MAX.</td><td>Soot load model accuracy &lt; 1 g/L; ΔP sensor rationality &lt; 20% error; regeneration initiates at &plusmn;0.5 g/L of target</td><td>GPF weighing scale, ΔP sensors, INCA</td><td>ch32</td></tr>
+<tr><td>TC-AT-002</td><td>TWC OSC &amp; light-off calibration</td><td>Age TWC to full useful life. Measure OSC storage capacity and light-off temperature (T50) using lambda perturbation and EGT sweep.</td><td>OSC within 80% of design capacity at 0 km; light-off T50 &lt; 350 &deg;C; post-cat lambda swings &lt; 0.05 during OSC test</td><td>Oven-aged catalysts, lambda sensors, INCA</td><td>ch33</td></tr>
+<tr><td>TC-AT-003</td><td>GPF regeneration strategy</td><td>Load GPF to regeneration threshold. Execute regeneration (enrichment + retard). Record regen duration, peak temperature, fuel penalty, and residual soot.</td><td>Regeneration duration &lt; 10 min; peak temperature &lt; 850 &deg;C; fuel penalty &lt; 5% over regen cycle; residual soot &lt; 1 g/L</td><td>GPF temp sensors, fuel balance, emissions bench</td><td>ch32</td></tr>
+<tr><td>TC-AT-004</td><td>SCR DeNOx efficiency</td><td>At 300, 400, 500 &deg;C catalyst temperature, inject urea at 0.7, 0.9, 1.1 stoichiometric ratio. Measure NOx conversion efficiency at each point.</td><td>Peak NOx conversion &gt; 90% at 350-450 &deg;C; NH3 slip &lt; 10 ppm at stoichiometric dosing; efficiency within 5% of KFSCR_CONV target</td><td>NOx sensors, NH3 analyzer, SCR dosing rig</td><td>ch36</td></tr>
+</table></div>
+
+<h2>60.13 EGR System</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-EGR-001</td><td>EGR valve characterization</td><td>At 2000 RPM / 6 bar, sweep EGR valve 0-100% in 10% steps. Measure actual EGR rate via intake CO2 concentration vs. exhaust CO2.</td><td>EGR rate monotonic with valve position; max rate &ge; KFEGR_Q target; flow accuracy &lt; 15% error</td><td>CO2 analyzer, EGR valve breakout, INCA</td><td>ch35</td></tr>
+<tr><td>TC-EGR-002</td><td>EGR cooling efficiency (KFEGR_COOL_EFF)</td><td>At max EGR rate, measure EGR gas temperature at cooler inlet and outlet. Compute cooler efficiency vs. KFEGR_COOL_EFF.</td><td>Measured efficiency within &plusmn;10% of KFEGR_COOL_EFF; fouling monitor (KFEGR_COUL_FOUL) triggers at &gt; 20% efficiency loss</td><td>EGT sensors (pre/post cooler), coolant flow meter</td><td>ch35</td></tr>
+<tr><td>TC-EGR-003</td><td>EGR transient response</td><td>Step EGR valve from closed to 50% at 2000 RPM / 6 bar. Measure time to reach 90% of steady-state EGR rate and NOx reduction.</td><td>EGR response &lt; 500 ms (HP-EGR) / &lt; 1 s (LP-EGR); NOx reduction &ge; 50% at 15% EGR rate</td><td>Fast NOx analyzer, EGR valve breakout, INCA</td><td>ch35, ch58</td></tr>
+</table></div>
+
+<h2>60.14 Cold Start &amp; Warm-Up</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-CS-001</td><td>Cold start at &minus;20 &deg;C</td><td>Soak engine 12 h at &minus;20 &deg;C. Execute start sequence. Record crank time, lambda recovery, idle stability, HC emissions during first 120 s.</td><td>Crank to fire &lt; 3 s; lambda reaches closed-loop within 30 s; HC &lt; limit; speed flare &lt; 500 RPM above target idle</td><td>Cold chamber, emissions bench, INCA, battery conditioner</td><td>ch17</td></tr>
+<tr><td>TC-CS-002</td><td>Warm-up transition (blending)</td><td>From cold start (&minus;7 &deg;C), record KFCSTR_BLEND parameters (enrichment, spark retard, idle speed) vs. actual engine temperature. Verify smooth transition to warm calibration.</td><td>Torque step &lt; 5 Nm during blend phases; Lambda monotonic from enrichment to 1.0; no misfire during transition</td><td>INCA, EGT, lambda sensors</td><td>ch17</td></tr>
+<tr><td>TC-CS-003</td><td>Catalyst light-off validation</td><td>During cold start (25 &deg;C), record TWC inlet temperature, post-cat lambda, and cumulative HC emissions vs. time. Verify light-off within required window.</td><td>T50 light-off &lt; 30 s after start; HC breakthrough &lt; 0.5 g cumulative; post-cat lambda reaches 1.0 within 40 s</td><td>Emissions bench, CAT temp sensors, INCA</td><td>ch17, ch33</td></tr>
+</table></div>
+
+<h2>60.15 Transient Calibration</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-TRAN-001</td><td>Tip-in torque response</td><td>Step pedal 0 &rarr; 50% at 2000 RPM with ramp rates 200, 500, 1000 ms. Record torque delivery, lambda excursion, and EGT overshoot.</td><td>T10-90 torque rise &lt; 500 ms; lambda dip &gt; 0.85; no torque overshoot &gt; 5%; EGT spike &lt; 50 &deg;C above steady-state</td><td>Pedal simulator, torque flange, lambda, EGT</td><td>ch18, ch59</td></tr>
+<tr><td>TC-TRAN-002</td><td>Tip-out torque management</td><td>Rapid pedal release from 50% to 0% at 3000 RPM. Record torque reduction rate, lambda spike, and driveline oscillation.</td><td>Torque reduction &lt; 200 ms; lambda spike &lt; 1.15; driveline oscillation damps within 3 cycles</td><td>Torque flange, lambda, INCA</td><td>ch18, ch55</td></tr>
+<tr><td>TC-TRAN-003</td><td>Load step transient enrichment</td><td>Step load from 2 to 14 bar BMEP at 2000 RPM (200 ms ramp). Record lambda, torque, and EGT. Adjust KFLAM_TIPIN parameters.</td><td>Enrichment onset &lt; 100 ms of tip-in; lambda never below 0.8; torque recovery to 90% within 1 s</td><td>INCA, CAMEO step generator, torque flange</td><td>ch18, ch59</td></tr>
+</table></div>
+
+<h2>60.16 DFSO &amp; Overrun Control</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-DFSO-001</td><td>DFSO entry/exit thresholds</td><td>From steady-state 2000 RPM / 3 bar, release pedal. Verify DFSO entry at KFLMD_DFSO_TQ_THR. Re-apply pedal and verify re-enable at calibrated torque or speed.</td><td>DFSO entry within 50 ms of torque &lt; threshold; re-enable smooth (KFLMD_DFSO_REN_RAMP); no torque spike at re-entry</td><td>INCA, torque flange, lambda sensor</td><td>ch38</td></tr>
+<tr><td>TC-DFSO-002</td><td>Catalyst temperature during DFSO</td><td>DFSO for 30 s at 3000 RPM (overrun). Record TWC inlet temperature. Verify catalyst cooling rate and re-enrichment for temperature recovery.</td><td>CAT temp drop &lt; 100 &deg;C during 30 s DFSO; rich pulse (KFLMD_DFSO_RICH_PULSE) activates if TWC temp &lt; KFLMD_DFSO_TCAT_MIN</td><td>CAT temp sensors, lambda, INCA</td><td>ch38</td></tr>
+</table></div>
+
+<h2>60.17 Drivability &amp; Anti-Jerk</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-DRV-001</td><td>Tip-in drivability (AVL-DRIVE)</td><td>Execute tip-in at 1500, 2500 RPM with 500 ms ramp. Record AVL-DRIVE score, driveline acceleration, and oscillation frequency.</td><td>AVL-DRIVE score &gt; 7.5; acceleration build-up smooth (no &gt; 2 m/s&sup3; jerk); oscillation damped within 2 cycles</td><td>AVL-DRIVE, accelerometers, INCA</td><td>ch55</td></tr>
+<tr><td>TC-DRV-002</td><td>Anti-jerk controller calibration</td><td>Induce driveline oscillation (rapid tip-in/tip-out at 1500 RPM in 1st gear). Record anti-jerk torque intervention and oscillation amplitude.</td><td>Oscillation amplitude reduces by &gt; 50% within 1 cycle; damping ratio &gt; 0.3; no torque reversal at anti-jerk exit</td><td>Torque flange, accelerometers, INCA</td><td>ch55</td></tr>
+<tr><td>TC-DRV-003</td><td>Gear-shift torque coordination</td><td>During inertia-simulated gear shift (1000 RPM speed change in 0.5 s), record torque reduction, recovery timing, and driveline oscillation.</td><td>Torque reduction &ge; 80% during shift; recovery within 200 ms; no oscillation &gt; 20 Nm after recovery</td><td>Dyno inertia simulation, torque flange, INCA</td><td>ch50, ch55, ch59</td></tr>
+</table></div>
+
+<h2>60.18 Thermal Management</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-THERM-001</td><td>Coolant temperature model validation</td><td>Run 30-min WLTC on chassis dyno. Compare modeled coolant and oil temperatures (ch41) to physical sensors across the cycle.</td><td>Model accuracy &lt; 3 &deg;C for coolant; &lt; 5 &deg;C for oil; thermal time constant within 10% of measured</td><td>Thermocouples, chassis dyno, INCA</td><td>ch41</td></tr>
+<tr><td>TC-THERM-002</td><td>Cooling fan activation</td><td>Operate engine at high load until coolant reaches KFFAN_ON threshold. Verify fan activation speed, current draw, and coolant temperature stabilization.</td><td>Fan on at &plusmn;2 &deg;C of KFFAN_ON; fan off at KFFAN_OFF temperature; coolant stabilizes within &plusmn;5 &deg;C of target</td><td>Current clamp, INCA, thermocouples</td><td>ch56</td></tr>
+<tr><td>TC-THERM-003</td><td>Electric coolant pump strategy</td><td>Sweep pump PWM 0-100% at 2000 RPM / 10 bar. Measure flow rate, temperature drop across radiator, and pump power consumption.</td><td>Flow covers warm-up (&lt; 10 L/min at 10% PWM) to full-load (&gt; 200 L/min at 90% PWM); post-circulation runs &ge; 3 min after hot stop</td><td>Ultrasonic flow meter, current clamp, INCA</td><td>ch56</td></tr>
+</table></div>
+
+<h2>60.19 Emissions &amp; RDE</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-EM-001</td><td>WLTC emissions validation</td><td>Execute WLTC on chassis dyno at 25 &deg;C. Measure cumulative CO2, NOx, PN, CO, HC. Compare against Euro 6d/7 limits with RDE margin.</td><td>All pollutants &lt; 80% of regulatory limit; CO2 within 2% of target; cold phase (Phase 1) emissions &lt; 50% of total cycle</td><td>Chassis dyno, CVS, emissions bench, PN counter</td><td>ch19</td></tr>
+<tr><td>TC-EM-002</td><td>RDE compliance margin</td><td>Execute real-world RDE route (urban + rural + motorway). Measure NOx, PN with PEMS. Apply CF (conformity factor) evaluation.</td><td>RDE NOx &lt; 0.6 &times; limit (including CF margin); PN &lt; limit; no defeat device activation; all monitoring active</td><td>PEMS, GPS, OBD logger, INCA</td><td>ch19</td></tr>
+<tr><td>TC-EM-003</td><td>Emission model accuracy (KFEM_NOX, HC, CO)</td><td>Compare modelled emissions (KFEM_NOX_A0..A5) to measured emissions at 30 steady-state points (5 loads x 6 speeds).</td><td>NOx model RMSE &lt; 15%; HC model RMSE &lt; 20%; model captures trends correctly (R2 &gt; 0.85)</td><td>Emissions bench, INCA, CAMEO</td><td>ch19</td></tr>
+</table></div>
+
+<h2>60.20 Start-Stop System</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-SS-001</td><td>Start-stop enable/inhibit conditions</td><td>Test all KFFS enable conditions: SOC &gt; KFFS_SOC_MIN, brake vacuum &gt; KFFS_BRAKE_VAC_MIN, coolant temp in range, battery temp, etc. Verify stop inhibited when any condition not met.</td><td>Stop inhibited for each failed condition; restart within KFFS_RESTART_TIMEOUT; no uncommanded stop</td><td>Battery simulator, brake vacuum simulator, INCA</td><td>ch37</td></tr>
+<tr><td>TC-SS-002</td><td>Stop-start restart quality</td><td>Execute 100 stop-start cycles. Measure restart time, speed flare, lambda excursion, and starter engagement duration.</td><td>Restart &lt; 400 ms (first fire); speed flare &lt; 300 RPM; lambda excursion &lt; 0.15; starter duration &lt; 300 ms</td><td>INCA, current clamp, battery monitor</td><td>ch37</td></tr>
+</table></div>
+
+<h2>60.21 Pedal Map &amp; Torque Coordination</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-PED-001</td><td>Pedal map progression feel</td><td>Sweep pedal 0-100% at 1500, 3000 RPM for Normal, Sport, Eco modes. Record torque delivery curve shape and progression.</td><td>Linear region slope consistent; no dead zone &gt; 5% pedal; full-load request accessible at &gt; 90% pedal; no torque reversals</td><td>Pedal simulator, torque flange, INCA</td><td>ch49</td></tr>
+<tr><td>TC-PED-002</td><td>Torque intervention priority</td><td>Simultaneous torque requests from driver (50%), ESP (&minus;30%), transmission (&minus;20%), cruise control (+10%). Verify TQMG arbitration selects correct minimum.</td><td>Output = min(requests); intervention ramps follow KFTQ_RAMP; highest priority request (ESP) dominates</td><td>CAN stressor, INCA, torque flange</td><td>ch50</td></tr>
+</table></div>
+
+<h2>60.22 Dyno Test Bed Verification</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-DYNO-001</td><td>Torque flange shunt calibration</td><td>Apply shunt calibration resistor across torque flange bridge. Record indicated torque vs. calculated shunt torque.</td><td>Shunt torque within &plusmn;0.5% of calculated; repeatable within &plusmn;0.2% over 3 measurements</td><td>Torque flange, shunt resistor, measurement amplifier</td><td>ch58</td></tr>
+<tr><td>TC-DYNO-002</td><td>LFE zero and span check</td><td>Block LFE inlet (engine off). Verify zero drift &lt; 0.2% FS. Apply known flow (calibrated sonic nozzle) for span verification.</td><td>Zero drift &lt; 0.2% FS; span accuracy &lt; 1\% of reading; temperature correction active and correct</td><td>LFE, sonic nozzle, PT100, pressure sensor</td><td>ch58</td></tr>
+<tr><td>TC-DYNO-003</td><td>Cross-facility correlation test</td><td>Run reference engine on Dyno A and Dyno B. Compare 10 operating points (5 loads x 2 speeds).</td><td>BMEP within &plusmn;1%; BSFC within &plusmn;2%; EGT within &plusmn;15 &deg;C; airflow within &plusmn;2%</td><td>Reference engine, both dynos, all sensors</td><td>ch58</td></tr>
+</table></div>
+
+<h2>60.23 Hybrid &amp; 48V Systems</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-HYB-001</td><td>BSG torque assist</td><td>At 1500 RPM / 5 bar, activate BSG assist (20 Nm). Record engine torque reduction, BSG torque delivery, and total tractive torque.</td><td>Total torque = engine + BSG within &plusmn;5%; transition smooth (&lt; 200 ms); BSG torque accuracy &lt; 3 Nm</td><td>Torque flange, BSG inverter, CAN, INCA</td><td>ch24</td></tr>
+<tr><td>TC-HYB-002</td><td>Recuperation brake blending</td><td>Decelerate from 80 to 30 km/h. Record friction brake torque, recuperation torque, and total deceleration. Verify smooth blending.</td><td>Deceleration within &plusmn;0.5 m/s&sup2; of driver demand; recuperation &gt; 80% of braking torque at &gt; 50 km/h; no torque step at blend transition</td><td>Chassis dyno, brake pressure sensor, battery monitor</td><td>ch24</td></tr>
+</table></div>
+
+<h2>60.24 Altitude &amp; Environmental Compensation</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-ALT-001</td><td>Altitude full-load torque curve</td><td>Simulate altitude 0, 1000, 2000, 3000 m on altitude dyno. Record full-load torque curve at each altitude. Verify derating matches KFPLDR_LAD.</td><td>Torque derating within &plusmn;3% of target at each altitude; boost pressure follows KFPLDR_LAD; EGT stays &lt; 950 &deg;C</td><td>Altitude chamber dyno, INCA, torque flange</td><td>ch25</td></tr>
+<tr><td>TC-ALT-002</td><td>Hot ambient (40 &deg;C) calibration</td><td>Stabilize intake air at 40 &deg;C, coolant at 105 &deg;C. Operate at WOT 3000 RPM. Verify derating activation, knock control, and thermal protection.</td><td>IAT derating activates at KFIAT threshold; boost reduced &ge; 10%; knock adaptation retards timing as needed; no component protection activation</td><td>Climate chamber, INCA, all sensors</td><td>ch25</td></tr>
+</table></div>
+
+<h2>60.25 VVL &amp; CDA Systems</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-VVL-001</td><td>Variable valve lift characterization</td><td>Sweep lift positions (low, medium, high) at 2000 RPM / 5 bar. Record air charge, torque, BSFC, and emissions at each lift setting.</td><td>Air charge change per lift step &gt; 15%; torque delivery smooth across lift switch; no misfire during transition</td><td>VVL actuator breakout, INCA, torque flange</td><td>ch44</td></tr>
+<tr><td>TC-CDA-001</td><td>Cylinder deactivation entry/exit</td><td>Operate at 2000 RPM / 4 bar. Command CDA entry (deactivate 2 cylinders) and exit. Record torque step, NVH, and lambda excursion.</td><td>Torque step &lt; 5 Nm at CDA entry/exit; NVH increase &lt; 3 dB; lambda excursion &lt; 0.05; transition time &lt; 200 ms per cylinder</td><td>NVH sensors, INCA, lambda, torque flange</td><td>ch45</td></tr>
+</table></div>
+
+<h2>60.26 SAI &amp; Exhaust Thermal Management</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-SAI-001</td><td>Secondary air injection flow</td><td>At cold start, activate SAI pump. Measure air flow (LFE or MAF) vs. KFSAI_AIR_FLOW target. Record TWC temperature rise rate with and without SAI.</td><td>SAI flow within &plusmn;10% of target; TWC light-off time reduction &ge; 30% with SAI; no back-flow into intake</td><td>LFE, EGT sensors, current clamp, INCA</td><td>ch46</td></tr>
+</table></div>
+
+<h2>60.27 Electrical Power Management</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-ELEC-001</td><td>Alternator load response</td><td>Activate high-load electrical consumers (heated rear window, headlights, HVAC blower high) at idle. Record alternator current, battery voltage, and idle speed compensation.</td><td>Alternator current steps within 100 ms of load change; voltage stays &gt; 12.0 V; idle speed increase &lt; 100 RPM from KFN_LEER_LAD</td><td>Current clamp, battery monitor, INCA</td><td>ch57</td></tr>
+<tr><td>TC-ELEC-002</td><td>Battery SOC model validation</td><td>Discharge battery from 90% to 30% SOC under controlled load. Compare modelled SOC (KFBAT_MODEL) to actual SOC (reference measurement via battery tester).</td><td>SOC model accuracy &lt; 5% over full range; SOC recovery (KFBAT_SOC_RECOV) active and accurate; target SOC &ge; 80% under normal driving</td><td>Battery tester, current clamp, INCA</td><td>ch57</td></tr>
+</table></div>
+
+<h2>60.28 Oil Pressure &amp; Lubrication</h2>
+<div class="table-wrap"><table>
+<tr><th>TC ID</th><th>Test Description</th><th>Procedure</th><th>Acceptance Criteria</th><th>Equipment</th><th>Ref</th></tr>
+<tr><td>TC-OIL-001</td><td>Oil pressure regulation</td><td>At oil temperatures 50, 90, 120 &deg;C, sweep RPM 800-6000. Record oil pressure (KFOIL_PRESS_TARGET vs. actual) and VVT phaser response.</td><td>Oil pressure within &plusmn;0.2 bar of target; pressure &gt; 1.0 bar at idle (hot); VVT phaser response adequate at all oil temperatures/pressures</td><td>Oil pressure transducer, INCA, oil temperature sensor</td><td>ch43</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Use the matrix as a live checklist:</strong> Track every TC ID through development, gate reviews, and release. Untested cases are the #1 finding during certification audits — there is no substitute for a completed test matrix.</li>
+<li><strong>Record full context with every result:</strong> Test ID, date, engineer, ambient conditions, engine serial number, calibration version, pass/fail, and remarks. Incomplete records are equivalent to not having run the test.</li>
+<li><strong>Run prerequisite tests first:</strong> Each TC references a source chapter with prerequisites. Running tests out of order produces invalid results — for example, testing OBD monitors before calibrating the underlying function.</li>
+<li><strong>Cross-facility correlation is essential:</strong> When combining data from multiple dyno cells or sites, execute the correlation matrix (TC-DYNO-003). A 1% BMEP difference between facilities can mask a real calibration issue or create a false one.</li>
+</ul></div>
+<div class="note-box"><strong>USAGE NOTE:</strong> This test matrix should be used as a live checklist during calibration development. Each test case has a unique ID for traceability. Record all results with: Test ID, Date, Engineer, Ambient Conditions (temp, pressure, humidity), Engine Serial Number, Calibration Version, Pass/Fail, and Remarks. Update the matrix as new test cases are developed for program-specific requirements.</div>
+<div class="note-box"><strong>RELATED CHAPTERS:</strong> <a href="ch05.html">Ch05 Function Groups</a> | <a href="ch14.html">Ch14 MBC Workflow</a> | <a href="ch15.html">Ch15 Calibration Process</a> | <a href="ch16.html">Ch16 Parameter Reference</a> | <a href="ch29.html">Ch29 Task Dependency Map</a> | <a href="ch58.html">Ch58 Dyno Setup</a> | <a href="ch59.html">Ch59 Dyno Procedures</a></p></div>
+</div>

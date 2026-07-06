@@ -1,0 +1,176 @@
+<div class="chapter" data-chapter="33">
+<h1 id="ch33" data-chapter="33" class="chapter-heading">33. Catalyst (TWC) Calibration</h1>
+<p>The Three-Way Catalyst (TWC) is the primary emissions aftertreatment device for stoichiometric gasoline engines. TWC calibration focuses on oxygen storage management, conversion efficiency characterization, and OBD monitoring. Unlike GPF calibration (dominated by physical filtration), TWC calibration is driven by chemical reaction kinetics and oxygen storage chemistry.</p>
+
+<h2>33.1 TWC Fundamentals</h2>
+<p>The TWC simultaneously converts three pollutant groups: CO, HC (oxidation), and NOx (reduction). The critical requirement is that the exhaust lambda must be maintained within a very narrow window around stoichiometric (λ = 1.000 ± 0.005) for simultaneous high conversion efficiency of all three.</p>
+<div class="code-block"><pre><code>  TWC conversion efficiency window:
+    Efficiency (%)
+    100% ┤    NOx  │         │  CO/HC
+         │   ╱     │         │     ╲
+      80% ┤  ╱     │         │      ╲
+         │ ╱       │         │       ╲
+      50% ┤╱        └─────────┘        ╲
+         │         │         │
+        ─┴─────────┴───┬───┴───────────┴──
+                    λ = 1.0
+                  (stoichiometric)
+
+    Lean side (λ &gt; 1.0):  CO/HC conversion high, NOx conversion drops
+    Rich side (λ &lt; 1.0):  NOx conversion high, CO/HC conversion drops
+    Window width:          λ = 1.000 ± 0.005 (narrow!)
+                          (at operating temperature &gt; 350°C)
+
+  TWC washcoat components:
+    Pt (platinum):    oxidizes CO and HC
+    Pd (palladium):   oxidizes HC (especially alkanes)
+    Rh (rhodium):     reduces NOx to N₂
+    CeO₂ (ceria):     oxygen storage component (OSC)
+    Al₂O₃ (alumina):  high-surface-area support
+    ZrxOy (zirconia): thermal stabilizer for ceria</code></pre></div>
+<p><strong>Calibration significance: </strong>The narrow λ window means the post-cat λ control must keep the exhaust composition at λ = 1.000 on average, with oscillation amplitude around ±0.005. The calibration engineer sets the post-cat PI controller gains and the oxygen storage target that achieves this balance. <span class="cal-note"><strong>KFOSC_IN/KFOSC_OUT:</strong> the post-cat λ oscillation (±0.005-0.020 at 0.5-2 Hz) is NORMAL — it indicates the oxygen storage buffer is being actively managed. Do not tune the PI controller to eliminate this oscillation or you will lose OSC management and cause emissions breakthrough.</span></p>
+
+<h2>33.2 Oxygen Storage Model (OSC)</h2>
+<p>The TWC's ability to store and release oxygen (via CeO₂ ↔ Ce₂O₃) is what allows it to buffer lean/rich fluctuations and maintain high conversion efficiency despite the λ control oscillation.</p>
+<div class="code-block"><pre><code>  Oxygen storage chemistry:
+    2 CeO₂ + CO → Ce₂O₃ + CO₂     (oxygen release — rich mixture)
+    Ce₂O₃ + ½ O₂ → 2 CeO₂         (oxygen storage — lean mixture)
+
+    The catalyst acts as an oxygen "buffer capacitor":
+      - During lean λ excursions, excess O₂ is stored as CeO₂
+      - During rich λ excursions, stored O₂ is released to oxidize CO/HC
+      - This allows the TWC to maintain high conversion efficiency
+        even when the pre-cat λ oscillates around stoichiometric
+
+  OSC model in MG1:
+    OSC_ACT = current oxygen storage level [% of max]
+    OSC_MAX = maximum storage capacity (degrades with age) [g O₂]
+
+    d(OSC_ACT)/dt = KFOSC_IN × (LAM_PRE - 1.0) × ṁ_exh   (if λ &gt; 1.0)
+                  = -KFOSC_OUT × (1.0 - LAM_PRE) × ṁ_exh  (if λ &lt; 1.0)
+
+    KFOSC_IN:  oxygen storage rate constant [1/kg]
+    KFOSC_OUT: oxygen release rate constant [1/kg]
+
+  Post-cat λ sensor behavior:
+    When OSC is not full: post-cat λ stays at 1.0 (oxygen buffered)
+    When OSC is full: excess O₂ breaks through → post-cat λ &gt; 1.0
+    When OSC is empty: rich breakthrough → post-cat λ &lt; 1.0</code></pre></div>
+<p><strong>Calibration procedure for OSC parameters: </strong>Run engine at steady-state (2000 RPM, medium load). Switch λ from 1.0 to 1.05 (lean step). Measure time until post-cat λ sensor shows breakthrough. Repeat with different flow rates and temperatures. Fit KFOSC_IN, KFOSC_OUT. Repeat with aged catalyst to determine KFOSC_AGE degradation factor.</p>
+
+<h2>33.3 Catalyst Light-Off Calibration</h2>
+<p>Cold start emissions are dominated by the period before the catalyst reaches light-off temperature (~300-400°C). Calibration must minimize this time while managing engine-out emissions and drivability.</p>
+<div class="code-block"><pre><code>  Catalyst light-off characteristics:
+    Temperature range for light-off:
+      T50 (50% conversion): typically 300-350°C
+      T90 (90% conversion): typically 350-400°C
+      T100 (full conversion): &gt; 400°C
+
+    Factors affecting light-off time:
+      - Cold start calibration (spark retard, lambda enrichment)
+      - Catalyst thermal mass (close-coupled vs underfloor)
+      - Ambient temperature (longer light-off in winter)
+      - Engine displacement (larger = more exhaust enthalpy)
+
+  Catalyst heating calibration levers:
+    1. Spark retard: KFZW_KAT — retard spark 5-20° from MBT.
+       Delays combustion → higher exhaust temperature.
+       Penalty: 10-30% fuel penalty during heating phase.
+
+    2. Lambda enrichment: KFLAM_KAT — λ = 0.90-0.95.
+       Rich mixture increases exhaust enthalpy.
+       Penalty: 5-15% fuel penalty.
+
+    3. Idle speed increase: N_IDLE_COLD — raise idle to 800-1200 RPM.
+       Higher mass flow through catalyst → faster heating.
+       Penalty: increased NVH, fuel consumption.
+
+    4. Late intake cam timing: retarded intake cam reduces effective
+       compression → higher exhaust temperature.
+       Limited authority but zero fuel penalty.
+
+    5. Secondary air injection: air pump injects O₂ into exhaust,
+       causing exothermic reaction with rich exhaust. Significant
+       heating but requires additional hardware.</code></pre></div>
+
+<h2>33.4 Catalyst Aging &amp; OSC Degradation</h2>
+<p>Catalyst performance degrades over the vehicle lifetime due to thermal aging (high temperature sintering) and poison aging (oil-derived phosphorus, fuel sulfur). Calibration must account for aged catalyst behavior.</p>
+<div class="code-block"><pre><code>  Aging mechanisms:
+    Thermal aging (dominant):
+      - Temperature &gt; 850°C: ceria sintering reduces surface area
+      - Temperature &gt; 950°C: precious metal particle growth
+      - Temperature &gt; 1050°C: washcoat collapse, permanent damage
+      - Time at temperature determines degradation rate (Arrhenius)
+
+    Poison aging:
+      - Phosphorus from oil: blocks active sites on washcoat
+      - Sulfur from fuel: temporary poisoning (reversible at high temp)
+      - Calcium, zinc from oil: permanent deactivation
+      - Typically 5-15% reduction in OSC over 150k km
+
+  OSC degradation model:
+    OSC_AGE = OSC_NEW × exp(-KFOSC_AGE_TH × ∫ A × exp(-Ea/(R×T)) dt)
+
+    KFOSC_AGE_TH: thermal aging rate coefficient
+    A, Ea: Arrhenius parameters for aging kinetics
+    T: catalyst temperature [K]
+    Integration over lifetime temperature exposure
+
+    For calibration: determine OSC_MAX at fresh, 50k km, 100k km,
+    150k km using accelerated aging cycles. Fit OSC_AGE model.
+    OBD thresholds must be set based on aged catalyst performance.</code></pre></div>
+
+<h2>33.5 Post-Catalyst Lambda Control</h2>
+<p>The post-cat λ sensor provides feedback for oxygen storage management. The post-cat PI controller adjusts the pre-cat λ target to maintain the desired OSC level.</p>
+<div class="code-block"><pre><code>  Post-cat λ control structure:
+    LAM_POST_SP = 1.000 (fixed target)
+    OSC_SP = target storage level (typically 50-70% of OSC_MAX)
+    KFPI_OSC: PI controller that adjusts pre-cat λ trim
+
+    Control logic:
+      If post-cat λ &gt; 1.0 → OSC is full → request richer pre-cat λ
+      If post-cat λ &lt; 1.0 → OSC is empty → request leaner pre-cat λ
+      If post-cat λ = 1.0 → OSC is at intermediate level → no action
+
+    The PI controller oscillates the pre-cat λ around 1.0 with
+    amplitude ±0.005-0.020 and frequency 0.5-2 Hz. This oscillation
+    is normal and necessary for OSC management.
+
+  Calibration parameters:
+    KP_OSC, KI_OSC: post-cat PI controller gains
+      - Too high: large λ oscillations, drivability impact
+      - Too low: slow OSC recovery, emissions breakthrough
+
+    OSC_SP: target oxygen storage level
+      - Higher target: more buffer capacity, slower response
+      - Lower target: less buffer, faster OSC transitions
+      - Typical: 50-70% for fresh, 70-90% for aged
+
+    KFOSC_LAM_AMP: maximum allowed λ trim amplitude [‑]
+      Limits how far the PI controller can deviate from λ=1.0
+      during OSC management. Protects against drivability issues.</code></pre></div>
+
+<h2>33.6 TWC OBD Monitoring</h2>
+<div class="table-wrap"><table><tr><th>OBD Monitor</th><th>Method</th><th>Threshold</th><th>Calibration Parameter</th></tr>
+<tr><td>Catalyst efficiency monitor</td><td>Compare post-cat λ oscillation amplitude to pre-cat. Healthy TWC attenuates λ oscillations (OSC buffering). Failed TWC shows similar amplitude pre and post.</td><td>Post/pre oscillation ratio &gt; threshold (typically 0.5-0.7 for aged)</td><td>KF_CAT_MON_RATIO</td></tr>
+<tr><td>OSC capacity monitor</td><td>Integrate λ deviation during lean/rich switch. Measure total O₂ that TWC can store before breakthrough.</td><td>OSC &lt; 30% of fresh OSC</td><td>KFOSC_MON_MIN</td></tr>
+<tr><td>Post-cat λ sensor response</td><td>Measure sensor response time to rich/lean step. Slow sensor indicates aging or poisoning.</td><td>Response time &gt; 200-500ms (sensor dependent)</td><td>KFLAM_MON_RESP</td></tr>
+<tr><td>Catalyst over-temperature</td><td>Monitor T_CAT via model or sensor. If &gt; critical temp, induce enrichment to cool catalyst.</td><td>T_CAT &gt; KF_CAT_T_MAX (typically 950°C)</td><td>KF_CAT_T_MAX</td></tr></table></div>
+
+<h2>33.7 TWC Calibration Workflow</h2>
+<p><strong>1. Fresh catalyst characterization (bench): </strong>Install fresh TWC on engine dyno. Measure conversion efficiency vs λ (λ = 0.95-1.05) at 3 temperatures (300, 500, 700°C). Measure OSC (lean/rich step method).</p>
+<p><strong>2. OSC model calibration (dyno): </strong>Perform lean-step and rich-step tests at 5-10 operating points. Fit KFOSC_IN, KFOSC_OUT. Verify model accuracy against measured breakthrough times.</p>
+<p><strong>3. Light-off calibration (dyno): </strong>Run cold start procedure with varying spark retard, lambda, idle speed. Measure time to T50 and T90. Optimize for minimum cumulative emissions during light-off.</p>
+<p><strong>4. Post-cat controller tuning (dyno + vehicle): </strong>Tune KP_OSC, KI_OSC for stable OSC management. Verify no λ oscillation breakthrough during tip-in/tip-out transients. Confirm post-cat λ stays at 1.000 during steady-state.</p>
+<p><strong>5. Aging calibration: </strong>Perform accelerated aging (50h at 950°C = ~150k km). Re-measure OSC and conversion efficiency. Fit OSC_AGE model. Set OBD thresholds based on aged performance.</p>
+<p><strong>6. OBD threshold calibration: </strong>Run drive cycles with failed catalyst scenarios. Set monitoring thresholds to detect failure within required OBD drive cycles while avoiding false passes/fails.</p>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch46 covers SAI (§46.3) — secondary air injection significantly accelerates catalyst light-off by generating exotherm in the TWC. The SAI lambda target (§46.2) must be coordinated with TWC oxygen storage state. Ch45 covers CDA exhaust thermal effects (§45.4) — deactivated cylinders cool the exhaust, affecting TWC temperature during CDA operation.</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>TWC Lambda Window:</strong> Maintain λ = 1.000 ± 0.005 on average for simultaneous &gt;98% conversion of HC, CO, and NOx. Any warm part-load deviation from stoichiometric increases tailpipe emissions.</li>
+<li><strong>Oxygen Storage Management:</strong> Post-cat λ oscillation is NORMAL and necessary for OSC management. The PI controller oscillates λ at 0.5-2 Hz with ±0.005-0.020 amplitude to maintain the storage buffer.</li>
+<li><strong>Catalyst Light-Off:</strong> Catalyst heating (spark retard + λ enrichment) incurs a 10-30% fuel penalty. Minimize light-off time while keeping cumulative emissions within homologation limits — validate at cold ambient.</li>
+<li><strong>Aging Degradation:</strong> OSC decreases by 40-60% over 150k km. Calibrate OBD thresholds based on aged catalyst performance, not fresh. Set KFOSC_MON_MIN at ~30% of fresh OSC.</li>
+</ul></div>
+
+</div>

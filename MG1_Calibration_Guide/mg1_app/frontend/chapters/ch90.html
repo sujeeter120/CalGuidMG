@@ -1,0 +1,516 @@
+<div class="chapter" data-chapter="90">
+<h1 id="ch90" data-chapter="90" class="chapter-heading">90. Control Systems for Electrified Powertrains</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> Electrified powertrains (HEV, PHEV, BEV) introduce a fundamentally different control paradigm compared to ICE-only systems. The electric machine adds a second torque source with sub-millisecond response, a different efficiency map, and regenerative braking capability. The high-voltage battery becomes a new energy storage system with its own dynamics (SOC, SOH, temperature, power limits). This chapter covers the control systems unique to electrified powertrains: Field-Oriented Control (FOC) for permanent magnet synchronous motors (PMSM), regenerative braking blending, battery state estimation, VCU torque arbitration, and thermal management across the entire e-powertrain.</div>
+
+<h2>90.1 Why Electrified Powertrain Control Is Different</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Aspect</th><th>ICE-Only</th><th>Electrified (HEV/BEV)</th></tr>
+<tr><td><strong>Torque source dynamics</strong></td><td>Combustion: 100–500 ms torque build-up (air path lag, fuel transport, spark timing)</td><td>Electric machine: 1–10 ms torque response (current control bandwidth)</td></tr>
+<tr><td><strong>Energy storage</strong></td><td>Fuel tank (chemical energy, no electrical dynamics)</td><td>HV battery (electrochemical — SOC, impedance, thermal limits, aging)</td></tr>
+<tr><td><strong>Braking system</strong></td><td>Friction brakes only (mechanical wear, no energy recovery)</td><td>Regenerative + friction blending (energy recovery, pedal feel calibration)</td></tr>
+<tr><td><strong>Torque arbitration</strong></td><td>Single source (engine). Torque coordination handles interventions (TCS, MSR, etc.)</td><td>Multiple sources (engine + e-machine). VCU arbitrates based on battery limits, driver demand, system state.</td></tr>
+<tr><td><strong>Thermal system coupling</strong></td><td>Engine coolant + oil circuits. Heat from combustion dominates.</td><td>Battery thermal + e-machine + inverter + cabin HVAC. Heat pump integration. Low-temperature loops.</td></tr>
+</table></div>
+
+<h2>90.2 Field-Oriented Control (FOC) of Permanent Magnet Synchronous Motors</h2>
+
+<h3>Physical Principle: Why FOC?</h3>
+<p>In a permanent magnet synchronous motor (PMSM), the rotor contains permanent magnets, and the stator contains three-phase windings. The torque is produced by the interaction between the stator magnetic field (controlled by stator currents i_a, i_b, i_c) and the rotor magnetic field (fixed by permanent magnets).</p>
+
+<p>To maximize torque per ampere (and therefore efficiency), the stator current must be oriented at the optimal angle relative to the rotor flux. FOC achieves this by mathematically transforming the three-phase currents into a rotating reference frame (d-q frame) aligned with the rotor flux:</p>
+
+<div class="code-block"><pre><code>  Clarke + Park Transform (the heart of FOC):
+  
+  Step 1 — Clarke: 3-phase → 2-axis stationary (α, β)
+    i_α = i_a
+    i_β = (i_a + 2×i_b) / √3
+  
+  Step 2 — Park: stationary → rotating (d, q) aligned with rotor
+    i_d =  i_α × cos(θ) + i_β × sin(θ)
+    i_q = -i_α × sin(θ) + i_β × cos(θ)
+  
+  Where θ = rotor electrical angle (measured by resolver/Hall sensors)
+  
+  Physical meaning:
+  - i_d (direct axis): magnetic field component aligned with rotor
+    magnets. Controls field weakening at high speed.
+  - i_q (quadrature axis): magnetic field component perpendicular to
+    rotor. Controls torque directly.
+  
+  In normal operation: i_d ≈ 0 (MTPA — Maximum Torque Per Ampere)
+  At high speed: i_d &lt; 0 (field weakening reduces back-EMF)</code></pre></div>
+
+<h3>PMSM Torque Equation — What Calibrators Tune</h3>
+
+<div class="code-block"><pre><code>  PMSM torque in d-q frame:
+  
+  T = (3/2) × p × [ψ_pm × i_q + (L_d - L_q) × i_d × i_q]
+  
+  Where:
+  T  = electromagnetic torque [Nm]
+  p  = number of pole pairs (geometry fixed)
+  ψ_pm = permanent magnet flux linkage [Wb] (temperature dependent)
+  L_d = d-axis inductance [H] (current dependent, saturates)
+  L_q = q-axis inductance [H] (current dependent, saturates)
+  i_d, i_q = d-q axis currents [A]
+  
+  The term (L_d - L_q) × i_d × i_q is the RELUCTANCE torque —
+  present only in interior PMSM (IPMSM), not surface PM (SPMSM).
+  
+  This is why IPMSM calibration uses a "current angle advance"
+  to maximize torque per ampere — the reluctance component adds
+  additional torque at the cost of slightly higher i_d.</code></pre></div>
+
+<h3>FOC Control Structure</h3>
+
+<div class="code-block"><pre><code>  FOC has TWO nested control loops:
+  
+  Outer loop — Torque & Speed (slow, 1–10 ms):
+    Torque command → i_q_ref (from torque equation or LUT)
+    Speed PI → i_q_ref (for speed control mode)
+  
+  Inner loop — Current (fast, 0.05–0.5 ms):
+    PI controller on i_d:  v_d_ref = K_p_d × (i_d_ref - i_d) + K_i_d × ∫(i_d_ref - i_d) dt
+    PI controller on i_q:  v_q_ref = K_p_q × (i_q_ref - i_q) + K_i_q × ∫(i_q_ref - i_q) dt
+  
+  Decoupling (critical for stability):
+    v_d_corrected = v_d_ref - ω × L_q × i_q
+    v_q_corrected = v_q_ref + ω × (L_d × i_d + ψ_pm)
+  
+  Inverse Park: v_α, v_β = f(v_d_corrected, v_q_corrected, θ)
+  Space Vector PWM → 3-phase inverter → stator</code></pre></div>
+
+<h3>FOC Calibration Parameters</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Physical Meaning</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_M_Curr_KP_D</strong></td><td>Proportional gain for d-axis current PI controller</td><td>Higher = faster current tracking, more audible noise, potential overshoot. Lower = smoother, slower response.</td></tr>
+<tr><td><strong>KF_E_M_Curr_KI_D</strong></td><td>Integral gain for d-axis current PI</td><td>Eliminates steady-state i_d error. High = windup risk on voltage saturation.</td></tr>
+<tr><td><strong>KF_E_M_Curr_KP_Q</strong></td><td>Proportional gain for q-axis current PI</td><td>Directly controls torque response time. Critical for drivability.</td></tr>
+<tr><td><strong>KF_E_M_Curr_KI_Q</strong></td><td>Integral gain for q-axis current PI</td><td>Eliminates steady-state torque error.</td></tr>
+<tr><td><strong>KF_E_M_Flux_Linkage</strong></td><td>PM flux linkage ψ_pm (temperature-compensated LUT)</td><td>As magnet temperature rises, ψ_pm drops by ~0.1%/°C. If not compensated, torque accuracy degrades by 10%+ over temperature range.</td></tr>
+<tr><td><strong>KF_E_M_Ld_Sat</strong></td><td>L_d saturation table vs. i_d</td><td>At high current, iron saturates — L_d drops. Uncompensated saturation causes voltage margin errors.</td></tr>
+<tr><td><strong>KF_E_M_Lq_Sat</strong></td><td>L_q saturation table vs. i_q</td><td>Same physical effect as L_d. Both needed for decoupling accuracy.</td></tr>
+<tr><td><strong>KF_E_M_MTPA_Angle</strong></td><td>Current angle (i_q/i_d ratio) for max efficiency</td><td>LUT over torque × speed. The MTPA trajectory defines where the motor operates for minimum copper loss. Incorrect MTPA = 2–5% efficiency loss.</td></tr>
+<tr><td><strong>KF_E_M_FieldWeak_Curve</strong></td><td>i_d injection vs. DC bus voltage + speed</td><td>Above base speed, back-EMF exceeds DC bus voltage. Negative i_d reduces flux, extends speed range. Over-field-weakening = demagnetization risk.</td></tr>
+<tr><td><strong>KF_E_M_Torque_LUT</strong></td><td>T(i_q, i_d, temperature) forward/backward table</td><td>Forward: (i_q,i_d) → T. Backward: (T_ref) → (i_q_ref,i_d_ref). Accuracy ±1% required for drivability.</td></tr>
+</table></div>
+
+<h3>Resolver Offset Calibration</h3>
+<p>The rotor position sensor (resolver) must be aligned to the true rotor flux axis. A 5° misalignment causes a 10% torque error (sin(5°) ≈ 8.7% + reluctance term error). The calibration procedure: apply a known DC current to the stator (i_d = rated current, i_q = 0), measure the resolver angle, and store the offset.</p>
+
+<div class="code-block"><pre><code>  Resolver alignment calibration:
+  
+  KF_E_M_Resolv_Offset = θ_resolver - 0°
+  
+  Verification:
+  1. Inject i_d = rated current (holds rotor at known position)
+  2. Read resolver angle
+  3. Offset = -measured_angle (so corrected angle = 0)
+  4. Verify: inject small i_q, observe positive torque
+  5. Thermal drift: repeat at -40°C, 25°C, 140°C
+  
+  Calibration tolerance: ±0.5° electrical (±0.1° mechanical for 6-pole)
+  Typical offset: 5–30° electrical (mechanical misalignment + PCB delays)</code></pre></div>
+
+<h3>Dead-Time Compensation</h3>
+<p>The inverter's IGBT switching has a dead-time (typically 1–3 µs) to prevent shoot-through. This causes voltage distortion and current zero-crossing clamping — resulting in torque ripple at low speed and audible noise. Compensation uses measured phase current polarity to adjust the switching timing.</p>
+
+<div class="code-block"><pre><code>  Dead-time voltage error (per phase):
+  
+  ΔV = V_DC × (t_dead + t_on - t_off) × f_sw
+  
+  Where:
+  t_dead  = dead time [s]  → KF_E_M_DeadTime
+  t_on    = IGBT turn-on delay [s]
+  t_off   = IGBT turn-off delay [s]
+  f_sw    = switching frequency [Hz] (typically 5–10 kHz)
+  V_DC    = HV bus voltage [V]
+  
+  Compensation: add ΔV in direction opposite to phase current.
+  At low current, compensation becomes inaccurate — this is the
+  main source of torque ripple at 100–500 rpm.
+  
+  Calibration: KF_E_M_DeadTime_CompGain
+    - Gain = 1.0 for ideal compensation
+    - Must be tuned on dyno: inject torque step, measure ripple
+    - Typical range: 0.7–1.3 (depends on IGBT module)</code></pre></div>
+
+<h2>90.3 Regenerative Braking Control</h2>
+
+<h3>Physical Principle: Energy Recovery</h3>
+<p>During deceleration, the e-machine operates as a generator. Kinetic energy is converted to electrical energy and stored in the HV battery. The regen torque is limited by: e-machine torque capability (speed dependent), battery charge power limit (SOC, temperature, SOH), and driver comfort (deceleration feel must match friction brake coast-down).</p>
+
+<div class="code-block"><pre><code>  Regen torque limit chain (minimum of all limits):
+  
+  T_regen_avail = min(
+    T_machine_max_regen(ω_motor),    ← machine capability
+    T_battery_limit(P_ch_max, ...),   ← battery charge power
+    T_axle_limit(T_axle_mech),       ← driveshaft / gearbox
+    T_comfort_limit(driver demand)    ← drivability feel
+  )
+  
+  Battery charge power limit:
+  P_ch_max = f(SOC, T_batt, SOH)
+  
+  At SOC &gt; 95%:  P_ch_max → 0 kW (battery full, no regen)
+  At SOC 50%:     P_ch_max → 60 kW (typical)
+  At 0°C:         P_ch_max → 30 kW (reduced due to Li-plating risk)
+  At 40°C:        P_ch_max → 50 kW (reduced due to thermal limits)
+  At SOH 80%:     P_ch_max → 85% of new value (aging derating)</code></pre></div>
+
+<h3>Blending Strategy: Series vs. Parallel</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Strategy</th><th>Description</th><th>Advantage</th><th>Disadvantage</th></tr>
+<tr><td><strong>Series (Brake-by-Wire)</strong></td><td>Brake pedal is a transducer. VCU decides regen vs. friction. No direct mechanical link.</td><td>Maximum energy recovery (up to 0.3 g pure regen). Decoupling of pedal feel from deceleration.</td><td>Requires electro-hydraulic brake (EHB). Safety critical — must have fallback.</td></tr>
+<tr><td><strong>Parallel (Blended)</strong></td><td>Regen engages on pedal release. Friction brakes operate normally. Regen is additive.</td><td>Simpler hardware. No EHB required. Lower cost.</td><td>Less energy recovery. Regen is limited to "coast zone" before friction engagement.</td></tr>
+</table></div>
+
+<h3>Regen Blending Calibration Tables</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Description</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_Regen_Coast_Torque</strong></td><td>Regen torque during coast (no brake pedal) as f(speed, gear)</td><td>Simulates engine braking feel. Too much = "engine brake" sensation on EV. Too little = coasting forever.</td></tr>
+<tr><td><strong>KF_E_Regen_Brake_Blend_Curve</strong></td><td>Fraction of brake pedal travel allocated to regen vs. friction</td><td>At light pedal: 100% regen. At medium: regen saturates, friction fills gap. At heavy: friction dominates for safety.</td></tr>
+<tr><td><strong>KF_E_Regen_Pedal_Ramp_In</strong></td><td>Rate of regen torque application on pedal release</td><td>Too fast = jerk on tip-out (drivability). Too slow = energy lost.</td></tr>
+<tr><td><strong>KF_E_Regen_Pedal_Ramp_Out</strong></td><td>Rate of regen torque removal on pedal press</td><td>Too fast = sudden lurch when blending to friction. Too slow = delayed friction response.</td></tr>
+<tr><td><strong>KF_E_Regen_Abs_Speed_Min</strong></td><td>Minimum vehicle speed for regen</td><td>Below ~5 km/h, regen fades to zero (motor back-EMF too low for effective regen, friction takes over for creep and stop).</td></tr>
+<tr><td><strong>KF_E_Regen_ABS_Exit</strong></td><td>Regen torque reduction rate during ABS event</td><td>During ABS, regen must be rapidly reduced or removed to prevent wheel lock and allow friction-based ABS modulation.</td></tr>
+<tr><td><strong>KF_E_Regen_ESP_Coord</strong></td><td>Regen torque allowed during ESP intervention</td><td>ESP stability control overrides regen to maintain vehicle stability during cornering on low-µ surfaces.</td></tr>
+</table></div>
+
+<h2>90.4 Battery State-of-Charge (SOC) Estimation</h2>
+
+<h3>Why Kalman Filter for SOC?</h3>
+<p>Battery SOC is not directly measurable. It must be estimated from: current integration (coulomb counting: dSOC/dt = -I / Q_max) which drifts over time due to sensor offset, and open-circuit voltage (OCV), which requires relaxation (no load for 30+ minutes). The Extended Kalman Filter (EKF) optimally fuses these two sources using a battery model.</p>
+
+<div class="code-block"><pre><code>  Battery equivalent circuit model (Thevenin 1-RC):
+  
+  State vector x = [SOC, V_RC]ᵀ
+  
+  State equations (discrete time, Δt = sampling period):
+    SOC(k+1)   = SOC(k) - (I(k) × Δt) / Q_max + w₁     ← coulomb counting
+    V_RC(k+1)  = V_RC(k) × exp(-Δt / τ) + R₁ × I(k) × (1 - exp(-Δt / τ)) + w₂
+  
+  Measurement equation:
+    V_t(k) = OCV(SOC(k)) - R₀ × I(k) - V_RC(k) + v
+  
+  Where:
+    R₀  = ohmic resistance [Ω] (instantaneous voltage drop)
+    R₁  = polarization resistance [Ω]
+    C₁  = polarization capacitance [F], τ = R₁ × C₁
+    OCV = open-circuit voltage [V] (LUT: OCV vs. SOC)
+    w₁, w₂ = process noise (model uncertainty)
+    v       = measurement noise (sensor noise)
+  
+  The EKF linearizes the OCV(SOC) curve at each step:
+    C(k) = d(OCV)/d(SOC) evaluated at SOC(k|k-1)
+  
+  A flat OCV curve (LFP batteries: 3.2–3.3 V plateau from 10–90% SOC)
+  makes the EKF ill-conditioned — this is why LFP SOC estimation
+  is fundamentally harder than NMC.</code></pre></div>
+
+<h3>EKF Algorithm for SOC</h3>
+
+<div class="code-block"><pre><code>  Extended Kalman Filter — SOC estimation cycle (Δt = 100 ms):
+  
+  ——— PREDICT (time update) ———
+  SOC_pred    = SOC_est - I × Δt / Q_max
+  V_RC_pred   = V_RC_est × exp(-Δt / τ) + R₁ × I × (1 - exp(-Δt / τ))
+  x_pred      = [SOC_pred, V_RC_pred]ᵀ
+  
+  P_pred      = A × P_est × Aᵀ + Q
+  where A = Jacobian of state equations
+  
+  ——— UPDATE (measurement correction) ———
+  V_t_meas    = measured terminal voltage
+  V_t_pred    = OCV(SOC_pred) - R₀ × I - V_RC_pred
+  
+  Innovation:  y = V_t_meas - V_t_pred     ← the "error"
+  
+  Kalman gain: K = P_pred × Cᵀ / (C × P_pred × Cᵀ + R)
+  where C = dOCV/dSOC at SOC_pred
+  
+  Correction:  x_est = x_pred + K × y
+  
+  The innovation y tells us: the Kalman gain K decides how much
+  to trust the measurement vs. the model. At high current or noisy
+  conditions, R (measurement noise covariance) increases → K
+  decreases → trust coulomb counting more. At steady state, R
+  decreases → K increases → trust OCV-based correction more.</code></pre></div>
+
+<h3>Battery SOC Calibration Parameters</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Physical Meaning</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_Batt_Q_Nom</strong></td><td>Nominal battery capacity [Ah] at 25°C, 0.33C</td><td>Directly scales coulomb counting. Error = SOC drift. Aging reduces Q_Nom by up to 20% over battery life.</td></tr>
+<tr><td><strong>KF_E_Batt_R0_Temp</strong></td><td>Ohmic resistance vs. temperature</td><td>R₀ increases 2–3× at -20°C vs. 25°C. Incorrect R₀ causes V_t_pred error → wrong innovation → SOC error at high current.</td></tr>
+<tr><td><strong>KF_E_Batt_RC_Tau</strong></td><td>RC time constant τ = R₁ × C₁ vs. temperature</td><td>At low temperature, τ increases (slower polarization dynamics). Wrong τ = transient voltage error.</td></tr>
+<tr><td><strong>KF_E_Batt_OCV_Curve</strong></td><td>OCV vs. SOC lookup table (0–100% SOC)</td><td>The most important table for SOC accuracy. Typical NMC: 3.0 V at 0% to 4.2 V at 100%. Flat region = poor observability.</td></tr>
+<tr><td><strong>KF_E_Batt_Q_Process</strong></td><td>EKF process noise covariance for SOC</td><td>Higher = filter trusts coulomb counting less → faster convergence but noisier SOC. Lower = smoother but slower to converge.</td></tr>
+<tr><td><strong>KF_E_Batt_R_Meas</strong></td><td>EKF measurement noise covariance</td><td>Higher = filter trusts V_t measurement less → smoother SOC but slower to correct drift. Lower = faster correction but sensitive to noise.</td></tr>
+<tr><td><strong>KF_E_Batt_SOC_Init</strong></td><td>Initial SOC after key-off (stored in NVM)</td><td>SOC retained from last key-off plus self-discharge correction. Error accumulates over sleep cycles if OCV-based re-initialization is not performed.</td></tr>
+<tr><td><strong>KF_E_Batt_SOC_Reset_Volt</strong></td><td>Voltage threshold for OCV-based SOC reset</td><td>If battery rests &gt; 2 hours and V_t is within OCV range, SOC is reset to f⁻¹(V_t). This eliminates long-term drift.</td></tr>
+</table></div>
+
+<h2>90.5 VCU Torque Arbitration</h2>
+
+<h3>The Torque Coordination Problem</h3>
+<p>In a parallel hybrid, two torque sources (engine and e-machine) act on the same driveline. The Vehicle Control Unit (VCU) must: interpret driver demand (pedal), protect the battery (SOC, power limits), protect the driveline (torque rate limits), coordinate with stability systems (ESP, TCS), and maximize efficiency (decide when to assist, when to charge).</p>
+
+<div class="code-block"><pre><code>  VCU torque arbitration architecture:
+  
+  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
+  │  Driver     │    │  Energy     │    │  Stability  │
+  │  Demand     │    │  Manager    │    │  Systems    │
+  │  (pedal)    │    │  (SOC,temp) │    │  (ESP,TCS)  │
+  └──────┬──────┘    └──────┬──────┘    └──────┬──────┘
+         │                  │                  │
+         ▼                  ▼                  ▼
+  ┌───────────────────────────────────────────────────┐
+  │           VCU Torque Arbiter                       │
+  │                                                     │
+  │  1. Driver torque request (pedal map)               │
+  │  2. Apply battery power limits (charge/discharge)   │
+  │  3. Split torque: ICE vs. EM                       │
+  │  4. Apply rate limits (drivability, protection)     │
+  │  5. Apply ESP/TCS interventions                     │
+  │  6. Output: T_ice_ref + T_em_ref                    │
+  └───────────────────────────────────────────────────┘
+         │                  │
+         ▼                  ▼
+  ┌───────────┐    ┌───────────┐
+  │  Engine   │    │  E-Machine│
+  │  Control  │    │  Control  │
+  └───────────┘    └───────────┘</code></pre></div>
+
+<h3>Torque Split Strategies</h3>
+
+<div class="code-block"><pre><code>  Operating modes managed by VCU:
+  
+  ┌──────────────────┬──────────────────────┬──────────────────────┐
+  │ Mode             │ Condition            │ Torque Split         │
+  ├──────────────────┼──────────────────────┼──────────────────────┤
+  │ EV Launch        │ SOC &gt; SOC_min,       │ T_ice = 0            │
+  │                  │ T_demand &lt; T_em_max  │ T_em = T_demand      │
+  ├──────────────────┼──────────────────────┼──────────────────────┤
+  │ Hybrid Assist    │ T_demand &gt; T_ice_opt │ T_ice = T_ice_opt    │
+  │                  │                      │ T_em = T_demand -    │
+  │                  │                      │       T_ice_opt      │
+  ├──────────────────┼──────────────────────┼──────────────────────┤
+  │ Battery Charge   │ SOC &lt; SOC_target,    │ T_ice = T_demand +   │
+  │ (Load Point Shift)│ T_demand &lt; T_ice_max│       T_charge       │
+  │                  │                      │ T_em = -T_charge     │
+  ├──────────────────┼──────────────────────┼──────────────────────┤
+  │ Regeneration     │ Brake/coast,         │ T_ice = 0            │
+  │                  │ SOC &lt; SOC_max        │ T_em = T_regen_avail │
+  ├──────────────────┼──────────────────────┼──────────────────────┤
+  │ Full Load        │ WOT, SOC OK          │ T_ice = T_ice_max    │
+  │ (Boost)          │                      │ T_em = T_em_max      │
+  └──────────────────┴──────────────────────┴──────────────────────┘
+  
+  The transition between modes is the most critical calibration task.
+  Mode transitions must be smooth (torque steps &lt; 5 Nm per 10 ms)
+  and must not cause driveline oscillations (anti-jerk function active
+  during mode change).</code></pre></div>
+
+<h3>Power Limit Management</h3>
+
+<div class="code-block"><pre><code>  Battery power limits are the primary constraint on torque split:
+  
+  P_dch_max = f(SOC, T_batt, SOH)   ← how much power can be drawn
+  P_ch_max  = f(SOC, T_batt, SOH)   ← how much power can be absorbed
+  
+  These limits must be PROPAGATED to torque limits:
+  
+  T_em_dch_max = P_dch_max / ω_motor  ← discharge → motoring torque
+  T_em_ch_max  = P_ch_max  / ω_motor  ← charge   → generating torque
+  
+  The torque arbiter ensures:
+    T_em_ref ∈ [-T_em_ch_max, +T_em_dch_max]
+    
+  If battery limits change rapidly (sudden temperature rise, SOC
+  limit hit), the VCU must RAMP the e-machine torque to avoid
+  torque step. Ramp rate = KF_E_VCU_PowerLimit_Ramp [Nm/s]
+  
+  Calibration criticality: if the ramp is too slow, the battery
+  protection is ineffective. If too fast, drivability suffers.</code></pre></div>
+
+<h3>VCU Torque Calibration Tables</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Physical Meaning</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_VCU_PedalMap_Hybrid</strong></td><td>Pedal → total torque demand (ICE + EM combined)</td><td>Unlike pure ICE pedal map, this defines how total vehicle torque responds to pedal. Must account for instant EM response + delayed ICE response.</td></tr>
+<tr><td><strong>KF_E_VCU_Split_EV_MaxSpeed</strong></td><td>Maximum vehicle speed in EV mode</td><td>Typically 60–130 km/h. Above this, ICE must engage for efficiency or power.</td></tr>
+<tr><td><strong>KF_E_VCU_Split_Assist_Map</strong></td><td>E-machine assist torque vs. pedal position × vehicle speed</td><td>How much "boost" the driver feels from the e-machine. Calibrated for responsive feel without being jerky.</td></tr>
+<tr><td><strong>KF_E_VCU_Split_Charge_Map</strong></td><td>Load point shift: extra ICE torque for battery charging</td><td>Determines how aggressively the ICE is loaded above driver demand to generate charge. Higher = more charging but worse fuel consumption during charge.</td></tr>
+<tr><td><strong>KF_E_VCU_Mode_Entry_Delay</strong></td><td>Minimum time in a mode before switching</td><td>Prevents mode oscillation (EV ↔ Hybrid cycling). Typical: 1–3 seconds.</td></tr>
+<tr><td><strong>KF_E_VCU_Mode_Transition_Ramp</strong></td><td>Torque ramp rate during mode transitions</td><td>Controls the jerk during ICE start/clutch engagement. 10–50 Nm/s for comfort, up to 200 Nm/s for sport mode.</td></tr>
+<tr><td><strong>KF_E_VCU_BSG_Start_Profile</strong></td><td>Belt starter generator torque profile for ICE start</td><td>During EV→Hybrid transition, the BSG must crank the ICE to idle speed within 200–400 ms. Profile must achieve: fast start without excessive noise/vibration.</td></tr>
+</table></div>
+
+<h2>90.6 Thermal Management of Electrified Powertrains</h2>
+
+<h3>Multiple Thermal Loops</h3>
+<p>An electrified powertrain has several thermal domains that interact through heat exchangers and coolant valves:</p>
+
+<div class="code-block"><pre><code>  Thermal domains and their control:
+  
+  ┌──────────────────────────────────────────────────────┐
+  │  LOW TEMPERATURE LOOP (40–60°C)                      │
+  │  Components: Inverter, E-machine, DC-DC, OBC         │
+  │  Coolant: Water-glycol (50/50)                       │
+  │  Actuators: E-pump (variable speed), radiator fan    │
+  │  Target: Inverter IGBT junction &lt; 150°C              │
+  │          E-machine stator &lt; 180°C, rotor &lt; 140°C     │
+  ├──────────────────────────────────────────────────────┤
+  │  HIGH TEMPERATURE LOOP (80–110°C)                    │
+  │  Components: ICE (if present), Cabin heater          │
+  │  Coolant: Water-glycol (50/50)                       │
+  │  Actuators: Mechanical/elec pump, thermostat, fan    │
+  ├──────────────────────────────────────────────────────┤
+  │  BATTERY THERMAL LOOP (15–40°C optimal)              │
+  │  Components: HV battery cells (cooling plates)       │
+  │  Coolant: Water-glycol or refrigerant (chiller)      │
+  │  Actuators: E-pump, chiller valve, PTC heater        │
+  │  Target: Cell temperature 15–35°C (optimal)           │
+  │          Max: 45–55°C (derating above)               │
+  │          Min: &gt; 0°C during charge (Li-plating)       │
+  ├──────────────────────────────────────────────────────┤
+  │  REFRIGERATION LOOP                                  │
+  │  Components: A/C compressor, condenser, evaporator,  │
+  │              chiller (battery cooling), heat pump    │
+  │  Actuators: e-compressor (variable speed),           │
+  │              expansion valves (EXV), shut-off valves │
+  └──────────────────────────────────────────────────────┘</code></pre></div>
+
+<h3>Thermal Control Strategy</h3>
+
+<div class="code-block"><pre><code>  Cascade thermal control architecture:
+  
+  Outer loop — Component temperature → Coolant temperature:
+    T_inverter_measured → PI controller → T_coolant_setpoint
+  
+  Inner loop — Coolant temperature → Pump speed:
+    T_coolant_measured → PI controller → Pump_speed_ref
+  
+  Feedforward (disturbance rejection):
+    On high torque request → increase pump speed pre-emptively
+    based on estimated I²R losses in the inverter.
+    
+  Battery chiller control:
+    T_batt_outlet &gt; T_chiller_on  → open chiller valve
+    T_batt_outlet &lt; T_chiller_off → close chiller valve
+    Hysteresis = 2°C to prevent valve cycling
+  
+  PTC heater (cold battery):
+    T_batt &lt; T_ptc_on → engage PTC heater (if plugged in)
+    T_batt &gt; T_ptc_off → disengage
+    Charge power reduced proportionally below 10°C</code></pre></div>
+
+<h3>Thermal Calibration Parameters</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Physical Meaning</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_Therm_Batt_Cool_Target</strong></td><td>Battery coolant temperature target vs. battery temperature</td><td>Drives chiller on/off cycling. Too cold = unnecessary chiller load (HVAC power waste). Too hot = battery degradation.</td></tr>
+<tr><td><strong>KF_E_Therm_Batt_Pump_Map</strong></td><td>Battery coolant pump speed vs. coolant temperature × battery current</td><td>At high charge/discharge current, pump speed must increase pre-emptively (thermal inertia delay).</td></tr>
+<tr><td><strong>KF_E_Therm_Inv_Target</strong></td><td>Inverter coolant outlet target temperature</td><td>Typically 55–65°C. Lower = better IGBT lifetime, higher = less radiator cooling demand (lower fan power).</td></tr>
+<tr><td><strong>KF_E_Therm_EM_Derate_Torque</strong></td><td>E-machine torque derating vs. stator temperature</td><td>At 160°C stator: derate to 90%. At 180°C: derate to 50%. Protects magnets (demagnetization above 140°C rotor).</td></tr>
+<tr><td><strong>KF_E_Therm_Batt_Derate_Power</strong></td><td>Battery power limit derating vs. cell temperature</td><td>Above 45°C: reduce P_ch_max and P_dch_max linearly. At 55°C: 0 power (protect against thermal runaway).</td></tr>
+<tr><td><strong>KF_E_Therm_HVAC_Priority</strong></td><td>Compressor power allocation between cabin and battery</td><td>When both cabin cooling and battery cooling are demanded, this table determines the split. At high battery temp: prioritize battery over cabin.</td></tr>
+</table></div>
+
+<h2>90.7 Integrated Calibration Example: Tip-In at Low SOC</h2>
+
+<div class="code-block"><pre><code>  Scenario: HEV cruising at 60 km/h, SOC = 12% (low).
+  Driver performs tip-in (30% pedal).
+  
+  Chain of events requiring coordination:
+  
+  t = 0 ms:  Pedal position changes from 10% → 30%
+  t = 0 ms:  Pedal map → total torque demand = 150 Nm at wheel
+  
+  t = 0 ms:  VCU torque arbiter checks:
+             - Battery P_dch_max = 15 kW (limited by low SOC)
+             - At 60 km/h, ω_motor = 3000 rpm
+             - T_em_dch_max = 15000 / (3000 × π/30) = 47.7 Nm
+  
+  t = 0 ms:  Since T_demand (150 Nm) &gt; T_em_dch_max (47.7 Nm):
+             - ICE must provide at least 102.3 Nm
+             - But: ICE is at idle (no fuel, clutched out in EV mode)
+  
+  t = 0–50 ms: E-machine provides 47.7 Nm INSTANTLY (FOC responds
+               within current control cycle). Vehicle starts
+               accelerating. This fills the ICE lag.
+  
+  t = 0–300 ms: BSG starts ICE (crank to 800 rpm in 250 ms).
+                KF_E_VCU_BSG_Start_Profile defines the starter
+                torque profile. Battery power now shared between
+                EM motoring + BSG cranking.
+  
+  t = 300 ms: ICE fires. Fuel + spark → torque builds up.
+              E-machine torque ramps down as ICE torque increases.
+              KF_E_VCU_Mode_Transition_Ramp = 30 Nm/s.
+  
+  t = 500 ms: ICE reaches 100 Nm. E-machine at 47.7 Nm.
+              Total = 147.7 Nm (close to target).
+              Torque arbiter is in Hybrid Assist mode.
+  
+  t = 1–2 s:  SOC continues dropping. P_dch_max further reduced
+              by battery management. VCU gradually reduces EM
+              assist, increases ICE torque to compensate.
+  
+  t = 3 s:    Steady state. ICE = 150 Nm. EM = 0 Nm.
+              SOC too low for assist — pure ICE mode.
+              Battery charging from load point shift starts
+              if SOC &lt; SOC_target (typically 25–35%).
+  
+  Calibration validation checklist for this event:
+  ✓ Total torque tracks pedal demand within ±5 Nm steady state
+  ✓ No torque dip during ICE start (T_total always &gt; 90% of demand)
+  ✓ No driveline oscillation (anti-jerk active, oscillation &lt; ±5 Nm)
+  ✓ Battery power stays within P_dch_max (peak within safety margin)
+  ✓ No thermal derating triggered (I²R losses within limits)
+  ✓ NOx spike during ICE start within targets</code></pre></div>
+
+<h2>90.8 Summary: Calibration Workflow for Electrified Powertrain Controls</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Step</th><th>Activity</th><th>Deliverable</th></tr>
+<tr><td>1</td><td>Motor dyno characterization: torque calibration, loss maps, MTPA trajectory</td><td>KF_E_M_Torque_LUT, KF_E_M_MTPA_Angle, efficiency maps</td></tr>
+<tr><td>2</td><td>FOC current controller tuning (dq-frame PI gains at multiple operating points)</td><td>KF_E_M_Curr_KP_D/Q, KF_E_M_Curr_KI_D/Q</td></tr>
+<tr><td>3</td><td>Resolver offset alignment + thermal drift characterization</td><td>KF_E_M_Resolv_Offset, thermal compensation LUT</td></tr>
+<tr><td>4</td><td>Battery characterization: OCV curve, impedance (R₀, R₁, C₁) vs. SOC + temperature</td><td>KF_E_Batt_OCV_Curve, KF_E_Batt_R0_Temp, KF_E_Batt_RC_Tau</td></tr>
+<tr><td>5</td><td>EKF SOC tuning: Q and R covariance matrices from battery test data</td><td>KF_E_Batt_Q_Process, KF_E_Batt_R_Meas</td></tr>
+<tr><td>6</td><td>Regen blending calibration on road: coast-down curves, brake blend, ramp rates</td><td>KF_E_Regen_Coast_Torque, KF_E_Regen_Brake_Blend_Curve</td></tr>
+<tr><td>7</td><td>VCU torque arbitration: pedal map, split strategy, mode transitions</td><td>KF_E_VCU_PedalMap_Hybrid, KF_E_VCU_Split_Assist_Map</td></tr>
+<tr><td>8</td><td>Thermal system calibration: pump maps, derating curves, chiller/PTC thresholds</td><td>KF_E_Therm_Batt_Pump_Map, KF_E_Therm_EM_Derate_Torque</td></tr>
+<tr><td>9</td><td>Integrated tip-in/tip-out validation: SOC sweep, temperature sweep</td><td>Validation report: max torque deviation, oscillation, transition time</td></tr>
+</table></div>
+
+<h2>90.9 Key Takeaways for Calibration Engineers</h2>
+
+<div class="interactive-question">
+<p><strong>1.</strong> Why is the EKF essential for SOC estimation, and why does LFP chemistry make it harder?</p>
+<p><strong>2.</strong> A 10° resolver misalignment causes what percentage torque error in a PMSM? (Calculate using the torque equation.)</p>
+<p><strong>3.</strong> During a tip-in event at low SOC, which three control systems must coordinate within 300 ms?</p>
+<p><strong>4.</strong> Why does battery charge power limit drop at low temperature? Which physical mechanism (diffusion, SEI layer, Li-plating) dominates?</p>
+<p><strong>5.</strong> How would you calibrate the regen-to-friction blend to feel transparent to the driver (no pedal feel change when regen saturates)?</p>
+<p><strong>6.</strong> What is the decoupling term in FOC, and what happens physically if L_q is incorrect by 20%?</p>
+</div>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li>FOC transforms 3-phase motor currents into d-q frame for independent torque (i_q) and flux (i_d) control — calibration must define the torque → (i_d, i_q) mapping via MTPA tables.</li>
+<li>EKF SOC estimation fuses coulomb counting (accurate short-term) with OCV-based correction (accurate long-term) — calibration of Q/R covariances determines how fast the SOC converges after errors.</li>
+<li>Regen blending must feel seamless: the transition between regen-only and regen+friction must have &lt; 0.02 g deceleration change to avoid driver perception.</li>
+<li>VCU torque arbitration is a constrained optimization problem: maximize efficiency subject to battery power limits, drivability limits, and driveline protection limits.</li>
+<li>Electrified powertrain thermal management cascades from component temperature → coolant setpoint → pump/fan speed → chiller/valve position — each layer has its own calibration tables.</li>
+<li>The most complex calibration scenario is the ICE start during EV→Hybrid transition at low SOC: BSG cranking, ICE fueling, e-machine torque handover, battery power sharing — all within 300–500 ms.</li>
+</ul>
+</div>
+</div>

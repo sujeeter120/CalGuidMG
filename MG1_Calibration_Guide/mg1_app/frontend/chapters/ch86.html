@@ -1,0 +1,320 @@
+<div class="chapter" data-chapter="86">
+<h1 id="ch86" data-chapter="86" class="chapter-heading">86. Lambda &amp; Air-Fuel Ratio Control — Physics to Calibration</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> The three-way catalyst (TWC) achieves &gt;98% conversion efficiency for HC, CO, and NOx only within a narrow lambda window of 0.997–1.003. The lambda control system must maintain the air-fuel ratio within this window despite: injector tolerances, fuel property variations, altitude changes, engine aging, and transient maneuvers. This chapter traces the physics from combustion through exhaust flow to sensor measurement and back to the injector command.</div>
+
+<h2>86.1 Physics of the Lambda Window</h2>
+
+<h3>Why Lambda = 1.0 Is Special</h3>
+<p>The three-way catalyst requires a very precise balance between oxidizing species (O₂, NOx) and reducing species (HC, CO) to achieve simultaneous conversion. This balance occurs at the stoichiometric air-fuel ratio — exactly enough oxygen to combust all fuel. For gasoline, this is 14.7:1 by mass (lambda = 1.0).</p>
+
+<div class="code-block"><pre><code>  Chemical equilibrium in the TWC:
+  
+  At lambda = 1.0 (stoichiometric):
+    HC + O₂  →  CO₂ + H₂O    (oxidation — needs oxygen)
+    CO + O₂  →  CO₂           (oxidation — needs oxygen)
+    NOx + CO + HC → N₂ + CO₂ + H₂O  (reduction — needs reductants)
+    
+    The O₂ from NOx reduction exactly balances the O₂ needed for HC/CO
+    oxidation. No excess O₂, no excess reductants. All three pollutants
+    are converted simultaneously at &gt;98% efficiency.
+  
+  At lambda &lt; 1.0 (rich, excess fuel):
+    All O₂ is consumed by HC/CO. NOx cannot be reduced (no O₂ to release).
+    NOx conversion drops to ~60-80%. CO and HC slip through.
+  
+  At lambda &gt; 1.0 (lean, excess air):
+    Excess O₂ passes through. HC/CO oxidize fully, but NOx cannot be
+    reduced because the catalyst is in an oxidizing environment.
+    NOx conversion drops to ~40-60%.</code></pre></div>
+
+<h3>The Oxygen Storage Mechanism</h3>
+<p>The TWC contains ceria (CeO₂) that stores oxygen during lean operation and releases it during rich operation. This provides a <strong>buffer</strong> that allows the calibration engineer to momentarily deviate from lambda=1.0 without immediate emission breakthrough:</p>
+
+<div class="code-block"><pre><code>  Ceria oxygen storage:
+  
+  Lean (lambda &gt; 1.0):   Ce₂O₃ + 0.5 O₂ → 2 CeO₂   (stores oxygen)
+  Rich (lambda &lt; 1.0):   2 CeO₂ + CO → Ce₂O₃ + CO₂  (releases oxygen)
+  
+  The oxygen storage capacity (OSC) of a fresh catalyst is ~300-600 mg O₂.
+  This allows 1-3 seconds of rich/lean operation before breakthrough.
+  
+  As the catalyst ages, OSC degrades to ~100-200 mg at 150,000 km.
+  Calibration must account for this: the lambda controller bandwidth
+  must be reduced for aged catalysts (less buffer = tighter control
+  required).</code></pre></div>
+
+<h2>86.2 Lambda Sensor Physics</h2>
+
+<h3>Narrow-Band (Binary) Lambda Sensor — ZrO₂</h3>
+<p><strong>Physical principle:</strong> A zirconia (ZrO₂) electrochemical cell generates a voltage when the oxygen partial pressure differs between the exhaust side and the reference air side. At lambda=1.0, the voltage switches sharply from ~0.1V (lean) to ~0.9V (rich). This sharp transition is the <strong>lambda step</strong>.</p>
+
+<p><strong>Physical characteristics:</strong></p>
+<ul>
+<li><strong>Only accurate at lambda=1.0:</strong> The voltage curve is extremely nonlinear — only the step at stoichiometric is useful for control.</li>
+<li><strong>Temperature dependent:</strong> The sensor requires &gt;350°C internal temperature to operate. Heating element calibration (KFLSD_LS_HTR) controls warm-up time.</li>
+<li><strong>Response time:</strong> ~50-200 ms depending on temperature and exhaust flow. The sensor has its own time constant that adds to the overall loop delay.</li>
+<li><strong>Dual-cell (thimble) design:</strong> Modern sensors include a pumping cell that maintains a reference oxygen level inside the sensor, improving accuracy and reducing temperature sensitivity.</li>
+</ul>
+
+<h3>Wide-Band (Linear) Lambda Sensor — LSU</h3>
+<p><strong>Physical principle:</strong> A wide-band sensor uses an electrochemical pumping cell to maintain the gas in the measurement chamber at lambda=1.0. The pumping current required to maintain this balance is proportional to the exhaust lambda over a wide range (lambda 0.65 to infinity).</p>
+
+<p><strong>Advantages for calibration:</strong></p>
+<ul>
+<li>Accurate measurement from lambda 0.65 (rich limit) to lambda &gt; 2.0 (lean / air)</li>
+<li>Used as "pre-catalyst" sensor for production lambda control</li>
+<li>Enables closed-loop control during rich enrichment (high load)</li>
+<li>Required for OBD catalyst monitoring (measures oxygen storage capacity directly)</li>
+</ul>
+
+<h3>Sensor Dynamics — The Critical Delay Chain</h3>
+
+<div class="code-block"><pre><code>  Total dead time in the lambda control loop:
+  
+  Injection change → Intake stroke → Compression → Power → Exhaust →
+  Exhaust manifold travel → Sensor diffusion layer → Electrochemical
+  reaction → Signal processing → ECU reads sensor
+  
+  ┌─────────┐     ┌─────────┐     ┌──────────┐     ┌──────────┐
+  │ Inject  │     │ Engine  │     │ Transport│     │ Sensor   │
+  │ Command │────→│ Cycles  │────→│ in Exh.  │────→│ Response │
+  └─────────┘     └─────────┘     └──────────┘     └──────────┘
+     t=0          ~10-40 ms      ~20-200 ms       ~20-100 ms
+  
+  Total delay at 2000 RPM: ~100-200 ms (3-7 engine cycles)
+  Total delay at idle (800 RPM): ~300-600 ms (4-8 engine cycles)
+  
+  This delay is the PRIMARY constraint on lambda control bandwidth.
+  It is why PI gains must be reduced at idle and why transient
+  compensation is calibrated separately.</code></pre></div>
+
+<h2>86.3 Lambda Control Structure in MG1</h2>
+
+<h3>Hierarchical Control Architecture</h3>
+
+<div class="code-block"><pre><code>  Lambda control in MG1 has three layers:
+  
+  Layer 1: Feedforward (open-loop base)
+    ┌─────────────────────────────────────┐
+    │ air_mass × lambda_target            │
+    │ injection_duration = ─────────────  │
+    │             14.7 × injector_flow    │
+    │                                     │
+    │ Base injection from KFLFS (fuel map)│
+    │ Corrected by: IAT, coolant temp,    │
+    │   fuel pressure, ethanol content,    │
+    │   altitude correction factors        │
+    └─────────────────────────────────────┘
+                      │
+                      ▼
+  Layer 2: Closed-loop PI control (steady state)
+    ┌─────────────────────────────────────┐
+    │ PI controller on lambda sensor      │
+    │ u(t) = K_p × e(t) + K_i × ∫e(t)dt  │
+    │                                     │
+    │ Output: lambda correction factor    │
+    │ Applied to injection duration       │
+    │                                     │
+    │ Gains scheduled by speed/load       │
+    │ KFPID_LA_KP, KFPID_LA_KI           │
+    └─────────────────────────────────────┘
+                      │
+                      ▼
+  Layer 3: Transient compensation (during changes)
+    ┌─────────────────────────────────────┐
+    │ Wall-wetting model (fuel film)      │
+    │ Tip-in enrichment (torque fill)     │
+    │ Tip-out lean spike prevention       │
+    │ DFSO exit fuel scheduling           │
+    │                                     │
+    │ These OVERRIDE the PI controller    │
+    │ during transient operation          │
+    └─────────────────────────────────────┘</code></pre></div>
+
+<h2>86.4 Wall-Wetting Physics and Transient Compensation</h2>
+
+<h3>Physical Understanding</h3>
+<p>When fuel is injected into the intake port (PFI) or cylinder (GDI), not all fuel vaporizes immediately. A fraction forms a liquid film on the port/cylinder walls. This film acts as a <strong>fuel capacitor</strong> — it absorbs fuel during enrichment and releases fuel during leaning, creating transient AFR errors that the PI controller alone cannot correct.</p>
+
+<div class="code-block"><pre><code>  Wall-wetting model (physical):
+
+  Fuel injected ──→ x% to vapor (immediate) ──→ combustion
+                    │
+                    (1-x)% to liquid film ──→ evaporates over τ ms
+  
+  During tip-in (increasing load):
+    More fuel injected → film absorbs a fraction → AFR goes lean
+    → PI controller responds, but too slowly (dead time)
+    → Transient lean spike = NOx breakthrough
+  
+  Calibration solution (KFTCO_TPL_TQFL):
+    Extra fuel injected during tip-in to pre-fill the wall film
+    KFTCO_TPL_TQFL = f(speed, load, coolant temp)
+    
+  During tip-out (decreasing load):
+    Less fuel injected → film releases stored fuel → AFR goes rich
+    → Transient rich spike = HC/CO breakthrough
+  
+  Calibration solution (KFTCO_TPO_LNSP):
+    Fuel reduction advanced before the actual tip-out
+    KFTCO_TPO_LNSP = f(speed, load, rate of change)
+    
+  At cold start (coolant &lt; 40°C):
+    Wall wetting is much worse (fuel does not vaporize on cold walls)
+    x (vapor fraction) = 0.3 at -20°C vs 0.8 at 90°C
+    → Enrichment factor KFLFS_CAT = f(coolant temp) is MUCH higher
+    → This is why cold fuel consumption is 2-3x warm consumption</code></pre></div>
+
+<h3>Transient Compensation Calibration Tables in MG1</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Description</th><th>Calibration Method</th></tr>
+<tr><td>KFTCO_TPL_TQFL</td><td>Tip-in torque fill fuel mass [mg]</td><td>Apply step load increase, log lambda. Increase KFTCO_TPL_TQFL until lean spike is eliminated. Validate at all coolant temperatures.</td></tr>
+<tr><td>KFTCO_TPO_LNSP</td><td>Tip-out lean spike prevention duration [ms]</td><td>Apply step load decrease, log lambda. Enrich for KFTCO_TPO_LNSP ms after tip-out to absorb fuel film release.</td></tr>
+<tr><td>KFTCO_FUEL_FILM_X</td><td>Wall-wetting vapor fraction [%]</td><td>Identify from step response: ratio of immediate to delayed lambda change. Stored as function of coolant temp and load.</td></tr>
+<tr><td>KFTCO_FUEL_FILM_TAU</td><td>Wall-wetting time constant [ms]</td><td>Time constant of the fuel film evaporation. Stored as function of coolant temp and load.</td></tr>
+</table></div>
+
+<h2>86.5 Cascade Control: Inner Lambda + Outer Catalyst</h2>
+
+<h3>Physical Understanding</h3>
+<p>The inner loop controls lambda to a target (usually 1.0). The outer loop adjusts the lambda target to maintain the catalyst's oxygen storage at its optimal midpoint. This cascade structure is the standard production approach.</p>
+
+<div class="code-block"><pre><code>  Cascade control structure:
+  
+  ┌───────────────┐    ┌────────────────┐   ┌──────────────┐
+  │Catalyst Oxygen│    │  Outer PI      │   │              │
+  │ Storage Target│───→│ Catalyst       │──→│ lambda_target│
+  │ (midpoint)    │    │ OSC Controller │   │              │
+  └───────────────┘    └────────────────┘   └──────┬───────┘
+                                                    │
+  ┌───────────────┐    ┌────────────────┐   ┌──────▼───────┐
+  │ lambda_target │    │  Inner PI      │   │              │
+  │ (from above)  │───→│ Lambda         │──→│ injector_cmd │
+  └───────────────┘    │ Controller     │   │              │
+                       └────────────────┘   └──────────────┘
+  
+  Outer loop (catalyst) is 10x slower than inner loop (lambda):
+  - Inner loop bandwidth: 1-5 Hz (updates every 10-100 ms)
+  - Outer loop bandwidth: 0.1-0.5 Hz (updates every 1-10 seconds)
+  
+  Why cascade control is needed:
+  - The catalyst oscillates the lambda target deliberately (dither)
+  - Dithering (lambda oscillating ±0.01 at 0.5-2 Hz) keeps the catalyst
+    operating at maximum conversion by cycling oxygen storage
+  - The inner loop must track the dithering target accurately
+  - The outer loop centers the dither around the catalyst's optimal
+    oxygen storage point</code></pre></div>
+
+<h2>86.6 Adaptive Learning (Long-Term Fuel Trim)</h2>
+
+<h3>Physical Understanding</h3>
+<p>The PI controller's integral term represents the persistent correction needed to maintain lambda=1.0. If the I-term is always +5% at a particular operating condition, it means the engine consistently runs 5% lean at that condition — the feedforward table is wrong. <strong>Adaptive learning</strong> transfers this persistent correction from the I-term into the base calibration table, so the I-term returns to zero.</p>
+
+<h3>Adaptation Strategy in MG1</h3>
+
+<div class="code-block"><pre><code>  Adaptive learning process:
+  
+  1. Monitor the PI controller I-term at steady state (lambda stable
+     for &gt; 5 seconds)
+  2. If I-term &gt; threshold (e.g., &gt; 5% correction):
+     → Add correction to the long-term fuel trim table (KFLFS_ADAP)
+     → Reset I-term to zero
+  3. If I-term &gt; maximum limit (e.g., &gt; 20% correction):
+     → Set diagnostic trouble code (fuel system too lean/rich)
+     → Illuminate MIL
+  
+  Adaptation is stored in:
+  - KFLFS_ADAP_R[nspeed][nload]: long-term fuel trim, bank 1
+  - Separately for: idle, part load, high load
+  - Some ECUs store adaptation per: speed, load, coolant temp range
+  
+  Calibration parameters for adaptation:
+  - KFLSD_ADAP_MIN: minimum I-term to trigger adaptation [%]
+  - KFLSD_ADAP_LIM: maximum adaptation limit [%] (typically 15-25%)
+  - KFLSD_ADAP_RATE: adaptation apply rate [%/s]
+  - KFLSD_ADAP_TEMP: minimum coolant temp for adaptation [°C]
+  - KFLSD_ADAP_ENA: adaptation enable conditions</code></pre></div>
+
+<h2>86.7 Operating Mode Transitions</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Transition</th><th>Control Challenge</th><th>Calibration Parameters</th></tr>
+<tr><td><strong>Closed-loop → Open-loop</strong> (high load enrichment)</td><td>Lambda target changes from 1.0 to 0.85. PI controller must be disabled smoothly to avoid integral windup.</td><td>KFLSD_OL_TRANS: open-loop transition ramp rate [lambda/s]</td></tr>
+<tr><td><strong>Open-loop → Closed-loop</strong> (return to stoichiometric)</td><td>After high load enrichment, the catalyst is saturated with reductants. Return to lambda=1.0 must be gradual to avoid NOx breakthrough.</td><td>KFLSD_CL_TRANS: closed-loop transition rate [lambda/s]. KFSTR_RICH_CLN: catalyst clean-up time [s]</td></tr>
+<tr><td><strong>DFSO entry</strong> (deceleration fuel shut-off)</td><td>Fuel injection stops completely. Lambda goes to infinity (lean). Catalyst fills with oxygen.</td><td>KFLSD_DFSO_FUEL_CUT: injector cut timing. KFLSD_DFSO_CAT_OX: catalyst oxygen fill limit.</td></tr>
+<tr><td><strong>DFSO exit</strong> (return to normal)</td><td>Fuel injection resumes. Lambda must be carefully scheduled to avoid: lean spike (NOx) or rich spike (HC/CO). Catalyst oxygen must be reduced before lambda goes to 1.0.</td><td>KFLSD_DFSO_RET: DFSO exit lambda schedule. KFTCO_DFSO_FUEL_SCHED: fuel scheduling map for DFSO exit.</td></tr>
+<tr><td><strong>Cold start</strong> (pre-sensor active)</td><td>No lambda feedback available (sensor cold). Entire control is open-loop. After sensor heats up, transition to closed-loop.</td><td>KFLFS_CAT: cold-start enrichment factor vs coolant temp. KFLSD_LS_HTR: sensor heater calibration. KFLSD_LS_ACTIVE: sensor ready detection.</td></tr>
+</table></div>
+
+<h2>86.8 Multi-Bank and Asymmetric Control</h2>
+
+<h3>Physical Understanding</h3>
+<p>V6 and V8 engines have two exhaust banks, each with its own catalyst and lambda sensors. The two banks have different fuel injector flow characteristics, different exhaust manifold geometry, and different sensor response. MG1 supports independent lambda control per bank:</p>
+
+<div class="code-block"><pre><code>  Bank-specific calibration:
+  
+  Bank 1 (left/cyl 1-3):  KFPID_LA_KP_B1, KFPID_LA_KI_B1
+  Bank 2 (right/cyl 4-6): KFPID_LA_KP_B2, KFPID_LA_KI_B2
+  
+  Asymmetric control requirements:
+  - Inter-bank fuel trim difference &gt; 5%: check for intake leak / injector issue
+  - Inter-bank lambda difference &gt; 0.01 at steady state: bank-specific adaption
+  - Catalyst monitoring is performed PER BANK (only one bank may have
+    a degraded catalyst)
+  
+  Calibration parameters for dual-bank:
+  - KFLSD_LS_BANK_SEL: sensor selection for global lambda control
+  - KFLSD_LS_AVG_MODE: average vs individual bank control
+  - KFLSD_ADAP_BANK: bank-specific adaptation limits</code></pre></div>
+
+<h2>86.9 Lambda Control Calibration Procedure</h2>
+
+<div class="code-block"><pre><code>  Step-by-step lambda control calibration:
+  
+  PHASE 1 — Feedforward Base Table
+  1. Disable closed-loop control (PI gains = 0)
+  2. At each speed/load point, adjust injection duration until
+     lambda sensor reads exactly 1.0
+  3. Store injection duration in KFLFS (base fuel map)
+  4. Repeat at: cold, warm, hot coolant temperatures
+  5. Repeat at: low, mid, high fuel rail pressures
+  
+  PHASE 2 — PI Controller Gains
+  1. Enable closed-loop, set initial K_p = 0.05, K_i = 0.05
+  2. Apply small lambda target step (1.0 → 0.98)
+  3. Observe response: count overshoots
+  4. If oscillatory: reduce K_p by 30%
+  5. If sluggish (settling &gt; 2 seconds): increase K_i by 30%
+  6. Target: lambda settles to within ±0.002 in &lt; 1 second
+  7. Repeat for all speed/load regions (gain scheduling)
+  
+  PHASE 3 — Transient Compensation
+  1. Apply load steps (10 → 50 → 100 → 150 Nm at constant speed)
+  2. Log lambda deviation during transient
+  3. Calibrate KFTCO_TPL_TQFL to eliminate lean spike on tip-in
+  4. Calibrate KFTCO_TPO_LNSP to eliminate rich spike on tip-out
+  
+  PHASE 4 — Catalyst Control (Outer Loop)
+  1. Enable catalyst oxygen storage controller
+  2. Calibrate outer loop gain (10x slower than inner loop)
+  3. Verify dither amplitude: ±0.005-0.015 lambda at 0.5-2 Hz
+  4. Verify catalyst conversion efficiency &gt; 96% over WLTC
+  
+  PHASE 5 — Adaptation
+  1. Introduce artificial offset (e.g., injector flow change by -5%)
+  2. Verify adaptation corrects within 5 drive cycles
+  3. Verify I-term returns to within ±2% after adaptation
+  4. Test adaptation at: idle, cruise, highway operating points</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>The lambda window is extremely narrow</strong> (±0.003 around 1.0). The TWC cannot convert emissions outside this window. The entire lambda control system exists to maintain this precision.</li>
+<li><strong>Dead time is the fundamental constraint</strong> on lambda control bandwidth. Exhaust transport delay + sensor response + engine cycles create 100-600 ms of delay. This determines the maximum achievable PI gains.</li>
+<li><strong>Wall wetting creates the transient challenge</strong> — the fuel film capacitor stores and releases fuel, producing AFR spikes during tip-in and tip-out that the PI controller alone cannot correct.</li>
+<li><strong>Cascade control separates the problem</strong> — the inner loop tracks lambda to a dithering target; the outer loop manages catalyst oxygen storage. This allows high-bandwidth lambda control AND optimal catalyst efficiency.</li>
+<li><strong>Adaptive learning prevents systematic errors</strong> — long-term fuel trim transfers persistent I-term correction to the base calibration table, keeping the PI controller centered.</li>
+<li><strong>Mode transitions are the hardest calibration problem</strong> — DFSO entry/exit, cold start, and enrichment transitions each require dedicated calibration tables to avoid emission spikes.</li>
+</ul></div>
+
+</div>

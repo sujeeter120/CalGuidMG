@@ -1,0 +1,385 @@
+<div class="chapter" data-chapter="98">
+<h1 id="ch98" data-chapter="98" class="chapter-heading">98. Deep Learning Architectures for Powertrain Applications</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Deep learning extends neural networks to multiple hidden layers, enabling learning of complex hierarchical features from raw or minimally processed data. This chapter covers the full spectrum of deep learning architectures relevant to powertrain calibration: Multilayer Perceptrons (MLP) for regression/classification, Convolutional Neural Networks (CNN) for knock detection from pressure signals, Recurrent Neural Networks (RNN/LSTM/GRU) for time series prediction, Autoencoders for compression and anomaly detection, and practical aspects (training, regularization, GPU acceleration, model compression for ECU deployment). Each architecture is presented with mathematical foundations, calibration-specific tuning, and production deployment considerations.</div>
+
+<h2>98.1 Neural Network Fundamentals</h2>
+
+<h3>The Neuron — Mathematical Model</h3>
+
+<div class="code-block"><pre><code>  A single artificial neuron:
+  
+  z = Σ w_i × x_i + b    (weighted sum + bias)
+  a = g(z)                (activation function)
+  
+  x_i = inputs (e.g., RPM, load, spark)
+  w_i = weights (learned parameters)
+  b = bias (learned parameter)
+  g = activation function (nonlinearity)
+  a = output (activation)
+  
+  Activation functions:
+    ReLU: g(z) = max(0, z)
+      → Most common hidden layer activation
+      → Fast, avoids vanishing gradient
+      → "Dying ReLU" problem: neurons can get stuck at 0
+        Solution: Leaky ReLU: g(z) = max(0.01z, z)
+    
+    Sigmoid: g(z) = 1/(1 + e^{-z})
+      → Output between 0 and 1 (probabilities)
+      → Suffers from vanishing gradient (saturated regions)
+      → Use only for binary classification output
+    
+    Tanh: g(z) = (e^z - e^{-z})/(e^z + e^{-z})
+      → Output between -1 and 1 (centered, helps training)
+      → Also suffers from vanishing gradient
+    
+    Linear: g(z) = z
+      → Used for regression output (no bound)
+      → BSFC prediction: output layer = linear</code></pre></div>
+
+<h3>Multilayer Perceptron (MLP)</h3>
+
+<div class="code-block"><pre><code>  MLP stacks multiple layers of neurons:
+  
+  Input layer → Hidden layer 1 → Hidden layer 2 → ... → Output layer
+  
+  Forward pass (layer l to l+1):
+    z^{[l+1]} = W^{[l]} × a^{[l]} + b^{[l]}
+    a^{[l+1]} = g(z^{[l+1]})
+  
+  Universal approximation theorem: a single hidden layer with
+  enough neurons can approximate ANY continuous function.
+  → But deeper networks (more layers) are MORE EFFICIENT
+    (need fewer total neurons for same accuracy)
+  
+  Key hyperparameters:
+    Hidden layers: 1-5 for calibration tasks
+      - 1-2 layers: simple regression (NOx, BSFC maps)
+      - 3-5 layers: complex multi-output tasks
+      - More layers = more capacity = overfitting risk
+    Neurons per layer: 32-512
+      - Start with 64, double if underfitting, halve if overfitting
+    Learning rate: 1e-5 to 1e-2
+      - Too high: loss diverges (NaN, unstable)
+      - Too low: training never converges
+      - Adam optimizer adaptive learning rate: start with 1e-3
+  
+  Calibration architecture example — NOx model:
+    6 inputs [RPM, load, spark, lambda, VVT, boost]
+    → Layer 1: 64 neurons (ReLU)
+    → Layer 2: 32 neurons (ReLU)
+    → Output: 1 neuron (linear) = NOx prediction
+    → Parameters: 6×64 + 64 + 64×32 + 32 + 32×1 + 1 = 2561
+    → Small enough for ECU deployment!</code></pre></div>
+
+<h3>Training — Backpropagation &amp; Optimizers</h3>
+
+<div class="code-block"><pre><code>  Backpropagation computes gradients of the loss w.r.t. ALL
+  weights using the chain rule:
+  
+  ∂L/∂w_{ij}^{[l]} = ∂L/∂a^{[l+1]} × ∂a^{[l+1]}/∂z^{[l+1]}
+                    × ∂z^{[l+1]}/∂w_{ij}^{[l]}
+  
+  The gradient tells how to change each weight to reduce loss.
+  
+  Gradient descent update:
+    w = w - η × ∇L(w)
+    
+    η (learning rate): how big a step to take
+  
+  Advanced optimizers (use Adam as default):
+    SGD: w = w - η × ∇L  (standard, simple)
+    Momentum: v = βv + (1-β)∇L; w = w - ηv  (accelerates)
+    Adam: adaptive learning rates + momentum (most popular)
+      β₁ = 0.9 (momentum), β₂ = 0.999 (RMS prop)
+      Default for all calibration neural networks
+  
+  Loss functions:
+    MSE: L = (1/n) × Σ(y - ŷ)²  (regression)
+    MAE: L = (1/n) × Σ|y - ŷ|    (robust regression)
+    BCE: L = -Σ[y×log(p) + (1-y)×log(1-p)]  (binary classif)
+    Cross-entropy: L = -Σ y_c × log(p_c)  (multi-class)
+  
+  Mini-batch training:
+    - Split data into batches (32-256 samples)
+    - Update weights after each batch
+    - Faster convergence than full-batch
+    - Batch size = 32 typically good for calibration data</code></pre></div>
+
+<h3>Regularization — Preventing Overfitting</h3>
+
+<div class="code-block"><pre><code>  Neural networks have many parameters — easy to overfit.
+  
+  1. L1/L2 regularization (weight decay):
+     L = original_loss + λΣ|w| (L1) or λΣw² (L2)
+     L2 = weight decay: penalizes large weights
+     Typical λ = 1e-5 to 1e-3
+  
+  2. Dropout:
+     Randomly drop p% of neurons during training.
+     Forces network to learn redundant representations.
+     p = 0.2-0.5 (typical). Higher = more regularization.
+     At inference: all neurons active, weights scaled by (1-p).
+  
+  3. Early stopping:
+     Monitor validation loss. Stop when it stops improving.
+     patience = 10-20 epochs without improvement.
+     Restore weights from best validation epoch.
+  
+  4. Batch normalization:
+     Normalize layer inputs: x̂ = (x - μ_B)/σ_B
+     Reduces internal covariate shift.
+     Allows higher learning rates, faster training.
+     Standard after every hidden layer.
+  
+  5. Data augmentation:
+     Add noise to inputs during training:
+     x_noisy = x + ε, ε ~ N(0, 0.01)
+     → Acts as regularization (learns robust features)
+     → Particularly useful for sensor fault tolerance</code></pre></div>
+
+<h2>98.2 Convolutional Neural Networks (CNN) for Knock Detection</h2>
+
+<h3>Why CNNs for Knock?</h3>
+<p>Knock manifests as high-frequency oscillations in the cylinder pressure signal (5-15 kHz). A CNN can learn to detect these patterns directly from raw or lightly processed pressure data, without manual feature engineering (bandpass filters, peak detection thresholds).</p>
+
+<div class="code-block"><pre><code>  1D CNN for knock detection from cylinder pressure:
+  
+  Input: pressure signal over 100° crank angle window
+         (1000 samples at 0.1° CA resolution, 1 channel)
+  
+  Layer 1: Conv1D (32 filters, kernel=5, stride=1, ReLU)
+    → Learns 32 local pressure patterns (rising edge, peak shape)
+    → Each filter spans 0.5° CA → captures knock oscillations
+  
+  Layer 2: Conv1D (64 filters, kernel=3, stride=1, ReLU)
+    → Learns 64 higher-level patterns (knock vs. normal vs. noise)
+  
+  Layer 3: MaxPooling (pool_size=2)
+    → Downsample by factor 2 (reduces dimensionality)
+  
+  Layer 4: Conv1D (128 filters, kernel=3, ReLU)
+    → Learns knock-specific features at multiple scales
+  
+  Layer 5: Global Average Pooling
+    → Aggregate features across entire crank angle window
+  
+  Layer 6: Dense (64, ReLU) + Dropout(0.5)
+  
+  Output: Dense (1, sigmoid) — probability of knock
+  
+  Advantages over traditional knock detection:
+    - No manual bandpass filter design
+    - Learns optimal knock features from data
+    - Adapts to different engines (retrain on new engine data)
+    - Can distinguish knock from mechanical noise
+      (valve closure, injector tick)
+  
+  On-ECU deployment:
+    - Quantized to INT8: ~50 KB for above architecture
+    - Inference: 200 µs per cylinder (AURIX TC3xx)
+    - Smaller than conventional FFT-based detection!</code></pre></div>
+
+<h2>98.3 Recurrent Neural Networks (RNN/LSTM/GRU) for Time Series</h2>
+
+<h3>The Problem with Standard RNNs</h3>
+
+<div class="code-block"><pre><code>  Standard RNN:
+    h_t = tanh(W_h × h_{t-1} + W_x × x_t + b)
+    y_t = W_y × h_t + b_y
+  
+  Problem: vanishing gradient for long sequences.
+    Gradient of loss at time t must propagate backward through
+    ALL previous time steps — product of many Jacobians.
+    If gradients &lt; 1: gradient → 0 after ~10 steps.
+    → RNN cannot learn dependencies beyond ~10 time steps.</code></pre></div>
+
+<h3>LSTM (Long Short-Term Memory)</h3>
+
+<div class="code-block"><pre><code>  LSTM solves the vanishing gradient with a gated memory cell:
+  
+  Forget gate: f_t = σ(W_f × [h_{t-1}, x_t] + b_f)
+    → Decides what to forget from previous memory
+    → "Should I forget yesterday's catalyst temperature?"
+  
+  Input gate: i_t = σ(W_i × [h_{t-1}, x_t] + b_i)
+    → Decides what new information to store
+    → "Should I remember today's high-load event?"
+  
+  Candidate: C̃_t = tanh(W_C × [h_{t-1}, x_t] + b_C)
+    → New candidate values to add to memory
+  
+  Memory update: C_t = f_t × C_{t-1} + i_t × C̃_t
+    → Forget old + add new → long-range memory preserved
+  
+  Output gate: o_t = σ(W_o × [h_{t-1}, x_t] + b_o)
+    → Decides what to output from memory
+    → "Should I report the current catalyst state?"
+  
+  Hidden state: h_t = o_t × tanh(C_t)
+  
+  The key innovation: the memory cell C_t can carry information
+  across hundreds of time steps because the forget gate controls
+  what to discard — gradient flows through this cell almost unchanged.
+  
+  GRU (Gated Recurrent Unit) — simplified LSTM:
+    - Only 2 gates (reset and update) vs LSTM's 3
+    - Fewer parameters, similar performance
+    - Often preferred for ECU deployment (smaller memory footprint)</code></pre></div>
+
+<h3>LSTM Applications in Powertrain</h3>
+
+<div class="code-block"><pre><code>  1. Catalyst Temperature Prediction (30-300 second horizon):
+     Input sequence: [T_cat_{t-10}, ..., T_cat_t] +
+                     [RPM, load, spark, lambda, speed]_{t-10, ..., t}
+     Output: T_cat_{t+τ} for τ = 1-60 seconds ahead
+     
+     Why LSTM: catalyst has long thermal inertia (τ ≈ 10-30 s).
+     LSTM learns the thermal dynamics from data, replacing
+     the physics-based thermal model of ch34.
+     → More accurate than physical model (captures aging effects)
+  
+  2. NOx Sensor Prediction with Time Alignment:
+     NOx sensors have 200-500 ms response delay.
+     LSTM aligns current engine inputs with delayed NOx reading.
+     → Enables real-time NOx feedback control even with
+       slow sensor response
+  
+  3. Battery SOC Prediction (Hybrid Vehicles):
+     Input: [current, voltage, temperature, SOC_{prev}]
+     Output: SOC_{future} for 10-300 seconds ahead
+     LSTM captures battery dynamics (diffusion, polarization)
+     better than equivalent circuit models.
+  
+  4. Driving Cycle Prediction:
+     Input: past 60 seconds of [speed, acceleration, gradient]
+     Output: future 10-60 seconds of speed
+     → Used for predictive hybrid energy management (ch90, ch91)
+     → Enables "look-ahead" control without GPS!</code></pre></div>
+
+<h2>98.4 Autoencoders — Compression &amp; Anomaly Detection</h2>
+
+<h3>Architecture</h3>
+
+<div class="code-block"><pre><code>  Autoencoder = Encoder + Bottleneck + Decoder
+  
+  Encoder: compresses input to low-dimensional code
+    x ∈ ℝᵈ → h = f_enc(x) ∈ ℝᵏ  (k ≪ d)
+  
+  Decoder: reconstructs input from code
+    h ∈ ℝᵏ → x̂ = f_dec(h) ∈ ℝᵈ
+  
+  Loss: ‖x - x̂‖²  (reconstruction error)
+  
+  The bottleneck forces the network to learn a compressed
+  representation that preserves the most important information.
+  
+  Undercomplete autoencoder: k &lt; d (compression, like nonlinear PCA)
+  Overcomplete autoencoder: k ≥ d (needs regularization — denoising)</code></pre></div>
+
+<h3>Applications in Calibration</h3>
+
+<div class="code-block"><pre><code>  1. Anomaly Detection:
+     Train autoencoder on NORMAL engine operation only.
+     At inference: high reconstruction error → anomalous.
+     
+     "Normal" data: healthy engine, all sensors working.
+     "Anomalous": sensor fault, misfire, knock, exhaust leak.
+     
+     Advantage over Isolation Forest/LOF:
+     - Captures nonlinear relationships
+     - Works for high-dimensional sensor data (30+ signals)
+     - Reconstruction error by sensor → locate the fault!
+       "Cylinder 3 pressure has high error → suspect cylinder 3"
+  
+  2. Denoising Autoencoder (DAE):
+     Train with NOISY input, clean target:
+     x_noisy = x + ε  (add artificial sensor noise)
+     x̂ = f_dec(f_enc(x_noisy))  (recover clean signal)
+     
+     → Use as sensor signal preprocessor
+     → Removes sensor noise before control decisions
+     → Reduces false positives in knock/misfire detection
+  
+  3. Dimensionality Reduction (Nonlinear PCA):
+     Bottleneck layer = low-dimensional representation of
+     engine state (k = 3-5 for 30-dimensional sensor data).
+     
+     Better than PCA for nonlinear relationships:
+     - PCA: linear combinations of features
+     - Autoencoder: nonlinear manifold learning
+     
+     → Use the bottleneck features for:
+       - DoE design space definition
+       - Fleet data clustering
+       - Engine state monitoring dashboard</code></pre></div>
+
+<h2>98.5 Model Compression for ECU Deployment</h2>
+
+<div class="code-block"><pre><code>  Neural networks trained on GPU are too large for ECUs.
+  Compression techniques:
+  
+  1. Quantization:
+     FP32 → INT8: 4× memory reduction, ~2× speedup.
+     Calibration data used to determine INT8 ranges.
+     Accuracy loss: typically &lt; 1% for well-trained models.
+     → Standard for all production ECU deployments.
+  
+  2. Pruning:
+     Remove weights with small magnitude (|w| &lt; threshold).
+     Can remove 50-90% of weights without accuracy loss.
+     Structured pruning: remove entire neurons (hardware-friendly).
+     After pruning: fine-tune remaining weights.
+  
+  3. Knowledge distillation:
+     Train SMALL "student" network to mimic LARGE "teacher".
+     Loss = α × (y_student - y_true)² + (1-α) × (y_student - y_teacher)²
+     → Student learns from teacher's "dark knowledge"
+     → Student can be 10× smaller than teacher
+  
+  4. Architecture search (NAS):
+     Search for the smallest architecture that meets accuracy target.
+     Start with large model: iteratively remove layers/neurons
+     while monitoring validation error.
+     → Automated ECU model optimization
+  
+  Typical ECU deployment pipeline:
+    Train in FP32 on GPU → Quantize to INT8 → Prune 50% →
+    Fine-tune → Validate on HIL → Flash to ECU</code></pre></div>
+
+<h2>98.6 Practical Training Guidelines</h2>
+
+<div class="code-block"><pre><code>  Data requirements:
+    - MLP: 1000-10000 samples (calibration DoE data is sufficient)
+    - CNN: 10000-100000 labeled pressure cycles
+    - LSTM: 100000+ time steps (continuous logging data)
+    - Autoencoder: 10000+ samples (can be unlabeled!)
+  
+  GPU acceleration:
+    - NVIDIA GTX 4090: 20× speedup over CPU
+    - Training time: minutes (MLP) to hours (CNN/LSTM)
+    - Cloud GPU: AWS p3/p4 instances, Azure NC series
+  
+  Typical training time budgets:
+    MLP (NOx model): 5 min on GPU, 30 min on CPU
+    CNN (knock): 2 hours on GPU, impractical on CPU
+    LSTM (catalyst temp): 1 hour on GPU, 6 hours on CPU
+    Autoencoder: 30 min on GPU, 2 hours on CPU</code></pre></div>
+
+<h2>98.7 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>MLP is the default deep learning architecture</strong> — 1-3 hidden layers, 64-256 neurons each, ReLU activations, Adam optimizer. Start here for any calibration regression or classification task.</li>
+<li><strong>CNNs detect knock patterns from raw pressure data</strong> — convolutional layers learn spatial features (frequency patterns across crank angle). Replace FFT-based detection with a trained CNN for better accuracy and smaller ECU footprint.</li>
+<li><strong>LSTMs handle long-range time dependencies</strong> — the memory cell preserves information across hundreds of time steps. Use for catalyst temperature, battery SOC, and driving cycle prediction where physics-based models struggle with aging and variation.</li>
+<li><strong>Autoencoders enable unsupervised anomaly detection</strong> — reconstruction error identifies sensor faults without labeled fault data. Denoising autoencoders clean sensor signals. Bottleneck features provide nonlinear dimensionality reduction.</li>
+<li><strong>Model compression is essential for ECU deployment</strong> — INT8 quantization (4× smaller), pruning (remove 50-90% of weights), and knowledge distillation (10× smaller student network) make neural networks feasible on AURIX-class microcontrollers.</li>
+<li><strong>Regularization prevents overfitting</strong> — L2 weight decay, dropout (0.2-0.5), early stopping with patience=10-20, and batch normalization are standard. Data augmentation (adding noise) improves sensor fault tolerance.</li>
+<li><strong>Training data requirements vary by architecture</strong> — MLP works with 1000+ labeled points (standard DoE data). CNN needs 10000+ labeled cycles. LSTM needs 100000+ continuous time steps. Autoencoders can use unlabeled data.</li>
+<li><strong>Inference on ECU is feasible</strong> — a quantized MLP with 2 hidden layers of 64 neurons runs in &lt; 100 µs on AURIX TC3xx, well within the 1-10 ms control loop budget.</li>
+</ul>
+</div>
+</div>

@@ -1,0 +1,144 @@
+<div class="chapter" data-chapter="10">
+<h1 id="ch10" data-chapter="10" class="chapter-heading">10. Ignition Timing &amp; Knock Control</h1>
+<p>Ignition timing control in MG1 follows the same physical principles as MED17 (MBT, knock frontier, catalyst heating retard, component protection retard) but uses a function-based structure with model coefficients. The central parameter is KFZWOP (optimum ignition angle), from which all torque, efficiency, and temperature corrections are referenced.</p>
+<h2>10.1 KFZWOP Calibration: MBT Search Procedure</h2>
+<p>KFZWOP defines the Maximum Brake Torque (MBT) timing at each operating point. The MBT search is one of the most time-consuming calibration tasks, requiring systematic spark sweeps across the entire engine operating range. This section provides a detailed, step-by-step procedure suitable for CAMEO automation.</p>
+<h3>10.1.1 Test Design &amp; Preparation</h3>
+<p>Before running spark sweeps, define the test grid, measurement conditions, and data quality criteria. A poorly designed test plan wastes dyno time and produces unreliable KFZWOP surfaces.</p>
+<p><strong>RPM resolution: </strong>Define RPM grid: 500 RPM increments from minimum to maximum (e.g., 1000-6500 RPM). At low RPM (&lt; 2000), use 250 RPM increments near LSPI-prone regions.</p>
+<p><strong>Load resolution: </strong>Define load grid: 20% NMEP increments from idle load to full load. Near peak torque region (2000-4000 RPM), use 10% NMEP increments for better resolution.</p>
+<p><strong>Boundary conditions: </strong>Control conditions: stabilise coolant temperature (90 +/- 2C), IAT (25 +/- 5C), fuel rail pressure (characterised value), lambda (1.0 at part load, 0.85-0.95 at full load per LAM_PWR map).</p>
+<p><strong>Quality gates: </strong>Data quality criteria: reject points with &gt; 3% COV of IMEP, &gt; 5% BMEP variation across 50 consecutive cycles, or any knock event (per knock sensor).</p>
+<p><strong>CAMEO test plan: </strong>Design a CAMEO test plan: use MCS (Model-based Calibration System) with space-filling design (Latin Hypercube) for initial exploration, then adaptive refinement near MBT ridge.</p>
+<div class="table-wrap"><table><tr><th>Test Design Parameter</th><th>Recommendation</th><th>Rationale</th></tr>
+<tr><td>RPM resolution</td><td>500 RPM (standard), 250 RPM (low end, 1000-2500 RPM)</td><td>Low RPM has steep efficiency gradient -&gt; requires finer resolution for accurate MBT.</td></tr>
+<tr><td>Load resolution</td><td>20% NMEP (standard), 10% NMEP (peak torque region)</td><td>Peak torque region has flat MBT ridge -&gt; coarser resolution acceptable.</td></tr>
+<tr><td>Spark step size</td><td>2 deg (coarse sweep), 1 deg (fine sweep near MBT)</td><td>2 deg coarse sweep identifies MBT region. 1 deg fine sweep determines exact MBT.</td></tr>
+<tr><td>Dwell per point</td><td>20 engine cycles (steady-state), 50 cycles (near knock limit)</td><td>More cycles at knock limit improves knock detection statistical confidence.</td></tr>
+<tr><td>Lambda setting</td><td>Part load: Lambda 1.0. Full load: per LAM_PWR map</td><td>Lambda affects burn rate and MBT position. Must use production lambda strategy.</td></tr>
+<tr><td>Repeat points</td><td>25% of total points (randomly selected)</td><td>Repeat points quantify test-to-test variability. Gate: &gt; 1 deg MBT repeatability = reject measurement.</td></tr></table></div>
+<h3>10.1.2 CAMEO Automated MBT Search Procedure</h3>
+<p>CAMEO (AVL Model-based Calibration System) automates the MBT search process, significantly reducing dyno time while improving data quality. The following procedure is designed for CAMEO MCS workflows.</p>
+<div class="code-block"><pre><code>  CAMEO MBT Search Workflow:
+  Phase 1: Global Exploration
+   - Test type: Space-filling design (Latin Hypercube)
+   - Inputs: RPM, load, spark angle
+   - Outputs: BMEP, BSFC, COV_IMEP, EGT, knock intensity
+   - Spark range: MBT_ESTIMATE - 15 deg to MBT_ESTIMATE + 5 deg
+   - Points: ~300-500 covering full operating range
+   - Goal: Build initial model identifying MBT ridge across full range
+  Phase 2: Adaptive Refinement
+   - Test type: D-optimal or custom design
+   - Refinement zones: +/- 0.5 deg around Phase 1 MBT estimate
+   - Points: ~100-200 adaptive points in MBT ridge regions
+   - Goal: Refine MBT estimate to +/- 1 deg accuracy
+  Phase 3: Knock Boundary Assessment
+   - Test type: Sweep spark from MBT toward knock limit
+   - Each point: 100 engine cycles, monitor knock intensity
+   - Knock boundary: first point where KI_mean &gt; KI_threshold
+   - Goal: Define KFZW_KNOCK (knock-limited spark advance)
+  Phase 4: Model Fitting &amp; Surface Smoothing
+   - Model type: 3D polynomial or Gaussian Process
+   - Input smoothing: 2nd order in RPM, 2nd order in load
+   - Reject outliers: &gt; 2 sigma residual
+   - Validate: R^2 &gt; 0.95, RMSE &lt; 1 deg on holdout set</code></pre></div>
+<p>Data analysis and KFZWOP surface generation:</p>
+<p><strong>MBT determination: </strong>Fit BMEP as a function of (RPM, load, spark angle) using polynomial or GP model. The MBT is the spark angle at which predicted BMEP is maximized for each (RPM, load) combination.</p>
+<p><strong>Surface smoothing: </strong>Apply smoothing: KFZWOP surface should be monotonic in RPM (advancing with increasing RPM) and load (retarding with increasing load). Non-monotonic regions are physical and may indicate combustion transition boundaries.</p>
+<p><strong>Low-load flattening: </strong>Flatten KFZWOP in low-load regions where efficiency gradient is shallow: set KFZWOP to minimum spark advance for acceptable torque (MSAAT) to avoid unnecessary retard. This reduces knock controller workload at part load.</p>
+<p><strong>Validation: </strong>Validate: compare predicted torque at KFZWOP to measured torque at same point. Torque prediction error should be &lt; 2% at all points. If error &gt; 5%, investigate measurement quality or model fidelity.</p>
+<p><strong>Monitoring copy: </strong>KFZWOP_MON: set to exactly same values as KFZWOP. The monitoring path uses KFZWOP_MON for torque plausibility checks. Any discrepancy between KFZWOP and KFZWOP_MON triggers P0601 torque monitoring DTC. <span class="cal-note"><strong>KFZWOP_MON:</strong> any discrepancy with KFZWOP triggers P0601 — use scripted copy, never manual re-entry</span></p>
+<div class="note-box"><em>NOTE: A full MBT search for a 4-cylinder engine with 20 RPM x 10 load points takes approximately 2-3 weeks on a single-cylinder dyno or 1 week on a multi-cylinder dyno with CAMEO automation. Plan calibration timing accordingly. The KFZWOP surface is normally defined at reference conditions (90C coolant, 25C IAT, standard atmospheric pressure); correction maps handle off-reference operation.</em></div>
+<h3>10.1.3 Manual MBT Search (Without CAMEO)</h3>
+<p>For development environments without CAMEO automation, a manual MBT search procedure can be used. While slower, it provides the same calibration quality when executed systematically.</p>
+<p><strong>Coarse MBT search: </strong>At each (RPM, load) operating point, set spark to estimated MBT (from simulation or previous engine). Advance in 2 deg steps until torque stops increasing (MBT found) or knock detected.</p>
+<p><strong>MBT plateau: </strong>Once MBT region identified, retard spark in 1 deg steps from MBT. Record torque at each step. The MBT region is typically flat: +/- 2 deg from true MBT gives &lt; 1% torque loss.</p>
+<p><strong>Knock-limited MBT: </strong>Identify knock-limited region: if knock is detected before MBT, MBT cannot be achieved. Record both KFZWOP (set to knock-limited timing) and KFZW_KNOCK (knock boundary) for later reference.</p>
+<p><strong>Time estimate: </strong>Sweep 10-15 points per (RPM, load) combination. Full engine map: 200-400 points = 2000-6000 measurements. Plan 3-5 days of dyno time for a complete manual MBT search.</p>
+<h2>10.2 Ignition Efficiency Model</h2>
+<p>The ignition efficiency model (ETAZW) quantifies the torque effect of spark timing deviation from KFZWOP. This model is critical for torque reserve calculation, knock response torque reduction, and catalyst heating torque compensation.</p>
+<div class="code-block"><pre><code>  Ignition angle efficiency (ETAZW):
+    ETAZW = f(ZW_actual - KFZWOP, RPM, load)
+    ZW_actual = KFZWOP -&gt; ETAZW = 1.0 (full torque)
+    Retarding: ETAZW decreases -&gt; torque loss + higher EGT
+    Advancing: ETAZW decreases slightly -&gt; sub-optimal torque
+  Efficiency gradient (dETAZW/dZW) determines:
+    - Torque reserve capability (steeper = more Nm per deg)
+    - Knock response aggressiveness (steeper = more torque reduction)
+    - CAT heating effectiveness (steeper = more exotherm)
+  Calibration method:
+    1. At each (RPM, load) point, vary ZW from MBT-10 to MBT+3 deg
+    2. Record relative torque: TQ(ZW) / TQ(KFZWOP)
+    3. Fit efficiency curve: ETAZW = a*(ZW-KFZWOP)^2 + b*(ZW-KFZWOP) + 1.0
+    4. dETAZW/dZW at ZW=KFZWOP = b (linear term)
+    5. Smooth b(RPM, load) surface for final calibration</code></pre></div>
+<div class="table-wrap"><table><tr><th>ETAZW Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Note</th></tr>
+<tr><td>ETAZW linear coefficient (b)</td><td>Torque sensitivity to spark change [%/deg]. Determines how much torque changes per degree of retard.</td><td>-1 to -5 %/deg at part load, -3 to -8 %/deg at full load</td><td>Higher magnitude = more torque authority for knock response. Steeper near knock limit. Flatter at high RPM.</td></tr>
+<tr><td>ETAZW quadratic coefficient (a)</td><td>Curvature of efficiency surface [%/deg^2]. Determines asymmetry between retard/advance.</td><td>0.1-0.5 %/deg^2</td><td>Low curvature = flat MBT plateau (more tolerance). High curvature = sharp MBT peak.</td></tr>
+<tr><td>MBT plateau width</td><td>Range of spark timing where torque &gt; 99% of peak [deg].</td><td>+/- 2 to +/- 5 deg depending on RPM/load</td><td>Wider plateau = more calibration margin. Narrower plateau requires more accurate KFZWOP.</td></tr>
+<tr><td>Max retard torque limit</td><td>Retard at which torque drops below drivability threshold (typically 60% of MBT torque).</td><td>10-25 deg retard from KFZWOP</td><td>Defines maximum torque reserve available for rapid torque reduction (ASIL safety requirement).</td></tr></table></div>
+<h2>10.3 Knock Control (IGNM module)</h2>
+<p>MG1 knock control extends the MED17 approach with per-cylinder adaptation, dynamic detection thresholds, and cylinder-individual frequency learning. The knock control system operates in three layers: detection, reaction, and long-term adaptation.</p>
+<h3>10.3.1 Knock Detection Architecture</h3>
+<p>MG1 uses structure-borne knock sensors (piezoelectric accelerometers) mounted on the engine block. Signal processing includes frequency-domain analysis and adaptive background noise tracking.</p>
+<p><strong>Sensor configuration: </strong>Two sensors for 4-cylinder engines (sensor between cyl 1-2 and sensor between cyl 3-4). Each sensor covers adjacent cylinders with overlapping sensitivity. Sensor location should be verified during engine development.</p>
+<p><strong>Frequency analysis: </strong>MG1 processes knock sensor signal in frequency band 5-15 kHz. The ECU identifies the resonant frequency of each cylinder from background noise spectrum and adapts bandpass filter coefficients per cylinder.</p>
+<p><strong>Adaptive threshold: </strong>KFKR_AMP: amplitude threshold [g]. The threshold is dynamically adjusted: KFKR_AMP * (1 + KFKR_BG_ADAPT * (noise_level - reference_noise)). During non-firing cycles (fuel cut), ECU measures background mechanical noise and updates reference_noise.</p>
+<p><strong>High-pass filtering: </strong>KFKR_HP: high-pass filter cutoff frequency [Hz]. Prevents low-frequency mechanical noise (valve train, injector tick) from triggering false knock detection. Typical: 3-5 kHz.</p>
+<p><strong>Knock intensity threshold: </strong>KFKR_INTENSITY: knock intensity threshold [dimensionless]. Ratio of knock signal amplitude to background noise amplitude. Typical threshold: 2.0-3.0 (knock = 2x-3x louder than background noise).</p>
+<div class="table-wrap"><table><tr><th>Knock Detection Parameter</th><th>Description</th><th>Typical Value</th><th>Calibration Guidance</th></tr>
+<tr><td>KFKR_AMP</td><td>Base knock amplitude threshold [g].</td><td>0.5-2.0 g</td><td>Lower = more sensitive (earlier detection). Risk of false positives from mechanical noise. Calibrate at high-RPM no-load condition to measure background noise floor.</td></tr>
+<tr><td>KFKR_BG_ADAPT</td><td>Background noise adaptation rate [factor].</td><td>0.1-0.5</td><td>Higher = faster adaptation to changing noise (e.g., injector aging). Risk: may adapt to continuous knock and fail to detect.</td></tr>
+<tr><td>KFKR_HP</td><td>High-pass filter cutoff [kHz].</td><td>3-8 kHz</td><td>Higher cutoff = less mechanical noise sensitivity. Risk: may filter out knock signal at high RPM where knock frequency shifts upward.</td></tr>
+<tr><td>KFKR_WINDOW</td><td>Knock detection window [deg crank].</td><td>10-40 deg ATDC</td><td>Window centered on expected knock onset. Narrow window reduces false detection risk. Too narrow may miss late-cycle knock.</td></tr>
+<tr><td>KFKR_INTENSITY</td><td>Knock intensity threshold [ratio to background].</td><td>2.0-4.0</td><td>Higher = less sensitive, lower false positive rate. Typical: 2.5 for production, 2.0 for development (catch more events).</td></tr></table></div>
+<h3>10.3.2 Knock Reaction &amp; Recovery</h3>
+<p>When knock is detected, MG1 applies immediate per-cylinder retard followed by gradual recovery. The reaction strategy balances engine protection against drivability impact.</p>
+<p><strong>Immediate retard: </strong>KRDY: immediate retard on knock event [deg]. Applied within 1 engine cycle of knock detection. Typical: 2-5 deg. Higher = faster knock suppression, but larger torque dip.</p>
+<p><strong>Per-cylinder retard: </strong>KRDY_CYL: per-cylinder knock retard memory [deg]. Each cylinder remembers its knock history. Repeated knock on same cylinder: accumulative retard up to KFKR_MAX. Cylinder with no knock: gradual recovery.</p>
+<p><strong>Recovery rate: </strong>KRREC: recovery rate [deg/cycle]. After knock subsides, spark advances back toward KFZWOP at this rate. Typical: 0.1-0.5 deg/cycle. Faster recovery = better drivability but higher re-knock risk.</p>
+<p><strong>Recovery delay: </strong>KRREC_DELAY: recovery hold time [cycles]. Wait this many cycles without knock before beginning recovery. Prevents rapid recovery into an active knock condition. Typical: 10-50 cycles.</p>
+<p><strong>Escalation: </strong>Knock reaction path: knock detected -&gt; immediate KRDY retard -&gt; if knock persists on next cycle, additional KRDY (accumulative) -&gt; if KFKR_MAX reached and knock persists, lambda enrichment (LAM_KNOCK) and/or torque reduction via throttle.</p>
+<h3>10.3.3 Long-Term Knock Adaptation (N-Werte)</h3>
+<p>MG1 stores cylinder-individual knock limits in non-volatile memory (N-Werte). This adaptation compensates for fuel octane variation, injector aging, combustion chamber deposits, and manufacturing tolerances.</p>
+<p><strong>Cylinder adaptation: </strong>Each cylinder adapts its own base retard offset. When cylinder consistently knocks at KFZWOP, the adapted limit is retarded. When cylinder runs knock-free for extended period, limit advances toward KFZWOP.</p>
+<p><strong>Adaptation limit: </strong>KFKR_MAX: maximum per-cylinder adaptation [deg]. Prevents single cylinder from accumulating excessive retard. Typical: 4-8 deg. Higher = more adaptation authority but torque asymmetry between cylinders.</p>
+<p><strong>Learning rate: </strong>KFKR_RATE: adaptation learning rate [deg/hour]. Too fast = oscillation (learns and unlearns cyclically). Too slow = poor adaptation to fuel octane change. Typical: 0.1-0.5 deg/hour.</p>
+<p><strong>Storage: </strong>N-Werte storage: adapted values stored in EEPROM at key-off. If EEPROM fails, ECU resets to nominal KFZWOP values. On next drive cycle, knock adaptation re-learns within 1-2 hours of typical driving.</p>
+<p><strong>Reset conditions: </strong>KFKR_RESET: reset conditions for knock adaptation. Typical: ECU reprogramming, DTC clear, or 1000+ knock-free engine hours. Adaptation is NOT reset on battery disconnect (stored in NVRAM).</p>
+<h2>10.4 Catalyst Heating Strategy</h2>
+<p>Catalyst light-off uses retarded ignition to generate exhaust exotherm. MG1 uses a model-based approach with temperature prediction and closed-loop exotherm control.</p>
+<p><strong>KAT retard: </strong>KFZW_KAT: additional retard for catalyst heating [deg]. Applied post-start until CAT temperature prediction &gt; light-off threshold (typically 350-400C). Range: 5-15 deg retard from KFZWOP. Higher retard = faster light-off but higher HC emissions.</p>
+<p><strong>Light-off model: </strong>KFT_KAT_LIGHT: catalyst light-off model. Predicts CAT temperature from exhaust mass flow, EGT, time, and accumulated exotherm. Model coefficients calibrated from CAT temperature sensor measurements during light-off calibration tests.</p>
+<p><strong>Cool-down model: </strong>KFT_KAT_COOL: catalyst cool-down model. If predicted CAT temp &lt; 400C during low-load operation (RDE critical), torque management may increase engine load (via ISG or engine load point shift) for thermal maintenance.</p>
+<p><strong>Light-off exit: </strong>KFZW_KAT_EXIT: exit retard during light-off completion [deg]. When CAT reaches light-off, retard is gradually removed at KFZW_KAT_RATE [deg/s]. Smooth exit prevents torque step that affects drivability.</p>
+<p><strong>Target temperature: </strong>KFT_KAT_TARGET: target CAT light-off temperature [C]. Calibrated from emissions testing: run multiple light-off tests at different temperatures, measure T-50% conversion efficiency. Set target to temperature achieving 50% HC conversion.</p>
+<div class="note-box"><em>NOTE: LSPI (Low-Speed Pre-Ignition) is strongly coupled to ignition timing calibration. At high load and low RPM, overly advanced ignition approaching MBT can trigger LSPI. See Chapter 23 (LSPI &amp; Pre-Ignition) for LSPI detection thresholds, countermeasure activation logic, and prone-zone calibration that constrains the KFZWOP surface. The KFZWOP surface must be derated in the LSPI-prone zone (typically 1250-2500 RPM, &gt; 18 bar BMEP) to stay safely below the LSPI trigger boundary.</em></div>
+<h2>10.5 Calibration Constraints &amp; Optimization Techniques</h2>
+<p>Ignition timing calibration operates at the intersection of efficiency, emissions, component protection, and drivability. The following constraints and optimization techniques guide calibration decisions.</p>
+<div class="table-wrap"><table><tr><th>Constraint Category</th><th>Constraint</th><th>Impact on Calibration</th><th>Optimization Strategy</th></tr>
+<tr><td>Hardware (hard)</td><td>Knock-limited spark advance (KLSA). Combustion chamber design limits maximum advance before knock onset.</td><td>KFZWOP limited to KLSA at each operating point. Must derate at high IAT, low octane.</td><td>Calibrate KFZWOP with 2 deg margin to knock limit at reference fuel (95 RON). For markets with lower octane, apply KFZW_KNOCK derating map.</td></tr>
+<tr><td>Hardware (hard)</td><td>Peak cylinder pressure (PCP) limit. Piston/rod/conrod design limits maximum in-cylinder pressure, typically 120-180 bar.</td><td>KFZWOP must be retarded at high load to maintain PCP &lt; limit. Advance increases peak pressure.</td><td>Calibrate pressure-limited spark advance (PLSA): sweep spark at full load, measure peak pressure. Set KFZWOP to timing giving PCP = limit - 10 bar margin.</td></tr>
+<tr><td>Hardware (soft)</td><td>Exhaust gas temperature (EGT) limit. Turbine inlet temperature limited to 950-1050C depending on turbo material.</td><td>Retarded ignition increases EGT. Catalyst heating retard must not exceed EGT limit.</td><td>Use model-based EGT prediction. KFZWOP_KAT constrained by EGT limit. Monitor EGT during CAT heating calibration.</td></tr>
+<tr><td>Emissions (hard)</td><td>HC emissions increase with spark retard. CARB/Euro 6d limit exhaust HC during first 120 seconds of FTP/WLTC.</td><td>Catalyst heating retard duration limited by HC breakthrough. Must achieve light-off before HC limit exceeded.</td><td>Optimize KFZW_KAT and KFZW_KAT_EXIT profile: heavy retard initially (fast temp rise) then taper as CAT warms.</td></tr>
+<tr><td>Emissions (soft)</td><td>NOx increases with advanced timing. Higher peak pressure -&gt; higher peak temperature -&gt; more NOx.</td><td>KFZWOP at medium load (10-60% load) may need 1-3 deg retard from MBT for NOx compliance.</td><td>Trade-off: 1 deg retard reduces NOx by 5-10% with &lt; 1% torque loss. Acceptable for NOx compliance without sacrificing drivability.</td></tr>
+<tr><td>Drivability (soft)</td><td>Knock reaction torque dip. Driver perceives 5-10% torque reduction during knock event.</td><td>KRDY must balance engine protection vs. drivability. High KRDY = fast knock suppression, large torque dip.</td><td>Use per-cylinder retard (KRDY_CYL) instead of global retard. Apply KRDY = 2-3 deg first, escalate only if knock persists.</td></tr>
+<tr><td>Safety (hard)</td><td>Torque monitoring: ignition retard is a valid torque reduction path. Must be included in 3-path monitoring plausibility.</td><td>ETAZW model must match between engine control path and monitoring path. Discrepancy triggers P0601.</td><td>ETAZW surface must be validated: predicted torque at ZW_actual = measured torque within 3%.</td></tr>
+<tr><td>Durability (soft)</td><td>Repeated knock events reduce engine life. Sustained heavy knock (intensity &gt; 5x threshold) can cause piston ring land damage within minutes.</td><td>KFKR_MAX and KRDY must be calibrated to limit knock intensity within safe range.</td><td>Statistical analysis: during durability testing, log knock intensity distribution. Set KFKR_INTENSITY to limit 99.9th percentile knock events below damage threshold.</td></tr></table></div>
+<div class="table-wrap"><table><tr><th>Optimization Technique</th><th>Description</th><th>Effort</th><th>Impact</th></tr>
+<tr><td>CAMEO automated MBT search</td><td>Use AVL CAMEO MCS with Latin Hypercube design + adaptive refinement. Reduces dyno time by 60% compared to manual sweeps. Produces statistically valid KFZWOP surface.</td><td>1 week setup + 1 week execution</td><td>+++ Time reduction 60%. Data quality improvement with repeatability metrics.</td></tr>
+<tr><td>Gaussian Process (GP) modeling</td><td>Replace polynomial surface fit with GP model. GP captures local variations (e.g., combustion transition boundaries) better than global polynomials. Handles sparse data regions gracefully.</td><td>2-3 weeks</td><td>++ Improved KFZWOP accuracy near combustion transitions (e.g., CA50 shift from 8 to 12 deg). Better extrapolation in unmeasured regions.</td></tr>
+<tr><td>Combined spark-lambda DOE</td><td>Simultaneously vary spark and lambda in a single DOE. Captures spark-lambda interaction effects. Produces KFZWOP as a function of lambda, enabling lean-boost calibration optimization.</td><td>3-4 weeks</td><td>+++ Enables lean-boost strategies. Lambda-spark interaction maps reduce calibration effort by 50% compared to sequential calibration.</td></tr>
+<tr><td>Cylinder-individual KFZWOP</td><td>Calibrate per-cylinder KFZWOP for asymmetric engines (e.g., with VVL, cylinder deactivation). Accounts for cylinder-to-cylinder EGR distribution, cooling, and filling differences.</td><td>2 weeks</td><td>++ Reduces cylinder torque imbalance from 3-5% to &lt; 1%. Improves knock margin on worst cylinder by 1-2 deg.</td></tr>
+<tr><td>Statistical knock threshold calibration</td><td>Collect background noise data over 1000+ engine cycles. Fit distribution. Set KFKR_INTENSITY at 99.7% confidence interval (mean + 3 sigma) to achieve false knock rate &lt; 0.1%.</td><td>1 week per engine variant</td><td>+++ Reduces false knock events by 90%. Adapts threshold to actual mechanical noise signature of each engine.</td></tr>
+<tr><td>Model-based CAT light-off optimization</td><td>Use GT-Power or similar 1D engine model + CAT model to optimize KFZW_KAT profile. Simulate light-off timing, HC emissions, and EGT limits. Validate top 3 candidates on dyno.</td><td>2 weeks simulation + 1 week validation</td><td>+++ Reduces light-off time by 10-20%. Minimizes HC breakthrough. Reduces dyno testing by 80% for CAT heating calibration.</td></tr>
+<tr><td>Adaptive knock margin</td><td>Implement octane-learning algorithm: if no knock detected after N hours of highway driving (steady-state, high load), advance per-cylinder timing by 0.5 deg toward KFZWOP. Store in N-Werte.</td><td>3-4 weeks</td><td>++ Recovers torque on high-octane fuel (e.g., 100 RON). Typical torque recovery: 2-5% at full load. Requires robust knock detection to avoid damage on low-octane fuel.</td></tr></table></div>
+<div class="note-box"><em>NOTE: The KFZWOP surface should be validated on at least 3 different engines of the same variant to assess engine-to-engine variability. If MBT varies by &gt; 2 deg between engines at the same operating point, investigate: compression ratio tolerance, coolant flow distribution, fuel injector variation, or combustion chamber volume variation. Cylinder-individual KFZWOP may be required for production.</em></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch39 covers fuel quality detection and octane adaptation — the formal MG1 function that performs the octane-learning algorithm described in §10.8 above. Ch39 defines the test conditions (§39.2), octane scoring function (§39.3), and NVRAM strategy (§39.4) that govern the adaptive knock margin calibration. Ch42 covers IAT-based knock correction (§42.5) — charge temperature directly affects knock propensity, and the IAT model provides the T_cyl_in input used for knock-sensitive ignition angle correction. Ch44 covers VVL combustion effects (§44.3) — variable lift changes in-cylinder turbulence and burn rate, requiring KFZWOP adjustment at low lift. Ch45 covers CDA knock management (§45.4) — active cylinders during CDA operate at higher load and are more knock-prone. Ch58 covers AVL CAMEO automation and in-cylinder pressure sensor installation for knock measurement. Ch59 covers the FTP MBT sweep procedure (§59.2.2) and DoE execution for spark timing optimization.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>KFZWOP master reference:</strong> MBT search takes 1-3 weeks of dyno time — plan calibration timing accordingly.</li>
+<li><strong>KFZWOP_MON mirror:</strong> Must equal KFZWOP exactly — any discrepancy triggers P0601 torque monitoring DTC.</li>
+<li><strong>Knock adaptation:</strong> Per-cylinder N-Werte adaptation compensates for fuel octane and wear — calibrate rates to balance protection vs drivability.</li>
+<li><strong>CAT heating:</strong> Constrained by EGT limit and HC breakthrough — optimize the retard profile shape, not just the maximum retard value.</li>
+</ul></div>
+</div>

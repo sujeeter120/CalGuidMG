@@ -1,0 +1,145 @@
+[
+  {
+    "id": "torque-model",
+    "title": "MG1 Torque Model Architecture",
+    "subtitle": "VECM — Three-path torque monitoring structure with model-based calculation flow",
+    "nodes": [
+      { "id": "pedal", "row": 0, "col": 0, "type": "input", "label": "Pedal Position", "params": ["KFPED_NORM"], "chapter": 49 },
+      { "id": "tq_req", "row": 0, "col": 1, "type": "process", "label": "Torque\nRequest\n(TQMG)", "params": ["MDMAXGEAR", "TQ_MON_THRESH"], "chapter": 50 },
+      { "id": "arb", "row": 0, "col": 2, "type": "process", "label": "Torque\nArbitration\nCoordinator", "params": [], "chapter": 50 },
+      { "id": "kfmirl", "row": 0, "col": 3, "type": "process", "label": "KFMIRL\nTorque→Charge", "params": ["KFMIRL", "MDNORM"], "chapter": 6 },
+      { "id": "path1", "row": 1, "col": 0, "type": "calc", "label": "Path 1:\nEngine Torque\n(KFMIOP)", "params": ["KFMIOP", "ETAZW", "ETALAM"], "chapter": 6 },
+      { "id": "path2", "row": 1, "col": 1, "type": "calc", "label": "Path 2:\nMonitoring\n(KFMIOP_MON)", "params": ["KFMIOP_MON", "MDVERL"], "chapter": 7 },
+      { "id": "path3", "row": 1, "col": 2, "type": "calc", "label": "Path 3:\nIndependent\nTorque Model", "params": ["TQ_MON_TIMEOUT"], "chapter": 7 },
+      { "id": "compare", "row": 2, "col": 0, "type": "decision", "label": "Path\nComparison\n(ASIL-D)", "params": ["TQ_MON_THRESH"], "chapter": 30 },
+      { "id": "limp", "row": 3, "col": 0, "type": "output", "label": "Torque\nReduction\nLimp Mode", "params": [], "chapter": 7 },
+      { "id": "actuators", "row": 0, "col": 4, "type": "output", "label": "Actuators\n(Throttle/Boost/\nSpark/Injectors)", "params": ["KFTHR_KENN", "KFLDRW", "KFZWOP"], "chapter": 5 }
+    ],
+    "connections": [
+      ["pedal", "tq_req", "Pedal position (%)"],
+      ["tq_req", "arb", "Torque request (Nm)"],
+      ["arb", "kfmirl", "Arbitrated torque (Nm)"],
+      ["kfmirl", "actuators", "Target charge (mg/stroke)"],
+      ["actuators", "path1", "Actual charge & spark"],
+      ["actuators", "path2", "Actual charge & spark"],
+      ["actuators", "path3", "Actual charge & spark"],
+      ["path1", "compare", "Calculated torque 1 (Nm)"],
+      ["path2", "compare", "Calculated torque 2 (Nm)"],
+      ["path3", "compare", "Calculated torque 3 (Nm)"],
+      ["compare", "limp", "Fault detected"]
+    ]
+  },
+  {
+    "id": "air-path",
+    "title": "MG1 Air Path System",
+    "subtitle": "ACHC + BOOS — Charge air flow from intake to exhaust",
+    "nodes": [
+      { "id": "maf", "row": 0, "col": 0, "type": "sensor", "label": "MAF/HFM\nSensor", "params": ["KFH_AFM"], "chapter": 8 },
+      { "id": "comp", "row": 0, "col": 1, "type": "process", "label": "Turbo\nCompressor", "params": ["KFLDRW_SPOOL"], "chapter": 9 },
+      { "id": "ic", "row": 0, "col": 2, "type": "process", "label": "Intercooler", "params": ["KFT_ANS"], "chapter": 42 },
+      { "id": "throttle", "row": 1, "col": 0, "type": "process", "label": "Throttle\nPlate", "params": ["KFTHR_KENN"], "chapter": 8 },
+      { "id": "map", "row": 1, "col": 1, "type": "sensor", "label": "MAP\nSensor", "params": ["KFMP_KORR"], "chapter": 8 },
+      { "id": "intake", "row": 1, "col": 2, "type": "process", "label": "Intake\nManifold", "params": ["MDKCHRG_A0..A8"], "chapter": 8 },
+      { "id": "vvt", "row": 2, "col": 0, "type": "process", "label": "VVT\nIntake Cam", "params": ["KFCAM_IN", "KFVVT_CHRG"], "chapter": 12 },
+      { "id": "cyl", "row": 2, "col": 1, "type": "process", "label": "Cylinder\nCharge", "params": ["RL_W", "RLSOL_W"], "chapter": 6 },
+      { "id": "egr", "row": 2, "col": 2, "type": "process", "label": "HP-EGR\nValve", "params": ["KFEGR_Q"], "chapter": 35 },
+      { "id": "wg", "row": 3, "col": 0, "type": "actuator", "label": "Wastegate\nActuator", "params": ["KFLDRW"], "chapter": 9 },
+      { "id": "ldrxn", "row": 0, "col": 3, "type": "calc", "label": "LDRXN\nCharge Limit", "params": ["LDRXN", "KFPLDR_LAD"], "chapter": 9 },
+      { "id": "egr_cooler", "row": 3, "col": 1, "type": "process", "label": "EGR\nCooler", "params": ["KFEGR_COOL_EFF"], "chapter": 35 }
+    ],
+    "connections": [
+      ["maf", "comp", "Air mass (kg/h)"],
+      ["comp", "ic", "Compressed air (°C, bar)"],
+      ["ic", "throttle", "Cooled charge air"],
+      ["throttle", "map", "Throttled air"],
+      ["map", "intake", "Manifold pressure (mbar)"],
+      ["intake", "vvt", "Charge to cylinder"],
+      ["vvt", "cyl", "VVT-adjusted charge"],
+      ["egr", "intake", "EGR flow (kg/h)"],
+      ["egr_cooler", "egr", "Cooled EGR"],
+      ["wg", "comp", "Wastegate bypass"],
+      ["ldrxn", "throttle", "Charge limit (mg/stroke)"],
+      ["ldrxn", "wg", "Boost ceiling"]
+    ]
+  },
+  {
+    "id": "aftertreatment",
+    "title": "MG1 Exhaust Aftertreatment System",
+    "subtitle": "TWC + GPF + SCR — Full exhaust aftertreatment architecture for Euro 6d/7",
+    "nodes": [
+      { "id": "engine", "row": 0, "col": 0, "type": "process", "label": "Engine\nExhaust", "params": [], "chapter": 5 },
+      { "id": "pre_lam", "row": 0, "col": 1, "type": "sensor", "label": "Pre-Cat\nLambda\nSensor (UEGO)", "params": ["LAMBAS", "KFP_LAM_PRE"], "chapter": 53 },
+      { "id": "twc", "row": 1, "col": 0, "type": "process", "label": "TWC\nCatalyst\n(3-way)", "params": ["KFKAT_OSC_MIN", "KFZW_KAT"], "chapter": 33 },
+      { "id": "post_lam", "row": 0, "col": 2, "type": "sensor", "label": "Post-Cat\nLambda\nSensor (LSF)", "params": ["KFI_LAM_PRE"], "chapter": 53 },
+      { "id": "gpf", "row": 2, "col": 0, "type": "process", "label": "GPF\nGasoline\nParticulate Filter", "params": ["KFGPF_SOOT_MAX", "KFGPF_DP_THRESH"], "chapter": 32 },
+      { "id": "dp_sensor", "row": 2, "col": 1, "type": "sensor", "label": "ΔP\nSensor", "params": ["KFGPF_SOOT_MODEL"], "chapter": 32 },
+      { "id": "egt_pre", "row": 0, "col": 3, "type": "sensor", "label": "Pre-Turbine\nEGT Sensor", "params": ["KFCOMP_EGT_LIMIT"], "chapter": 34 },
+      { "id": "scr", "row": 3, "col": 0, "type": "process", "label": "SCR\nDeNOx\nSystem", "params": ["KFSCR_CONV"], "chapter": 36 },
+      { "id": "nox_sensor", "row": 3, "col": 1, "type": "sensor", "label": "NOx\nSensor", "params": [], "chapter": 36 }
+    ],
+    "connections": [
+      ["engine", "pre_lam", "Raw exhaust gas"],
+      ["pre_lam", "twc", "Lambda feedback signal"],
+      ["twc", "post_lam", "Catalyzed exhaust"],
+      ["post_lam", "gpf", "Cleaned exhaust"],
+      ["gpf", "dp_sensor", "ΔP signal (mbar)"],
+      ["dp_sensor", "scr", "Filtered exhaust"],
+      ["egt_pre", "engine", "EGT measurement (°C)"],
+      ["scr", "nox_sensor", "Treated exhaust (NOx)"]
+    ]
+  },
+  {
+    "id": "fuel-system",
+    "title": "MG1 Fuel System Architecture",
+    "subtitle": "FUEL + INJ — High-pressure direct injection system",
+    "nodes": [
+      { "id": "tank", "row": 0, "col": 0, "type": "input", "label": "Fuel\nTank", "params": [], "chapter": 48 },
+      { "id": "lp_pump", "row": 0, "col": 1, "type": "process", "label": "Low-Pressure\nFuel Pump\n(LPFP)", "params": ["KFLP_PRESS"], "chapter": 48 },
+      { "id": "hpfp", "row": 1, "col": 0, "type": "process", "label": "High-Pressure\nFuel Pump\n(HPFP)", "params": ["KFIL_PRESS_TARGET"], "chapter": 22 },
+      { "id": "rail", "row": 1, "col": 1, "type": "process", "label": "Fuel Rail\n(200-350 bar)", "params": ["KFIL_PRESS_TARGET", "KFIL_PRESS_PID"], "chapter": 22 },
+      { "id": "rail_press_sensor", "row": 0, "col": 2, "type": "sensor", "label": "Rail Pressure\nSensor", "params": [], "chapter": 22 },
+      { "id": "injectors", "row": 2, "col": 0, "type": "process", "label": "Injectors\n(DI, 6x)", "params": ["KFINJ_CHAR", "KFFUEL_WALL_TAU"], "chapter": 22 },
+      { "id": "lam_ctrl", "row": 2, "col": 1, "type": "calc", "label": "Lambda\nController", "params": ["LAMBAS", "KFP_LAM_PRE", "KFI_LAM_PRE"], "chapter": 11 },
+      { "id": "wall_model", "row": 3, "col": 0, "type": "calc", "label": "Wall Film\nModel", "params": ["KFFUEL_WALL_TAU", "KFFUEL_WALL_X"], "chapter": 11 }
+    ],
+    "connections": [
+      ["tank", "lp_pump", "Fuel supply"],
+      ["lp_pump", "hpfp", "LP fuel (~5 bar)"],
+      ["hpfp", "rail", "HP fuel (200-350 bar)"],
+      ["rail", "rail_press_sensor", "Pressure feedback"],
+      ["rail", "injectors", "Fuel to inject"],
+      ["lam_ctrl", "injectors", "Injection timing"],
+      ["wall_model", "injectors", "Wall film correction"]
+    ]
+  },
+  {
+    "id": "calibration-workflow",
+    "title": "MG1 Calibration Workflow",
+    "subtitle": "End-to-end calibration process from requirements to production release",
+    "nodes": [
+      { "id": "req", "row": 0, "col": 0, "type": "input", "label": "Requirements\nAnalysis", "params": [], "chapter": 1 },
+      { "id": "doe", "row": 0, "col": 1, "type": "process", "label": "DoE\nPlanning", "params": [], "chapter": 3 },
+      { "id": "dyno", "row": 1, "col": 0, "type": "process", "label": "Dyno\nTesting", "params": [], "chapter": 4 },
+      { "id": "analysis", "row": 1, "col": 1, "type": "processing", "label": "Data\nAnalysis", "params": [], "chapter": 4 },
+      { "id": "caldev", "row": 2, "col": 0, "type": "process", "label": "Calibration\nDevelopment", "params": [], "chapter": 5 },
+      { "id": "validation", "row": 2, "col": 1, "type": "decision", "label": "Model\nValidation", "params": [], "chapter": 58 },
+      { "id": "veh_cal", "row": 3, "col": 0, "type": "process", "label": "Vehicle\nCalibration", "params": [], "chapter": 59 },
+      { "id": "emissions", "row": 3, "col": 1, "type": "decision", "label": "Emissions\nValidation", "params": [], "chapter": 60 },
+      { "id": "obd", "row": 4, "col": 0, "type": "process", "label": "OBD\nCertification", "params": [], "chapter": 61 },
+      { "id": "release", "row": 4, "col": 1, "type": "output", "label": "Production\nRelease", "params": [], "chapter": 61 }
+    ],
+    "connections": [
+      ["req", "doe", "Calibration targets"],
+      ["doe", "dyno", "DoE design matrix"],
+      ["dyno", "analysis", "Raw measurements"],
+      ["analysis", "caldev", "Fitted models"],
+      ["caldev", "validation", "Calibration data"],
+      ["validation", "veh_cal", "Validated ✓"],
+      ["validation", "dyno", "Failed — re-run DoE"],
+      ["veh_cal", "emissions", "Vehicle data"],
+      ["emissions", "obd", "Pass ✓"],
+      ["emissions", "veh_cal", "Failed — re-calibrate"],
+      ["obd", "release", "Certified ✓"]
+    ]
+  }
+]

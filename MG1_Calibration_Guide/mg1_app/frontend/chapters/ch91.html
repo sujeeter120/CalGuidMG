@@ -1,0 +1,494 @@
+<div class="chapter" data-chapter="91">
+<h1 id="ch91" data-chapter="91" class="chapter-heading">91. Reinforcement Learning for Powertrain Control</h1>
+
+<div class="note-box"><strong>PHYSICAL CORE:</strong> Reinforcement Learning (RL) is the third paradigm in engine control, alongside PID (reactive, error-based) and MPC (model-based, optimization-based). RL learns a control policy — a mapping from engine state to actuator command — through trial-and-error interaction with the engine (or a high-fidelity simulator). Unlike MPC, RL does not require an explicit physics model at runtime — the policy learns the optimal behavior implicitly from experience. Unlike PID, RL handles nonlinear dynamics, MIMO systems, and delayed effects (temperature, catalyst aging) without hand-tuned gains. This chapter covers the practical application of RL to powertrain control: algorithm selection, reward design, sim-to-real transfer, and production deployment constraints.</div>
+
+<h2>91.1 Why RL for Powertrain Control? The Three Paradigms</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Capability</th><th>PID</th><th>MPC</th><th>RL</th></tr>
+<tr><td><strong>Model requirement</strong></td><td>None (gain tuning)</td><td>Explicit physics model (A, B, C matrices or nonlinear)</td><td>No model at runtime. Model needed only for training (simulator).</td></tr>
+<tr><td><strong>Nonlinearity</strong></td><td>Poor — requires gain scheduling (tables per operating point)</td><td>Fair — linearized MPC works locally. Nonlinear MPC is computationally expensive.</td><td>Excellent — neural network policies naturally learn nonlinear mappings.</td></tr>
+<tr><td><strong>Long-horizon optimization</strong></td><td>None — purely reactive</td><td>Yes — prediction horizon (10–100 steps)</td><td>Yes — via discounted return (γ close to 1 for long horizons)</td></tr>
+<tr><td><strong>Learning from data</strong></td><td>Manual tuning</td><td>Model identification from step tests</td><td>Learns from logged data (offline) or interaction (online)</td></tr>
+<tr><td><strong>Computational cost (runtime)</strong></td><td>Microseconds</td><td>Microseconds (explicit) to milliseconds (online QP)</td><td>Microseconds (forward pass of neural network)</td></tr>
+<tr><td><strong>Adaptation to aging</strong></td><td>None — fixed gains</td><td>None — fixed model (adaptive MPC is research)</td><td>Yes — can fine-tune policy with online data (continual learning)</td></tr>
+<tr><td><strong>Safety guarantees</strong></td><td>Inherent (if tuned conservatively)</td><td>Strong (hard constraints in optimization)</td><td>Weak — requires separate safety layer (shielding)</td></tr>
+<tr><td><strong>Production maturity</strong></td><td>Mature — every ECU since 1990s</td><td>Mature — BMW, Bosch, Denso production ECUs</td><td>Emerging — research prototypes, some production in hybrid energy management</td></tr>
+</table></div>
+
+<h2>91.2 RL Foundations for Control Engineers</h2>
+
+<h3>The Markov Decision Process (MDP)</h3>
+<p>RL formulates control as an MDP: at each time step k, the agent observes state s<sub>k</sub>, takes action a<sub>k</sub>, receives reward r<sub>k</sub>, and transitions to s<sub>k+1</sub>. The goal is to maximize cumulative discounted reward over time.</p>
+
+<div class="code-block"><pre><code>  MDP mapping to engine control:
+  
+  State s:
+    Measured or estimated engine states at time k:
+    [engine_speed, engine_load, lambda_actual, boost_pressure,
+     exhaust_temp, catalyst_temp, coolant_temp, knock_level]
+    → all signals already available on the CAN bus
+  
+  Action a:
+    Actuator commands at time k:
+    [spark_timing, throttle_position, wastegate_duty,
+     lambda_target, cam_position]
+    → exactly the same outputs as a conventional controller
+  
+  Reward r(s, a):
+    Scalar feedback received AFTER taking action:
+    r = -w₁ × |torque_error|  - w₂ × NOx_emission
+        - w₃ × fuel_consumption - w₄ × |Δactuator|
+    → captures the calibration objectives
+    → higher reward = better calibration
+  
+  Transition dynamics P(s' | s, a):
+    The engine physics — unknown to the RL agent!
+    The agent learns from experience (s, a, r, s') tuples,
+    NOT from an explicit model.
+  
+  Policy π(a | s):
+    The learned controller — maps state to action
+    Goal: find π* that maximizes expected cumulative reward</code></pre></div>
+
+<h3>Key RL Concepts for Calibrators</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Concept</th><th>Mathematical Meaning</th><th>Engineering Intuition</th></tr>
+<tr><td><strong>Policy π(a|s)</strong></td><td>Probability of taking action a in state s</td><td>This IS the controller — the final output of RL training. It replaces the PID + tables + logic.</td></tr>
+<tr><td><strong>Value function V(s)</strong></td><td>Expected cumulative reward from state s following policy π</td><td>"How good is it to be in this engine state?" — measures the long-term consequence of current operating conditions.</td></tr>
+<tr><td><strong>Action-value Q(s,a)</strong></td><td>Expected cumulative reward from state s, taking action a, then following π</td><td>"How good is this actuator command in this engine state?" — evaluates individual control decisions.</td></tr>
+<tr><td><strong>Discount factor γ</strong></td><td>How much future reward matters (0 ≤ γ &lt; 1)</td><td>γ = 0.99: catalyst light-off matters (150 seconds horizon). γ = 0.9: only near-term effects matter.</td></tr>
+<tr><td><strong>Return G_t</strong></td><td>Σ γ<sup>k</sup> × r<sub>t+k+1</sub></td><td>Cumulative calibration objective over the episode. The controller optimizes THIS — not instantaneous error.</td></tr>
+</table></div>
+
+<h3>RL Algorithm Families</h3>
+
+<div class="code-block"><pre><code>  Choosing the right RL algorithm for powertrain control:
+  
+  ┌────────────────────┬────────────────────┬────────────────────┐
+  │ Algorithm          │ Best For           │ Why                 │
+  ├────────────────────┼────────────────────┼────────────────────┤
+  │ DQN (Deep Q-Net)  │ Discrete actions   │ Catalyst state      │
+  │                    │ (e.g., mode select)│ → heat/cool/maintain│
+  ├────────────────────┼────────────────────┼────────────────────┤
+  │ DDPG / TD3         │ Continuous control │ Torque control,     │
+  │                    │ (low-dim action)   │ boost control       │
+  ├────────────────────┼────────────────────┼────────────────────┤
+  │ SAC (Soft          │ Continuous control │ Best for powertrain:│
+  │ Actor-Critic)      │ + exploration      │ smooth policies,    │
+  │                    │                    │ automatic tuning    │
+  ├────────────────────┼────────────────────┼────────────────────┤
+  │ PPO (Proximal      │ Stable training,   │ Production-like:    │
+  │ Policy Optimization)│ constraint-aware  │ safe policy updates,│
+  │                    │                    │ works with sim + real│
+  ├────────────────────┼────────────────────┼────────────────────┤
+  │ IQN / C51          │ Distributional RL  │ Risk-aware control: │
+  │                    │                    │ avoid tail events   │
+  │                    │                    │ (knock, overshoot)  │
+  └────────────────────┴────────────────────┴────────────────────┘
+  
+  Practical recommendation for engine control: PPO or SAC.
+  - PPO: stable, well-understood, easier to debug
+  - SAC: better sample efficiency, smoother policies
+  Both produce deterministic policies at inference time.</code></pre></div>
+
+<h2>91.3 Reward Design — The Calibration Objective</h2>
+
+<h3>Physical Meaning of the Reward Function</h3>
+<p>The reward function IS the calibration objective. In conventional calibration, you manually tune tables to minimize (emissions + fuel + drivability penalty). In RL, you encode the SAME objective as a scalar reward function — and the RL agent learns to maximize it. Poor reward design = poor controller, regardless of algorithm.</p>
+
+<div class="code-block"><pre><code>  Reward function for engine control:
+  
+  At each time step k, the reward is:
+  
+  r(k) = -[  w_tq × |T(k) - T_ref(k)| / T_ref_max     ← torque tracking
+            + w_lam × |λ(k) - λ_ref(k)| / λ_range       ← lambda accuracy
+            + w_nox × NOx(k) / NOx_max                   ← emission penalty
+            + w_fc  × fuel(k) / fuel_max                 ← fuel consumption
+            + w_smk × smoke(k) / smoke_max               ← smoke limit
+            + w_knk × 1{knock_event}                     ← knock penalty
+            + w_rate × Σ |Δu_i(k)| / Δu_i_max            ← actuator wear
+            + w_os  × 1{overshoot > threshold}           ← overshoot penalty
+          ]
+  
+  Reward weights (w_*) are the CALIBRATION PARAMETERS.
+  
+  Weight tuning guide:
+  - w_tq = 10.0: torque accuracy is critical (drivability)
+  - w_lam = 5.0: lambda accuracy important (emissions)
+  - w_nox = 2.0: NOx penalty during warm-up
+  - w_fc = 1.0: fuel consumption during cruise
+  - w_knk = 50.0: knock is UNACCEPTABLE (sparse but critical)
+  - w_rate = 0.1: smooth actuation (secondary)
+  
+  The weights encode trade-offs that calibrators already make:
+  "I'll accept 5% more fuel to reduce NOx by 20%"
+  → w_nox / w_fc = 2.0 / 1.0 = 2.0 → NOx reduction is 2x more
+    important than fuel increase</code></pre></div>
+
+<h3>Reward Shaping for Transient Response</h3>
+
+<div class="code-block"><pre><code>  The reward must capture transient behavior, not just steady state:
+  
+  Tip-in event (pedal step 10% → 50%):
+  
+  Reward components during the first 500 ms:
+    t=0-50ms:   torque_error is large (air path hasn't responded)
+                → penalize w_tq × |T - T_ref| = 10 × 80% = -8.0
+                BUT this is unavoidable physics — don't over-penalize
+  
+    t=100ms:    throttle opens, boost starts building
+                → torque_error decreases → reward increases
+  
+    t=200ms:    torque near target, but may overshoot
+                → w_os penalty activates if overshoot > 5%
+                → shapes the policy to avoid overshoot
+  
+    t=300-500ms: steady state reached → reward stabilizes
+  
+  Shaping trick: include DERIVATIVE of torque in reward:
+    r_rate = -w_dtq × |T(k) - T(k-1)|
+    This penalizes jerk and encourages smooth torque build-up.
+    Without this, RL may produce jerky but fast-rising torque.</code></pre></div>
+
+<h2>91.4 Deep RL Algorithm: PPO for Engine Control</h2>
+
+<h3>PPO Intuition</h3>
+<p>PPO (Proximal Policy Optimization) is the most widely used RL algorithm for continuous control and the most practical for powertrain applications. It optimizes a policy (the controller) while ensuring that each update step does not change the policy too much — preventing catastrophic forgetting that plagued earlier RL algorithms.</p>
+
+<div class="code-block"><pre><code>  PPO architecture for engine control:
+  
+  ┌─────────────────────────────────────────────────────────┐
+  │                    Actor Network (Policy)                │
+  │  Neural network: state(s) → action(a)                   │
+  │  Input:  [N_ENG, RL_W, LAM, BOOST, T_EXH, T_CAT, KNK]  │
+  │  Hidden: 2 layers × 256 neurons (ReLU)                  │
+  │  Output: [SPK, THR, WG, LAM_REF] (tanh, scaled to range)│
+  │                                                         │
+  │  During training: outputs mean μ + std σ of Gaussian    │
+  │  At inference: outputs deterministic μ (no exploration)  │
+  └─────────────────────────────────────────────────────────┘
+  
+  ┌─────────────────────────────────────────────────────────┐
+  │                   Critic Network (Value)                 │
+  │  Neural network: state(s) → value V(s)                  │
+  │  Input:  same as actor                                  │
+  │  Output: scalar — expected return from this state        │
+  │                                                         │
+  │  The critic is used ONLY during training to reduce       │
+  │  variance of policy gradient estimates.                  │
+  │  At inference, the critic is DISCARDED.                  │
+  └─────────────────────────────────────────────────────────┘
+  
+  PPO update rule (simplified):
+  
+  L = min(  r(θ) × A,  clip(r(θ), 1-ε, 1+ε) × A  )
+  
+  Where:
+  r(θ) = π_θ(a|s) / π_old(a|s)   ← probability ratio
+  A    = advantage estimate        ← how much better was this action
+                                     than the average action?
+  ε    = clip range (typically 0.2)
+  
+  Key insight: the CLIP ensures that the policy does not change
+  more than ε × 100% in one update. This is what makes PPO stable.
+  Without clipping, a single bad update can destroy the policy.</code></pre></div>
+
+<h3>Training Loop</h3>
+
+<div class="code-block"><pre><code>  PPO training loop for engine control:
+  
+  1. Collect experience:
+     Run current policy on engine simulator for N_steps
+     Store (s, a, r, s', done) tuples in a buffer
+  
+  2. Compute advantages:
+     Use the critic network to estimate:
+     A_t = Σ(γλ)ⁱ × (r_t+i + γ × V(s_t+i+1) - V(s_t+i))
+     GAE (Generalized Advantage Estimation) reduces variance
+    
+  3. Update policy (K epochs on same data):
+     For each minibatch:
+       - Compute probability ratio r(θ)
+       - Clipped surrogate objective L
+       - Gradient ascent on L → θ_actor
+  
+  4. Update critic:
+     Minimize MSE(V(s) - actual_return)
+  
+  5. Repeat from step 1
+  
+  Training requirements:
+  - Simulator speed: &gt; 1000x real-time (for practical training)
+  - Experience buffer: 1-10 million steps (typical for convergence)
+  - Training time: 1-24 hours on GPU (GTX 4090 or better)
+  - Wall clock on CPU-only: impractical (weeks)</code></pre></div>
+
+<h2>91.5 Sim-to-Real Transfer — The Critical Challenge</h2>
+
+<h3>Why Sim-to-Real Matters</h3>
+<p>RL requires millions of interactions — impossible on a physical engine (dyno time, fuel cost, component wear). Training must happen in simulation. But a policy trained in simulation may fail on the real engine due to: model mismatch (simplified physics), sensor noise (simulated noise ≠ real noise), actuator delays (unmodeled lag), and wear effects (not in sim).</p>
+
+<div class="code-block"><pre><code>  Sim-to-real transfer strategies:
+  
+  ┌──────────────────┬──────────────────┬──────────────────┐
+  │ Strategy         │ Method           │ Powertrain Example│
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ Domain           │ Randomize sim    │ Train with:       │
+  │ Randomization    │ parameters during│ η_vol ±5%,        │
+  │                  │ training         │ sensor noise 2×,  │
+  │                  │                  │ actuator lag ±20% │
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ System           │ Identify real    │ Run step tests on │
+  │ Identification   │ engine dynamics, │ real engine, fit  │
+  │                  │ update sim model │ to GT-Power model │
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ Fine-tuning      │ Train in sim,    │ Deploy to real    │
+  │ (Transfer RL)    │ then fine-tune   │ engine on dyno,   │
+  │                  │ on real engine   │ run 100-1000      │
+  │                  │                  │ cautious episodes │
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ Safe Exploration │ Constrain actions│ Clip RL actions to│
+  │ (Shielding)      │ to safe set      │ safe range: spark │
+  │                  │ during real      │ within ±5° of     │
+  │                  │ deployment       │ base calibration  │
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ Offline RL       │ Train ONLY from  │ Use logged dyno   │
+  │ (Batch RL)       │ logged data, no  │ data from previous│
+  │                  │ real interaction │ calibration runs  │
+  ├──────────────────┼──────────────────┼──────────────────┤
+  │ Siamese /        │ Learn domain-    │ Train on multiple │
+  │ Sim-Real         │ invariant        │ engine variants,  │
+  │ Consistency      │ representations  │ transfer to new   │
+  └──────────────────┴──────────────────┴──────────────────┘
+  
+  Production recommendation:
+  1. Domain randomization in GT-Power or Simulink
+  2. Fine-tune on dyno with safety shield (max 50 episodes)
+  3. Validate on vehicle over full ambient range
+  4. Monitor policy divergence in production (if reward drops
+     below threshold, fall back to baseline calibration)</code></pre></div>
+
+<h2>91.6 Production Implementation — RL on the ECU</h2>
+
+<h3>Architecture: Inference Engine + Safety Layer</h3>
+
+<div class="code-block"><pre><code>  Production RL control architecture:
+  
+  ┌────────────────────────────────────────────────────────┐
+  │                    Safe RL Controller                  │
+  │                                                        │
+  │  1. RL Policy (neural network inference)               │
+  │     Input: normalized state vector (16-32 floats)      │
+  │     Compute: 2-3 fully connected layers (ReLU)         │
+  │     Output: actuator commands (4-8 floats)             │
+  │     → forward pass: 5-50 µs on AURIX TC3xx            │
+  │                                                        │
+  │  2. Safety Shield (rule-based, runs in parallel)       │
+  │     Checks RL output against hard constraints:         │
+  │     - Max boost: if a_BOOST > limit → clip            │
+  │     - Min lambda: if a_LAM < limit → override         │
+  │     - Max spark rate: if ΔSPK > limit → rate limit    │
+  │     - Max temp: if predicted T_exh > limit → enrich   │
+  │     → executes every cycle, always active              │
+  │                                                        │
+  │  3. Fallback: if RL output fails sanity check          │
+  │     (NaN, out-of-range, stale), switch to baseline PID │
+  │     → detection within 1 cycle, switch within 5 ms     │
+  │                                                        │
+  │  4. Learning disabled in production                    │
+  │     → policy is FROZEN (weights in flash)              │
+  │     → no online learning for safety reasons             │
+  │     → exception: OTA updates with validated policy     │
+  └────────────────────────────────────────────────────────┘
+  
+  Memory footprint on ECU:
+  - Actor network weights: 50-200 KB (2-3 layers × 256 neurons)
+  - Policy code: 5-10 KB
+  - Safety shield code: 2-5 KB
+  - Total: ~100-250 KB — feasible for modern MCUs</code></pre></div>
+
+<h3>Calibration Tables for RL-Based Control</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Description</th><th>Calibration Effect</th></tr>
+<tr><td><strong>KF_E_RL_Weights_NN</strong></td><td>Trained neural network weights (frozen policy)</td><td>The entire controller behavior. Must be pre-validated on dyno and vehicle before flashing.</td></tr>
+<tr><td><strong>KF_E_RL_Input_Norm</strong></td><td>State normalization: mean + std for each input</td><td>States must be normalized to [0,1] or [-1,1] before network inference. Mismatch causes invalid outputs.</td></tr>
+<tr><td><strong>KF_E_RL_Output_Denorm</strong></td><td>Output denormalization: scale + offset for each actuator</td><td>Network outputs are raw [-1,1]. Denormalization maps to physical units (spark: -1→-10°, +1→40°).</td></tr>
+<tr><td><strong>KF_E_RL_Boost_Max</strong></td><td>Safety shield: maximum boost pressure [bar]</td><td>Hard clip on RL output. If RL requests higher boost, safety shield overrides to limit.</td></tr>
+<tr><td><strong>KF_E_RL_Lambda_Min</strong></td><td>Safety shield: minimum lambda (rich limit)</td><td>Prevents over-fueling. If RL requests richer than limit, safety shield clips to limit.</td></tr>
+<tr><td><strong>KF_E_RL_Spark_Rate_Max</strong></td><td>Safety shield: maximum spark rate [°/cycle]</td><td>Prevents aggressive spark changes that cause torque jerk.</td></tr>
+<tr><td><strong>KF_E_RL_Temp_Derate</strong></td><td>Temperature-based derating trigger</td><td>If exhaust temp > threshold, override RL with conservative enrichment. Physical protection.</td></tr>
+<tr><td><strong>KF_E_RL_Sanity_Threshold</strong></td><td>Maximum allowed deviation from baseline calibration map</td><td>If RL output differs from baseline table by more than threshold, switch to baseline. Prevents extreme outliers.</td></tr>
+<tr><td><strong>KF_E_RL_Fallback_Delay</strong></td><td>Cycles before fallback activation on repeated violations</td><td>Prevents brief sensor glitches from triggering unnecessary fallback.</td></tr>
+</table></div>
+
+<h2>91.7 Case Study: RL for Boost Pressure Control</h2>
+
+<div class="code-block"><pre><code>  Problem: Conventional boost control uses PID + feedforward +
+  gain scheduling + limit logic = 15+ calibration parameters.
+  Can a single RL policy match or exceed this performance?
+  
+  MDP formulation:
+    State: [N_ENG, RL_W, BOOST_actual, BOOST_target, WG_position,
+            T_exhaust, turbo_speed]
+    Action: wastegate duty cycle [0-100%] (continuous)
+    Reward: -10 × |BOOST - BOOST_target|/target
+            - 2 × |ΔWG_duty|/100
+            - 50 × 1{overshoot > 10%}
+            - 100 × 1{turbo_speed > 200k RPM}
+  
+  Training setup:
+    Simulator: GT-Power 1D engine model (1000x real-time)
+    Algorithm: SAC (Soft Actor-Critic)
+    Training: 2 million steps = ~4 hours on GPU
+    Validation: Compare to PID baseline on tip-in/load-step
+  
+  Results (simulated):
+    ┌────────────────────┬──────────┬──────────┬──────────┐
+    │ Metric             │ PID      │ MPC      │ RL (SAC) │
+    ├────────────────────┼──────────┼──────────┼──────────┤
+    │ Settling time      │ 320 ms   │ 250 ms   │ 210 ms   │
+    │ Overshoot          │ 8%       │ 2%       │ 3%       │
+    │ Steady-state error │ ±2%      │ ±0.5%    │ ±0.8%    │
+    │ Turbo speed viol.  │ 0.1%     │ 0%       │ 0%       │
+    │ Calibration params │ 15       │ 10       │ 4 (just  │
+    │                    │          │          │ weights) │
+    └────────────────────┴──────────┴──────────┴──────────┘
+  
+  RL achieves faster response than PID with less overshoot,
+  matching MPC performance without requiring an online model.
+  The single policy works across the full operating range —
+  no gain scheduling needed.</code></pre></div>
+
+<h2>91.8 Case Study: RL for Hybrid Energy Management</h2>
+
+<div class="code-block"><pre><code>  Problem: P2 hybrid torque split (ch83, ch90) is a constrained
+  optimization over future driving conditions. Conventional
+  solution: rule-based or MPC. RL can learn the optimal energy
+  management policy from data.
+  
+  MDP formulation:
+    State: [SOC, vehicle_speed, driver_power_demand, road_gradient,
+            battery_temp, motor_temp, trip_remaining_distance]
+    Action: [engine_torque_split, motor_torque_split, engine_on/off]
+    Reward: -fuel_flow - w_bat × (SOC - SOC_target)²
+            - w_emit × NOx - w_driv × |Δtorque_total|
+  
+  Key challenge: the action includes a DISCRETE decision (engine
+  on/off) — handled by hybrid actor-critic with Gumbel-Softmax.
+  
+  With route preview (GPS):
+    State includes upcoming 5 km gradient profile as a sequence
+    → Recurrent policy (LSTM) processes the sequence
+    → Policy learns to pre-charge before hills
+    → Policy learns to use EV mode in city zones
+  
+  Training:
+    Simulator: GT-Suite + battery model + driver model
+    Algorithm: PPO with LSTM policy
+    Training: 10 million steps = ~24 hours on GPU
+    Horizon: entire WLTC cycle as one episode (1800 seconds)
+  
+  Result:
+    - 8% fuel improvement over rule-based
+    - 12% improvement in city driving (better EV usage)
+    - 3% improvement on highway (better load point shift)
+    - Policy generalizes to routes not seen in training
+    - But: degrades on routes with very different elevation profiles
+      (requires domain randomization over gradients)</code></pre></div>
+
+<h2>91.9 Offline RL — Learning from Existing Calibration Data</h2>
+
+<h3>The Problem with Online RL</h3>
+<p>Online RL (training by interacting with the engine) is impractical for production: dangerous (bad actions can damage engine), slow (real-time interaction = millions of seconds), and expensive (dyno time). Offline RL (also called batch RL) learns a policy from a fixed dataset of previously collected data — no new interaction required.</p>
+
+<div class="code-block"><pre><code>  Offline RL for calibration:
+  
+  Dataset D = {(s_i, a_i, r_i, s'_i)} collected from:
+    - Previous calibration runs on dyno
+    - RDE fleet data (production vehicles)
+    - DoE test matrices
+    - Step test responses
+    - Monte Carlo simulations
+  
+  The dataset covers:
+    - 500+ operating points
+    - 50+ transient events (tip-in, tip-out, gearshift)
+    - 3 ambient temperatures (-20°C, 25°C, 40°C)
+    - 2 fuel qualities (95 RON, 98 RON)
+  
+  Offline RL algorithm: CQL (Conservative Q-Learning)
+    Standard RL overestimates Q-values for actions not in dataset
+    → policy suggests untested actions → dangerous.
+    CQL penalizes Q-values for out-of-distribution actions,
+    ensuring the learned policy stays close to the data.
+  
+  Result:
+    Policy learns to match or slightly exceed the calibration
+    that generated the data — without a single dyno run.
+    BUT: the policy cannot exceed the BEST calibration in the
+    dataset — it can only interpolate, not extrapolate.</code></pre></div>
+
+<h2>91.10 Practical Guidelines for RL Calibration Projects</h2>
+
+<div class="code-block"><pre><code>  Decision flowchart: Should you use RL?
+  
+  Is the system nonlinear with cross-coupled actuators?
+  │  Yes → RL may help. No → PID is fine.
+  ▼
+  Is there a long horizon (10+ seconds) trade-off?
+  │  Yes → RL advantage over PID. No → MPC or PID.
+  ▼
+  Is a high-fidelity simulator available?
+  │  Yes → RL feasible. No → offline RL only.
+  ▼
+  Can you run 1M+ simulator steps?
+  │  Yes → full RL training. No → consider imitation learning.
+  ▼
+  Is safety certification required?
+  │  Yes → you need safety shield + extensive validation.
+  │       RL may not be certifiable for ASIL-D systems today.
+  │  No → RL can be deployed with standard validation.</code></pre></div>
+
+<h3>RL Development Workflow</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Phase</th><th>Activity</th><th>Deliverable</th></tr>
+<tr><td>1. Simulator setup</td><td>Integrate GT-Power/Simulink model with RL environment (OpenAI Gym interface). Validate simulator against real engine data.</td><td>Validated simulation environment. Correlation &gt; 95% on steady state, &gt; 90% on transients.</td></tr>
+<tr><td>2. Reward design</td><td>Define reward function weights. Test sensitivity: run 5 training seeds per weight set. Identify Pareto front of (emissions, fuel, drivability).</td><td>Reward weight specification. Pareto trade-off curves.</td></tr>
+<tr><td>3. Algorithm selection</td><td>Benchmark PPO, SAC, TD3 on the powertrain task. Select based on sample efficiency, stability, policy smoothness.</td><td>Algorithm selection with rationale. Hyperparameters.</td></tr>
+<tr><td>4. Training & domain randomization</td><td>Train with randomized: engine variation (±3%), sensor noise (2×), actuator lag (±20%), ambient conditions.</td><td>Trained policy (actor weights). Training curves showing reward convergence.</td></tr>
+<tr><td>5. Sim-to-real transfer</td><td>Evaluate on real engine (dyno) with safety shield. Fine-tune if needed (max 100 episodes with conservative exploration).</td><td>Dyno validation report. Δ from baseline calibration.</td></tr>
+<tr><td>6. Vehicle validation</td><td>Test on vehicle over full ambient range (-20°C to 45°C), altitude (0-3000m), fuel quality variation.</td><td>Vehicle sign-off report. Emission certification data.</td></tr>
+<tr><td>7. Flash & monitor</td><td>Deploy frozen policy + safety shield. OTA update capability for policy updates. Monitor reward proxy in production.</td><td>Production release. Monitoring dashboard.</td></tr>
+</table></div>
+
+<h2>91.11 Key Takeaways for Calibration Engineers</h2>
+
+<div class="interactive-question">
+<p><strong>1.</strong> How would you design the reward function for a boost control RL agent? What weights would you use and why?</p>
+<p><strong>2.</strong> Why does PPO's clipping mechanism make it more stable than earlier policy gradient methods? What does ε=0.2 mean physically for controller updates?</p>
+<p><strong>3.</strong> A trained RL policy performs well in simulation but causes knock on the real engine. What sim-to-real gap is causing this? How would you fix it?</p>
+<p><strong>4.</strong> For an ASIL-B certified engine control function, would you deploy a pure RL controller? If not, what architecture would satisfy safety requirements?</p>
+<p><strong>5.</strong> Explain the difference between the Actor and Critic networks. Why is the Critic discarded at deployment?</p>
+<p><strong>6.</strong> Your RL training loss is not converging. List three possible causes and their remedies.</p>
+<p><strong>7.</strong> How would you use offline RL to improve an existing calibration without running any new dyno tests?</p>
+</div>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>RL is the third control paradigm</strong> — alongside PID (reactive) and MPC (model-based optimization). RL learns a policy from experience, without requiring an explicit physics model at runtime.</li>
+<li><strong>The reward function IS the calibration objective</strong> — reward weights (w_tq, w_lam, w_nox, w_fc, w_knk) encode the same trade-offs calibrators already make. Poor reward design = poor controller.</li>
+<li><strong>PPO is the recommended algorithm for powertrain control</strong> — the clipping mechanism ensures stable updates, and the actor-critic architecture separates the learned controller (actor) from the training helper (critic).</li>
+<li><strong>Sim-to-real transfer is the critical challenge</strong> — domain randomization (train with varied η_vol, sensor noise, actuator lag) and safety shielding (rule-based output clipping) are essential for production deployment.</li>
+<li><strong>Production RL uses frozen policies + safety shields</strong> — the neural network weights are flashed to the ECU, inference takes 5-50 µs, and a rule-based safety layer prevents out-of-bound actions. Learning is disabled in production.</li>
+<li><strong>Offline RL can improve calibration without dyno time</strong> — algorithms like CQL learn from existing calibration datasets, producing policies that interpolate the best calibration in the data.</li>
+<li><strong>RL is not yet certified for safety-critical functions</strong> — ASIL-D applications require the safety shield to be independently certified, and the RL policy to be validated over the full operating envelope plus margins.</li>
+<li><strong>The development workflow mirrors conventional calibration</strong> — simulator setup → reward design → training → dyno validation → vehicle validation → production release. The difference: you train a neural network instead of filling tables.</li>
+</ul>
+</div>
+</div>

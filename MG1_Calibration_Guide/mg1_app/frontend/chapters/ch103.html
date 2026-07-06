@@ -1,0 +1,506 @@
+<div class="chapter" data-chapter="103">
+<h1 id="ch103" data-chapter="103" class="chapter-heading">103. Control Systems Primer: From Intuition to Fundamentals</h1>
+
+<div class="note-box"><strong>PURPOSE:</strong> This chapter builds control system intuition from absolute zero — no engineering background required. Every concept is introduced through everyday analogies before connecting to engine calibration. If you are new to control theory, start here. If you are experienced, use this to strengthen your physical intuition before tackling the calibration-specific content in Chapters 85–91.</div>
+
+<h2>103.1 What Is a Control System?</h2>
+
+<h3>The Basic Idea</h3>
+<p>A <strong>control system</strong> is any system that automatically keeps a variable at a desired value despite disturbances. You use control systems every day without thinking about them.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Everyday Example</th><th>What It Controls</th><th>Why It Matters</th></tr>
+<tr><td>Cruise control in a car</td><td>Vehicle speed</td><td>Maintains speed without driver input, even on hills</td></tr>
+<tr><td>Room thermostat</td><td>Room temperature</td><td>Turns heater on/off to keep temperature constant</td></tr>
+<tr><td>Shower temperature</td><td>Water temperature</td><td>You manually adjust hot/cold knobs → you ARE the controller</td></tr>
+<tr><td>Toilet tank fill valve</td><td>Water level</td><td>Mechanical float valve keeps water at the right level</td></tr>
+<tr><td>Engine idle speed</td><td>Engine RPM</td><td>ECU adjusts throttle/spark to maintain idle speed under load changes (AC compressor, alternator)</td></tr>
+</table></div>
+
+<div class="qa-pair">
+<h3>What makes a system "controlled" vs "uncontrolled"?</h3>
+<p><strong>Uncontrolled:</strong> You set a value and hope it's right. Like setting oven to 200°C and leaving — the actual temperature depends on room temperature, door opening, etc.</p>
+<p><strong>Controlled:</strong> You measure the actual value and adjust continuously. Like an oven with a thermostat that turns the heating element on/off to maintain 200°C.</p>
+<p><strong>The key insight:</strong> Control = <strong>measure → compare → adjust → repeat</strong>. This loop is called <strong>feedback</strong>.</p>
+</div>
+
+<h2>103.2 The Language of Control Systems</h2>
+
+<h3>Every Control System Has Six Basic Elements</h3>
+
+<div class="code-block"><pre><code>  Block diagram of a feedback control system:
+  
+       ┌──────────┐   ┌──────────┐   ┌──────────┐
+       │          │   │          │   │          │
+  ────→│ Compare  │──→│Controller│──→│ Actuator │──→┐
+       │ (error)  │   │          │   │          │   │
+       │          │   │          │   └──────────┘   │
+       └──────────┘   └──────────┘                  │
+            ▲                                       ▼
+            │                               ┌──────────┐
+            │                               │  Plant   │
+            │                               │ (engine) │
+            │                               └──────────┘
+            │                                    │
+            └────────────────────────────────────┘
+                                      ┌──────────┐
+                                      │ Sensor   │
+                                      └──────────┘
+  
+  Terminology:
+  ───────────
+  Plant (Process):    The thing being controlled (engine, brake system, battery)
+  Actuator:           The device that makes changes (throttle, injector, spark coil)
+  Sensor:             The device that measures the result (lambda sensor, RPM sensor, knock sensor)
+  Setpoint (Target):  The desired value (lambda=1.0, idle=750 RPM, boost=1.5 bar)
+  Error:              The difference between setpoint and actual measurement
+  Disturbance:        An external force pushing the system away from target (load change, altitude, temperature)
+  Controller:         The algorithm that decides how to adjust the actuator based on the error</code></pre></div>
+
+<div class="qa-pair">
+<h3>Example: Lambda Control in an Engine</h3>
+<p><strong>Plant:</strong> Engine combustion system (intake → injection → combustion → exhaust)</p>
+<p><strong>Actuator:</strong> Fuel injector</p>
+<p><strong>Sensor:</strong> Lambda sensor (measures oxygen in exhaust)</p>
+<p><strong>Setpoint:</strong> Lambda = 1.0 (stoichiometric air-fuel ratio)</p>
+<p><strong>Error:</strong> lambda_target - lambda_measured (positive = too lean, negative = too rich)</p>
+<p><strong>Disturbance:</strong> Fuel quality change, altitude, injector aging, air temperature</p>
+<p><strong>Controller:</strong> PI controller in the ECU that adjusts injection duration</p>
+</div>
+
+<h2>103.3 Feedback — The Core Idea</h2>
+
+<h3>Why Feedback is Magical</h3>
+<p>Feedback is the single most important concept in control theory. Here is why it is so powerful:</p>
+
+<p><strong>Without feedback (open-loop):</strong> To inject the correct fuel amount, you would need a perfect model of: fuel rail pressure, injector flow rate, fuel density, air temperature, humidity, altitude, injector aging, fuel quality... The calibration table would need to cover every possible combination. Any unmodeled effect causes error.</p>
+
+<p><strong>With feedback (closed-loop):</strong> The sensor tells you the actual lambda value. The controller simply adjusts injection duration until lambda = 1.0. It does not need to know WHY the mixture was off — it could be altitude, aging, bad fuel, or a sensor calibration error. The feedback loop handles ALL disturbances automatically.</p>
+
+<div class="note-box"><strong>This is why calibration engineers love feedback:</strong> A well-tuned feedback controller reduces calibration effort by orders of magnitude. The base calibration tables only need to be "close enough" — the feedback loop corrects the rest. Without feedback, every single operating point must be calibrated precisely. With feedback, you calibrate the controller gains, and the controller handles the rest.</div>
+
+<h3>Open-Loop vs Closed-Loop — When to Use Each</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Criterion</th><th>Use Open-Loop</th><th>Use Closed-Loop</th></tr>
+<tr><td>Sensor available?</td><td>No (cold start, lambda sensor cold)</td><td>Yes (lambda sensor active)</td></tr>
+<tr><td>Accuracy needed?</td><td>Low (transient enrichment)</td><td>High (steady-state emissions)</td></tr>
+<tr><td>Disturbances?</td><td>Well-known, small</td><td>Large, unknown, varying</td></tr>
+<tr><td>Speed required?</td><td>Maximum (no waiting for sensor)</td><td>Can tolerate some delay</td></tr>
+<tr><td>Stability concern?</td><td>None (always stable)</td><td>Must be designed carefully</td></tr>
+</table></div>
+
+<h2>103.4 System Dynamics — Why Control Is Hard</h2>
+
+<h3>Nothing Happens Instantly</h3>
+<p>If you step on the accelerator, the engine does not produce full torque instantly. The throttle must open → air must flow → fuel must mix → combustion must occur → torque must build. Every step has its own delay and inertia. These dynamics determine how a control system must be designed.</p>
+
+<h3>First-Order Dynamics — The "Filling a Bucket" Analogy</h3>
+<p>Imagine filling a bucket with water. The water level does not jump instantly when you open the tap — it rises gradually. The rate at which it rises depends on how much water is already flowing in. This is a <strong>first-order system</strong>.</p>
+
+<div class="code-block"><pre><code>  First-order system behavior:
+  
+  Input (step):      ████████████████████→
+                      │
+  Output:            ────────────────""""""""→
+                     ╱
+                 ────
+  
+                      Time constant τ (tau):
+                      After τ seconds: output reaches 63% of final value
+                      After 3τ seconds: output reaches 95% of final value
+                      After 5τ seconds: output reaches 99% of final value
+  
+  Engine examples:
+  ───────────────
+  - Intake manifold filling: throttle opens → air pressure in manifold rises
+    τ ≈ 0.05-0.2 seconds depending on plenum volume
+  
+  - Exhaust gas temperature: spark retard → exhaust heats up
+    τ ≈ 5-20 seconds (thermal inertia of manifold and sensor)
+  
+  - Catalyst heating: exhaust flow → catalyst temperature rises
+    τ ≈ 30-120 seconds (thermal mass of ceramic substrate)
+  
+  The differential equation:
+    τ · dy/dt + y = K · u(t)
+  
+  Solution (step response):
+    y(t) = K · (1 - e^(-t/τ))
+  
+  Where:
+    τ = time constant (how fast the system responds)
+    K = steady-state gain (how much output changes per unit input)
+    y = output
+    u = input</code></pre></div>
+
+<h3>Second-Order Dynamics — The "Mass-Spring" Analogy</h3>
+<p>Imagine pushing a mass attached to a spring. When you push, the mass does not settle smoothly — it bounces (overshoots, then undershoots, then settles). This is a <strong>second-order system</strong>. Engine boost control behaves like this: open the wastegate → boost pressure rises but overshoots before settling.</p>
+
+<div class="code-block"><pre><code>  Second-order system behavior depends on damping ratio ζ:
+  
+  ζ = 0 (undamped):     ~~~~~~~~ → infinite oscillation (never settles)
+  ζ = 0.3 (underdamped):  ~"""~"─ → overshoots, rings, then settles
+  ζ = 1.0 (critically damped): ──"""──""───→ fastest settling without overshoot
+  ζ = 2.0 (overdamped):    ─────────""""""→ slow, no overshoot
+  
+  The differential equation:
+    d²y/dt² + 2·ζ·ωn·dy/dt + ωn²·y = ωn²·u(t)
+  
+  Where:
+    ζ (zeta) = damping ratio — determines overshoot and ringing
+    ωn = natural frequency — determines how fast the system oscillates
+  
+  Engine examples:
+  ───────────────
+  - Boost pressure: ζ ≈ 0.4-0.7 (slight overshoot is acceptable)
+  - Idle speed: ζ ≈ 0.8-1.0 (overshoot is annoying to driver)
+  - Catalyst temperature: ζ ≈ 0.9-1.0 (overshoot can damage catalyst)
+  
+  Key relationships:
+  ─────────────────
+  Overshoot (%) = e^(-π·ζ/√(1-ζ²)) × 100
+    ζ=0.4 → 25% overshoot
+    ζ=0.7 → 4.6% overshoot
+    ζ=1.0 → 0% overshoot (critically damped)
+  
+  Settling time (2%) ≈ 4 / (ζ·ωn)</code></pre></div>
+
+<h3>Dead Time — The Worst Problem in Control</h3>
+<p><strong>Dead time (delay, transport lag)</strong> is the time between applying an input and seeing ANY response. For example: change the fuel injection amount → the new mixture must travel through the exhaust manifold and reach the lambda sensor before the sensor sees any change. This delay is typically 0.2-0.5 seconds at idle.</p>
+
+<p>Dead time is destructive to control loops because: during the dead time, the controller thinks "my adjustment had no effect" and keeps adjusting → by the time the effect is seen, the controller has over-corrected → the system oscillates.</p>
+
+<div class="note-box"><strong>Calibration rule:</strong> The integral gain of a PI controller must be reduced when dead time is large. As a rule of thumb: the integral time constant Tn should be at least 2-3× the dead time. This is why lambda control during idle (long dead time) uses different gains than lambda control at high RPM (short dead time).</div>
+
+<h2>103.5 The Laplace Transform — What It Does (Intuition Only)</h2>
+
+<h3>Why We Need It</h3>
+<p>Differential equations describe how systems behave over time, but they are hard to work with. The Laplace transform converts differential equations into <strong>algebraic equations</strong>, making analysis much simpler. Think of it like a "translator" that converts time-domain problems into frequency-domain problems where math is easier.</p>
+
+<div class="code-block"><pre><code>  The Laplace transform F(s) of a time function f(t):
+  
+    F(s) = ∫₀^∞ f(t) · e^(-st) dt
+  
+  You do NOT need to compute this integral. The key insight is:
+  
+  - Time domain (t):     differential equations, hard to solve
+  - Laplace domain (s):   algebraic equations, easy to manipulate
+  - s = σ + jω          (complex frequency)
+  
+  Simple transforms (memorize these — they are the building blocks):
+  ─────────────────────────────────────────────────────────────
+  f(t) = impulse (δ)   ↔  F(s) = 1           (instantaneous spike)
+  f(t) = step (1)      ↔  F(s) = 1/s         (turn something on)
+  f(t) = ramp (t)      ↔  F(s) = 1/s²        (linearly increasing)
+  f(t) = e^(-at)        ↔  F(s) = 1/(s + a)   (exponential decay)
+  f(t) = sin(ωt)       ↔  F(s) = ω/(s² + ω²) (oscillation)</code></pre></div>
+
+<h3>Why Calibration Engineers Care About Laplace</h3>
+<p>You will rarely compute Laplace transforms manually. But you will constantly see <strong>transfer functions</strong> written in terms of s. Being able to read them gives you powerful intuition:</p>
+
+<ul>
+<li><strong>A first-order system:</strong> G(s) = K/(τs + 1) — <em>"this responds with time constant τ"</em></li>
+<li><strong>A second-order system:</strong> G(s) = ωn²/(s² + 2ζωns + ωn²) — <em>"this can oscillate with damping ζ"</em></li>
+<li><strong>An integrator:</strong> G(s) = 1/s — <em>"this accumulates over time" (like integral control)</em></li>
+<li><strong>A differentiator:</strong> G(s) = s — <em>"this responds to rate of change" (like derivative control)</em></li>
+</ul>
+
+<h2>103.6 Transfer Functions — The DNA of a System</h2>
+
+<h3>What a Transfer Function Tells You</h3>
+<p>A transfer function G(s) = Output(s) / Input(s) completely describes how a system responds to any input. It is the "DNA" of the system — once you know G(s), you know everything about its behavior.</p>
+
+<div class="code-block"><pre><code>  Common transfer functions in engine control:
+  
+  First-order (intake manifold filling):
+    G(s) = K / (τ·s + 1)
+    
+    Step response: y(t) = K·(1 - e^(-t/τ))
+    
+    ──► K = steady-state gain (final value)
+    ──► τ = time constant (speed of response)
+  
+  Second-order (boost pressure):
+    G(s) = ωn² / (s² + 2·ζ·ωn·s + ωn²)
+    
+    Step response: may overshoot depending on ζ
+    
+    ──► ζ = damping ratio (0=ringing, 1=critically damped)
+    ──► ωn = natural frequency (speed of oscillation)
+  
+  Integrator (fuel puddle dynamics):
+    G(s) = Ki / s
+    
+    Step response: y(t) = Ki·t (ramps up linearly)
+    
+    ──► Used in PI controllers to eliminate steady-state error
+  
+  Dead time (exhaust transport delay):
+    G(s) = e^(-Td·s)
+    
+    Step response: delayed by Td seconds, then identical to input
+    
+    ──► Td = dead time (time before any response appears)
+    ──► Destabilizes feedback loops if not accounted for</code></pre></div>
+
+<h3>How Transfer Functions Combine</h3>
+<p>When components are connected in series, their transfer functions multiply. When connected in feedback, the closed-loop transfer function becomes:</p>
+
+<div class="code-block"><pre><code>  Series connection:     G_total(s) = G1(s) × G2(s)
+  
+  Feedback connection:   G_closed(s) = G(s) / (1 + G(s)·H(s))
+  
+  Where:
+    G(s)   = forward path (controller + actuator + plant)
+    H(s)   = feedback path (sensor)
+  
+  The denominator 1 + G(s)·H(s) determines stability.
+  When G(s)·H(s) = -1, the denominator is zero → UNSTABLE!</code></pre></div>
+
+<h2>103.7 Poles and Zeros — Where Systems Come From</h2>
+
+<h3>Reading a System's DNA</h3>
+<p>The poles and zeros of a transfer function are its most important features. They determine stability, speed, and response shape.</p>
+
+<div class="code-block"><pre><code>  G(s) = (s - z1)(s - z2)... / (s - p1)(s - p2)...
+  
+  ZEROS (z1, z2, ...):
+    Roots of the numerator polynomial
+    → "What frequencies are blocked or attenuated"
+    → Zeros CAN be in the right half-plane (non-minimum phase)
+    → Example: a zero causes the system to initially move the WRONG way
+      (like a ship turning: steer right → stern moves LEFT first)
+  
+  POLES (p1, p2, ...):
+    Roots of the denominator polynomial  
+    → "How the system naturally behaves"
+    → Poles in the LEFT half-plane  →  STABLE (decays to steady-state)
+    → Poles in the RIGHT half-plane →  UNSTABLE (grows without bound)
+    → Poles on the IMAGINARY axis   →  OSCILLATES forever (marginally stable)
+  
+  Pole map visualization:
+  ──────────────────────
+                 Im(s)
+                   ▲
+    (unstable)     │     (stable)
+    RHP            │         LHP
+    ✗              │              ✗
+    ✗              │    ✗    ✗
+    ───────────────┼───────────────→ Re(s)
+    ✗              │    ✗    ✗
+    ✗              │              ✗
+                   │
+  
+  Pole locations tell you:
+  ─────────────────────────
+  Real pole at s = -a:      → time constant τ = 1/a
+                              exponential decay with time constant τ
+  
+  Complex pair at s = -a ± jb:  → ωn = √(a² + b²)
+                                  ζ = a / ωn
+                                  damped oscillation frequency = b
+                                  damping ratio determines overshoot</code></pre></div>
+
+<div class="qa-pair">
+<h3>Why should a calibration engineer understand poles?</h3>
+<p><strong>Because calibration parameters directly move poles.</strong> Increasing a PI controller's gain moves the closed-loop poles. If you move them too far, they cross into the right half-plane and the system oscillates. Understanding this helps you:</p>
+<ul>
+<li>Know <strong>why</strong> a controller oscillates (poles too far right)</li>
+<li>Know <strong>how to fix it</strong> (reduce gain, increase damping)</li>
+<li>Know <strong>how much margin you have</strong> before instability</li>
+<li>Diagnose oscillation problems from measurement data</li>
+</ul>
+</div>
+
+<h2>103.8 Stability — What Makes a System Unstable</h2>
+
+<h3>Physical Intuition</h3>
+<p>A microphone howls when brought near a speaker: the speaker output (sound) is picked up by the microphone, amplified, and sent back to the speaker — around and around, getting louder each cycle. This is <strong>positive feedback causing instability</strong>.</p>
+
+<p>In an engine control system, instability looks like:</p>
+<ul>
+<li><strong>Lambda oscillation:</strong> Injector command oscillates ±20%, lambda swings between 0.9 and 1.1</li>
+<li><strong>Boost hunting:</strong> Wastegate duty cycle oscillates, boost pressure never settles</li>
+<li><strong>Idle surge:</strong> RPM oscillates ±100 RPM around the target</li>
+</ul>
+
+<h3>The Three Causes of Instability</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Cause</th><th>Physical Explanation</th><th>Engine Example</th><th>Fix</th></tr>
+<tr><td><strong>Gain too high</strong></td><td>Controller overreacts to small errors → correction overshoots → error in opposite direction → repeat</td><td>PI lambda gain too high → lambda oscillates</td><td>Reduce proportional gain Kp</td></tr>
+<tr><td><strong>Phase delay too large</strong></td><td>By the time the controller sees the effect of its action, it is too late — the action was already too much</td><td>Dead time in exhaust system → lambda control oscillates at idle</td><td>Reduce integral gain, add dead-time compensation</td></tr>
+<tr><td><strong>Integral windup</strong></td><td>Integral term accumulates error during saturation → once saturation ends, integral dumps a huge correction → overshoot and oscillation</td><td>Fuel cut during deceleration → lambda goes lean → integral accumulates → when fuel returns, huge rich spike</td><td>Anti-windup (freeze integral during saturation)</td></tr>
+</table></div>
+
+<div class="code-block"><pre><code>  Stability check — the Nyquist criterion (intuition only):
+  
+  A feedback system is stable if: |G(jω)·H(jω)| < 1
+                                 when ∠G(jω)·H(jω) = -180°
+  
+  In plain language: The loop gain must be less than 1 at the frequency
+  where the phase delay reaches 180 degrees (half a cycle).
+  
+  If the gain is ≥ 1 at that frequency, the system oscillates.
+  This is called the "gain margin" — how much gain you can add before instability.
+  
+  Rule of thumb for calibration:
+  ─────────────────────────────
+  Gain margin ≥ 6 dB (2×) → well-tuned
+  Gain margin ≥ 3 dB (1.4×) → acceptable
+  Gain margin < 3 dB → risk of oscillation</code></pre></div>
+
+<h2>103.9 Frequency Response — How Systems Behave at Different Speeds</h2>
+
+<h3>The Core Idea</h3>
+<p>Every system responds differently to fast inputs vs slow inputs. A car's suspension responds easily to gentle curves (slow steering) but cannot keep up with rapid zig-zags (fast steering). This is <strong>frequency response</strong>.</p>
+
+<div class="code-block"><pre><code>  Frequency response is described by two curves (Bode plot):
+  
+  Gain plot:
+  ──────────
+  │Gain│
+    │
+  0dB┤──────────────────────────
+    │               ───────────
+    │        ──────          -20 dB/decade (first-order roll-off)
+    │   ────                       -40 dB/decade (second-order roll-off)
+    │───
+    └─────────────────────────→ Frequency (log scale)
+           │         │
+       Low freq    High freq
+     (steady-state)(fast transients)
+  
+  Phase plot:
+  ───────────
+  Phase
+   0° ┤──────────────────────
+    │                     ───
+ -45°┤                  ──    ──
+    │               ──          -90° at high frequency
+ -90°┤──────────────
+    └─────────────────────────→ Frequency
+  
+  Key points:
+  ──────────
+  - At LOW frequency: system tracks the input accurately (gain = 1, phase ≈ 0°)
+  - At HIGH frequency: system cannot keep up (gain drops, phase lags)
+  - BANDWIDTH: frequency where gain drops to -3 dB (70.7% of DC gain)
+  - Higher bandwidth = faster response = more responsive but less noise rejection
+  
+  Engine examples:
+  ───────────────
+  - Lambda sensor bandwidth ≈ 10 Hz (narrowband) or 100 Hz (wideband)
+  - Actuator bandwidth: injector ≈ 500 Hz, throttle ≈ 50 Hz, spark ≈ 1000 Hz
+  - Controller bandwidth: idle speed ≈ 5-10 Hz, lambda ≈ 2-5 Hz, boost ≈ 1-3 Hz</code></pre></div>
+
+<h3>Why Bandwidth Matters in Calibration</h3>
+<p>The control system bandwidth determines what disturbances the controller can reject. A lambda controller with 5 Hz bandwidth can correct for disturbances that change slower than 5 Hz (fuel pressure variation, air temperature changes) but CANNOT correct for disturbances faster than 5 Hz (individual cylinder events, injection-to-injection variation). Those must be handled by feedforward or by the base calibration table.</p>
+
+<div class="note-box"><strong>Calibration implications:</strong> When you calibrate a feedforward table (KF_x), you are handling the "fast" part that the feedback controller cannot reach. When you calibrate the feedback gains, you determine which frequencies the controller can reject. The two must be complementary — the feedforward handles fast transients, the feedback handles slow drifts and disturbances.</div>
+
+<h2>103.10 Discrete-Time vs Continuous-Time</h2>
+
+<h3>Engines Are Controlled by Digital Computers</h3>
+<p>All the theory above assumes <strong>continuous time</strong> — signals change smoothly and infinitely fast. But an ECU is a digital computer that:</p>
+<ul>
+<li>Samples measurements at fixed intervals (e.g., every 10 ms for lambda)</li>
+<li>Computes a new actuator command at fixed intervals</li>
+<li>Holds the command until the next computation cycle</li>
+</ul>
+<p>This is <strong>discrete-time control</strong>.</p>
+
+<div class="code-block"><pre><code>  Continuous vs Discrete:
+  
+  Continuous:     ───""""""───→ smoothly varying signal
+  Discrete:       ●──●──●──●──●→ measured at sampling instants only
+                  
+                  Sampling interval Ts = 1 / sampling frequency
+  
+  The Z-transform is the discrete-time equivalent of the Laplace transform:
+    z = e^(s·Ts)
+  
+  In the z-domain:
+    z^(-1) = one sample delay (equivalent to e^(-s·Ts) in s-domain)
+  
+  For calibration engineers, the key insight is:
+  ─────────────────────────────────────────────────
+  The sampling rate determines the fastest dynamics the controller can handle.
+  
+  Nyquist-Shannon theorem:
+    A controller can only handle signals up to HALF the sampling frequency.
+    f_max = fs / 2 (the Nyquist frequency)
+  
+  Example: lambda control at 100 Hz sampling
+    Can handle disturbances up to 50 Hz
+    Frequencies above 50 Hz are "aliased" — they appear as lower frequencies
+    → This is why anti-aliasing filters are needed on sensor inputs</code></pre></div>
+
+<h3>How Discrete Control Changes Calibration</h3>
+<p>When moving from continuous theory to discrete ECU implementation:</p>
+<ul>
+<li><strong>PI gains depend on sampling time:</strong> Ki_discrete = Ki_continuous × Ts. If you run the control loop at 50 Hz instead of 100 Hz, the integral gain must be halved.</li>
+<li><strong>Dead time is always a multiple of Ts:</strong> If sampling is every 10 ms and dead time is 25 ms, the effective dead time from the controller's perspective is 30 ms (3 samples). This discrete nature adds variability.</li>
+<li><strong>Quantization:</strong> The ECU uses fixed-point arithmetic (or floating-point with limited precision). Very small gains may be rounded to zero. Always verify that your calibration gains are large enough to have effect.</li>
+<li><strong>Task scheduling matters:</strong> Lambda control might run at 100 Hz, idle control at 50 Hz, boost control at 20 Hz. Higher-priority tasks can delay lower-priority tasks, introducing jitter.</li>
+</ul>
+
+<h2>103.11 Putting It All Together — The Calibration Engineer's View</h2>
+
+<h3>How Control Concepts Map to Calibration Parameters</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Control Concept</th><th>What It Means Physically</th><th>Calibration Parameter Example</th></tr>
+<tr><td>Plant gain</td><td>How much the output changes per unit input</td><td>KFMIOP (air charge model gain)</td></tr>
+<tr><td>Time constant</td><td>How fast the system responds to changes</td><td>KFTQTC (torque build-up time constant)</td></tr>
+<tr><td>Dead time</td><td>Delay before any response is seen</td><td>KFLAMTD (lambda dead time at idle vs high RPM)</td></tr>
+<tr><td>Proportional gain (Kp)</td><td>Instant reaction to error — "how hard you push back"</td><td>KFLAM_P (lambda PI proportional gain)</td></tr>
+<tr><td>Integral gain (Ki)</td><td>Gradual correction that eliminates steady-state error</td><td>KFLAM_I (lambda PI integral gain)</td></tr>
+<tr><td>Derivative gain (Kd)</td><td>Anticipation — reacts to the trend of the error</td><td>KFLAM_D (lambda derivative gain, rarely used)</td></tr>
+<tr><td>Damping ratio</td><td>How much the system overshoots before settling</td><td>KFLAM_DP (lambda controller damping)</td></tr>
+<tr><td>Bandwidth</td><td>Fastest disturbance the controller can reject</td><td>Sampling rate of the control task</td></tr>
+<tr><td>Stability margin</td><td>How close the system is to oscillation</td><td>Gain margin from boost pressure step test</td></tr>
+<tr><td>Anti-windup</td><td>Prevents integral buildup during saturation</td><td>KFLAM_AW (anti-windup threshold)</td></tr>
+</table></div>
+
+<h3>The Calibration Engineer's Mental Model</h3>
+<p>Every time you adjust a calibration parameter, ask yourself:</p>
+<ol>
+<li><strong>What does this parameter control?</strong> (actuator command, target value, gain, limit?)</li>
+<li><strong>What is the plant dynamics?</strong> (time constant? dead time? nonlinear?)</li>
+<li><strong>Is this open-loop or closed-loop?</strong> (feedback active? sensor available?)</li>
+<li><strong>What disturbances affect this system?</strong> (load? temperature? aging?)</li>
+<li><strong>What happens if the gain is too high?</strong> (oscillation? instability? component damage?)</li>
+<li><strong>What happens if the gain is too low?</strong> (slow response? poor disturbance rejection?)</li>
+<li><strong>What is the sampling rate?</strong> (can the controller even see the dynamics?)</li>
+</ol>
+
+<div class="qa-pair">
+<h3>Example: Diagnosing Boost Pressure Oscillation</h3>
+<p><strong>Symptom:</strong> Boost pressure oscillates ±0.2 bar around target at steady-state cruise.</p>
+<p><strong>Root cause analysis using control theory:</strong></p>
+<p>1. Oscillation at steady-state → feedback loop is unstable → gain too high or phase margin too low</p>
+<p>2. Boost control has significant dead time (wastegate → turbo speed change → boost pressure measurement → 100-300 ms delay)</p>
+<p>3. At high RPM (shorter dead time) the oscillation disappears → problem is worst at low RPM where dead time is largest relative to loop speed</p>
+<p><strong>Fix:</strong> Reduce integral gain at low RPM where dead time is longest. Add a dead-time compensation or Smith predictor if necessary.</p>
+<p><strong>Verification:</strong> Step change in boost target → response should settle within 3 oscillations without sustained ringing.</p>
+</div>
+
+<h2>103.12 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<ul>
+<li><strong>Control = measure → compare → adjust → repeat.</strong> Feedback is the fundamental concept — it automatically compensates for disturbances without needing to model them.</li>
+<li><strong>Every system has dynamics:</strong> time constants (how fast), damping (overshoot), and dead time (delay). These determine how a control system must be designed.</li>
+<li><strong>Poles determine stability and response shape.</strong> Left-half-plane poles = stable. Complex poles = oscillation. The distance from the imaginary axis determines the speed of decay.</li>
+<li><strong>Gain too high → instability.</strong> There is always a maximum gain beyond which the system oscillates. The gain margin tells you how close you are.</li>
+<li><strong>Dead time is the control engineer's worst enemy.</strong> It limits how much gain you can use and forces lower bandwidth. Dead time compensation is an advanced technique for handling it.</li>
+<li><strong>Discrete (digital) control is different from continuous theory.</strong> Sampling rate, quantization, and task scheduling all affect real controller behavior. Always verify gains at the actual ECU sampling rate.</li>
+<li><strong>Feedforward + feedback = complete control.</strong> Feedforward handles fast transients (calibration tables), feedback handles slow drifts (controller gains). They must be tuned to complement each other.</li>
+<li><strong>Control theory makes calibration systematic.</strong> Instead of trial-and-error adjustment of parameters, you understand WHY a parameter affects behavior and HOW to adjust it to achieve the desired response.</li>
+<li><strong>Recommended learning path:</strong> This chapter → Ch 85 (control fundamentals for calibration) → Ch 86 (lambda control) → Ch 87 (idle control) → Ch 88 (observers) → Ch 89 (MPC).</li>
+</ul>
+</div>
+
+</div>

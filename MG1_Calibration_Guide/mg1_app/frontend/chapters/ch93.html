@@ -1,0 +1,550 @@
+<div class="chapter" data-chapter="93">
+<h1 id="ch93" data-chapter="93" class="chapter-heading">93. Statistics &amp; Probability for Calibration Engineers</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive treatment of statistics and probability theory as applied to engine calibration. While ch31 covered basic descriptive statistics and measurement analysis, this chapter dives deep into: probability distributions (parameter estimation, tail behavior), hypothesis testing (comparing calibration sets), ANOVA (identifying significant factors), regression diagnostics (model validation), Bayesian inference (prior knowledge + data), Design of Experiments (optimal test matrices), and process capability (production variation). Statistical thinking is what separates a calibrator who fills tables from one who engineers robust calibrations.</div>
+
+<h2>93.1 Probability Foundations</h2>
+
+<h3>Axioms &amp; Conditional Probability</h3>
+
+<div class="code-block"><pre><code>  Three axioms (Kolmogorov):
+    P(A) ≥ 0                         — probability is non-negative
+    P(Ω) = 1                         — total probability = 1
+    P(A ∪ B) = P(A) + P(B) if disjoint
+  
+  Conditional probability:
+    P(A|B) = P(A ∩ B) / P(B)
+  
+    "Probability of knock given high load"
+    P(knock | load > 80%) = P(knock ∩ load > 80%) / P(load > 80%)
+  
+  Law of Total Probability:
+    P(B) = Σᵢ P(B|Aᵢ) × P(Aᵢ)
+  
+  Bayes' Theorem:
+    P(A|B) = P(B|A) × P(A) / P(B)
+    
+    "Posterior = Likelihood × Prior / Evidence"
+    
+    Calibration context:
+    P(bad_cal | high_emissions) = P(high_emissions | bad_cal)
+                                   × P(bad_cal) / P(high_emissions)
+    → Updates belief that calibration is wrong given emissions data</code></pre></div>
+
+<h2>93.2 Random Variables &amp; Distributions</h2>
+
+<h3>Key Distributions for Calibration</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Distribution</th><th>Notation</th><th>PDF / Description</th><th>Calibration Use</th></tr>
+<tr><td><strong>Normal (Gaussian)</strong></td><td>N(μ, σ²)</td><td>f(x) = 1/(σ√2π) × exp(-½((x-μ)/σ)²)</td><td>Measurement noise, sensor error, manufacturing variation. Central Limit Theorem: averages of ANY distribution → normal.</td></tr>
+<tr><td><strong>Standard Normal</strong></td><td>Z ~ N(0, 1)</td><td>Same as normal with μ=0, σ=1</td><td>z-scores: z = (x - μ)/σ. Used for hypothesis testing, confidence intervals.</td></tr>
+<tr><td><strong>Student's t</strong></td><td>t(ν)</td><td>Heavier tails than normal when sample size small. As ν→∞, t→N(0,1).</td><td>Small-sample inference: "I only have 5 dyno runs — is this calibration better?" t-test compares means with unknown variance.</td></tr>
+<tr><td><strong>Chi-Square χ²</strong></td><td>χ²(k)</td><td>Sum of k independent squared standard normals: ΣZᵢ²</td><td>Goodness-of-fit tests, variance estimation, covariance distribution.</td></tr>
+<tr><td><strong>F-distribution</strong></td><td>F(d₁, d₂)</td><td>Ratio of two independent χ² variables, each divided by its d.o.f.</td><td>ANOVA: is the variance explained by a factor larger than residual variance? F-test compares model vs. error.</td></tr>
+<tr><td><strong>Weibull</strong></td><td>W(λ, k)</td><td>f(x) = (k/λ)(x/λ)^{k-1} exp(-(x/λ)^{k})</td><td>Reliability: catalyst failure time, sensor lifetime. k < 1: infant mortality. k > 1: wear-out.</td></tr>
+<tr><td><strong>Log-Normal</strong></td><td>ln N(μ, σ²)</td><td>log(X) ~ N(μ, σ²). X is positive and skewed.</td><td>Particle size distribution (soot, PM), emission concentrations.</td></tr>
+<tr><td><strong>Uniform</strong></td><td>U(a, b)</td><td>f(x) = 1/(b-a) for x ∈ [a,b]</td><td>DoE: space-filling designs sample uniformly in each dimension. Prior for Bayesian inference with no prior knowledge.</td></tr>
+<tr><td><strong>Binomial</strong></td><td>Bin(n, p)</td><td>"k successes in n trials"</td><td>Pass/fail testing. "10 vehicles tested, 1 failed OBD monitor" → what is the true failure rate?</td></tr>
+<tr><td><strong>Poisson</strong></td><td>Pois(λ)</td><td>"Number of events in fixed time"</td><td>Misfire count over a drive cycle. Defects per unit in production.</td></tr>
+</table></div>
+
+<h3>Central Limit Theorem (CLT)</h3>
+
+<div class="code-block"><pre><code>  The CLT is why normality assumptions work in calibration:
+  
+  "The sum (or average) of n independent random variables,
+  regardless of their individual distributions, approaches
+  a normal distribution as n → ∞."
+  
+  Mean of n samples: X̄ ~ N(μ, σ²/n)  (approximately)
+  
+  Implication for calibration:
+    - Emissions measured over a drive cycle: average of many
+      engine cycles → approximately normally distributed
+    - Brake-specific fuel consumption (BSFC): average over
+      100+ engine cycles → use t-tests for comparison
+    - BUT: extreme values (peak pressure, peak NOx) are NOT
+      averages — they follow extreme value distributions, not normal
+  
+  How many samples needed?
+    n ≥ 30: CLT works well for most distributions
+    n ≥ 100: needed for skewed distributions (emissions)
+    n ≥ 500: needed for heavy-tailed distributions (knock)</code></pre></div>
+
+<h2>93.3 Descriptive Statistics &amp; Exploratory Data Analysis</h2>
+
+<h3>Moments of a Distribution</h3>
+
+<div class="code-block"><pre><code>  Moment      Formula              What it tells you
+  ───────     ───────              ─────────────────
+  1st (mean)  μ = E[X]            Central tendency — is the calibration biased?
+  2nd (var)   σ² = E[(X-μ)²]      Spread — how much does the calibration vary?
+  3rd (skew)  γ₁ = E[(X-μ)³]/σ³   Asymmetry — are failures one-sided?
+  4th (kurt)  γ₂ = E[(X-μ)⁴]/σ⁴-3 Tail thickness — are outliers common?
+  
+  Interpretation for calibration data:
+  
+  Skewness γ₁:
+    γ₁ = 0: symmetric (normal distribution)
+    γ₁ > 0: right tail (occasional high emissions)
+    γ₁ &lt; 0: left tail (occasional misfire)
+    → Positive skew in NOx data means most runs are OK but
+      some have very high NOx. Need to investigate root cause.
+  
+  Kurtosis γ₂:
+    γ₂ = 0: normal tails (mesokurtic)
+    γ₂ > 0: heavy tails (more outliers than normal)
+    γ₂ &lt; 0: light tails (fewer outliers)
+    → High kurtosis in knock data means: most cycles have no knock,
+      but occasional cycles have extreme knock. This is typical
+      of pre-ignition (LSPI) events.</code></pre></div>
+
+<h3>Robust Statistics (Outlier-Resistant)</h3>
+
+<div class="code-block"><pre><code>  Standard mean/variance are sensitive to outliers.
+  One bad dyno point can skew the mean.
+  
+  Robust alternatives:
+  
+  Median instead of mean:
+    Median = 50th percentile
+    → Unaffected by outliers. "Typical" calibration value.
+    → If mean ≠ median, data is skewed.
+  
+  IQR (Interquartile Range) instead of std:
+    IQR = Q₃ - Q₁ (75th minus 25th percentile)
+    σ_robust = IQR / 1.349  (consistent estimate for normal)
+    → Unaffected by up to 25% outliers on each side
+  
+  MAD (Median Absolute Deviation):
+    MAD = median(|xᵢ - median(x)|)
+    σ_robust = MAD × 1.4826
+    → Most robust scale estimator. Breakpoint = 50%.
+  
+  Winsorized mean:
+    Replace the k smallest values with the (k+1)th smallest
+    Replace the k largest values with the (k+1)th largest
+    Then compute mean of modified data
+    → Used when you want to keep all data points but reduce
+      outlier influence
+  
+  When to use robust statistics in calibration:
+    - Production data: 1-3% of engines have abnormal behavior
+    - Dyno data: sensor glitches are common (5% of points)
+    - Fleet data: drivers behave differently → natural outliers</code></pre></div>
+
+<h2>93.4 Sampling &amp; Estimation</h2>
+
+<h3>Confidence Intervals</h3>
+
+<div class="code-block"><pre><code>  A confidence interval tells the plausible range for a parameter.
+  
+  For mean μ with unknown variance:
+    CI = x̄ ± t_{α/2, n-1} × s / √n
+    
+    where t_{α/2, n-1} = critical value from t-distribution
+    
+  Example — BSFC measurement:
+    n = 10 dyno runs: x̄ = 245 g/kWh, s = 4 g/kWh
+    95% CI: 245 ± 2.262 × 4/√10 = 245 ± 2.86 = [242.1, 247.9]
+    → "We are 95% confident the true BSFC is between 242 and 248"
+  
+  For variance σ²:
+    CI = [(n-1)s²/χ²_{α/2}, (n-1)s²/χ²_{1-α/2}]
+    
+  Required sample size for desired margin of error E:
+    n = (t_{α/2} × s / E)²
+    
+  Calibration context: "How many dyno runs to estimate BSFC
+  within ±2 g/kWh with 95% confidence?"
+    n = (1.96 × 4 / 2)² = 15.4 → 16 runs</code></pre></div>
+
+<h3>Bootstrap — Nonparametric Confidence Intervals</h3>
+
+<div class="code-block"><pre><code>  When the distribution is unknown (common in calibration):
+  
+  Bootstrap algorithm:
+    Given sample x₁, ..., xₙ of size n:
+    1. Draw n samples WITH REPLACEMENT from original data
+    2. Compute statistic of interest (e.g., median BSFC)
+    3. Repeat B times (B = 1000-10000)
+    4. The distribution of B statistics is the sampling distribution
+  
+  95% bootstrap CI:
+    [percentile_2.5, percentile_97.5] of bootstrap distribution
+  
+  No normality assumption needed!
+  
+  Calibration use:
+    - CI for median NOx from 8 dyno runs
+    - CI for catalyst light-off time from 5 measurements
+    - CI for 95th percentile of knock intensity</code></pre></div>
+
+<h2>93.5 Hypothesis Testing — Comparing Calibrations</h2>
+
+<h3>Two-Sample t-Test</h3>
+
+<div class="code-block"><pre><code>  Question: "Is calibration A better than calibration B?"
+  
+  H₀: μ_A = μ_B  (null: no difference)
+  H₁: μ_A ≠ μ_B  (alternative: difference exists)
+  
+  Test statistic:
+    t = (x̄_A - x̄_B) / √(s²_A/n_A + s²_B/n_B)
+    
+  If |t| > t_{crit}: reject H₀ → calibrations are different
+  
+  Example — BSFC comparison:
+    Cal A: n=8, x̄=245, s=3.5
+    Cal B: n=8, x̄=250, s=4.0
+    t = (245-250) / √(3.5²/8 + 4.0²/8) = -5/1.88 = -2.66
+    t_{crit}(α=0.05, df≈14) = 2.145
+    |t| > t_{crit} → reject H₀ → Cal A has significantly
+    lower BSFC than Cal B.
+  
+  p-value = 0.018: "If there were truly no difference,
+  we would see this result only 1.8% of the time."
+  
+  Paired t-test (before/after on same engine):
+    t = d̄ / (s_d / √n)
+    where d̄ = mean difference, s_d = std of differences
+    → More powerful than two-sample (removes engine-to-engine
+      variation)</code></pre></div>
+
+<h3>Type I &amp; Type II Errors</h3>
+
+<div class="code-block"><pre><code>  Type I (α):  Reject H₀ when it's true. "False positive."
+    → Claiming calibration improves emissions when it doesn't.
+    → Cost: wasted dyno time implementing a "better" calibration.
+    → Typical α = 0.05 (5% chance of false positive).
+  
+  Type II (β): Fail to reject H₀ when it's false. "False negative."
+    → Missing a real improvement in calibration.
+    → Cost: missing a 3% fuel economy gain.
+    → Power = 1 - β (probability of detecting a real effect).
+  
+  Calibration impact:
+    - For emission certification: α error is critical (false
+      claim of compliance → regulatory penalty). Use α = 0.01.
+    - For fuel economy: β error is critical (missing real gain).
+      Use α = 0.10 to increase power, reduce β.
+    - Sample size calculation: n = (z_{α/2} + z_β)² × σ² / δ²
+      where δ = minimum detectable effect</code></pre></div>
+
+<h2>93.6 Analysis of Variance (ANOVA)</h2>
+
+<h3>One-Way ANOVA</h3>
+
+<div class="code-block"><pre><code>  Question: "Do different calibration settings produce different
+  emission results?" (testing 3+ means simultaneously)
+  
+  Total variation = Between-group + Within-group
+  SST = SSB + SSW
+  
+  F-statistic: F = (SSB/(k-1)) / (SSW/(n-k))
+    F = Variance_explained_by_factor / Residual_variance
+    Large F → factor has significant effect
+  
+  Example — 3 spark timing calibrations:
+    ┌──────────┬──────────┬──────────┐
+    │ Cal A    │ Cal B    │ Cal C    │
+    │ (MBT)    │ (MBT-5°) │ (MBT+5°) │
+    ├──────────┼──────────┼──────────┤
+    │ 240      │ 250      │ 235      │
+    │ 242      │ 248      │ 238      │
+    │ 238      │ 252      │ 234      │
+    │ 241      │ 249      │ 237      │
+    └──────────┴──────────┴──────────┘
+    ȳ_A = 240.25, ȳ_B = 249.75, ȳ_C = 236.0
+    Grand mean = 242.0
+  
+    SSB = 4×[(240.25-242)² + (249.75-242)² + (236-242)²] = 380.5
+    SSW = Σ(y - ȳ_group)² = 12.75 + 12.75 + 12.0 = 37.5
+    F = (380.5/2) / (37.5/9) = 190.25/4.17 = 45.6
+    F_{crit}(2, 9, α=0.05) = 4.26
+    → F >> F_{crit} → spark timing has a highly significant
+      effect on BSFC
+  
+  Post-hoc test (Tukey HSD): which pairs differ?
+    HSD = q_{α} × √(MSW/n)
+    Cal A vs B: |240.25-249.75| = 9.5 > HSD → significant
+    Cal A vs C: |240.25-236.0| = 4.25 → not significant
+    Cal B vs C: |249.75-236.0| = 13.75 → significant</code></pre></div>
+
+<h3>Two-Way ANOVA — Interaction Effects</h3>
+
+<div class="code-block"><pre><code>  Question: "Do spark timing AND lambda interact?"
+  
+  Two factors: Spark (MBT, MBT-5) × Lambda (stoich, rich)
+  Total variation = Spark + Lambda + Spark×Lambda + Error
+  
+  Interaction: does the effect of spark depend on lambda?
+  
+  If interaction is significant:
+    → Can't optimize spark independently of lambda
+    → Must calibrate them together (2D optimization)
+  
+  If interaction is NOT significant:
+    → Can optimize spark first, then lambda (sequential)
+    → Saves 50% dyno time!
+  
+  Calibration implication:
+    Most calibration variables have significant interactions
+    at high load (boost × spark × lambda). This is why
+    full-factorial DoE at high load is essential.
+    At low load, interactions are often negligible —
+    sequential calibration works.</code></pre></div>
+
+<h2>93.7 Regression Analysis</h2>
+
+<h3>Linear Regression — Model Fitting &amp; Diagnostics</h3>
+
+<div class="code-block"><pre><code>  y = Xβ + ε
+  
+  Coefficient of determination: R² = 1 - SS_res / SS_tot
+    R² = 1: perfect fit
+    R² = 0: no linear relationship
+    Warning: R² always increases with more predictors!
+      Use adjusted R²: R²_adj = 1 - (1-R²)(n-1)/(n-p-1)
+  
+  F-test for overall regression:
+    F = (SS_reg/p) / (SS_res/(n-p-1))
+    Tests: is at least one predictor useful?
+  
+  t-test for individual coefficients:
+    t_j = β̂_j / SE(β̂_j)
+    Tests: does predictor x_j contribute significantly?
+  
+  Residual diagnostics (ALWAYS check):
+    1. Residuals vs fitted: should be random scatter
+       → Pattern means nonlinearity or heteroscedasticity
+    2. Q-Q plot of residuals: should be on diagonal line
+       → Deviations mean non-normal errors
+    3. Residuals vs order: no trend
+       → Trend means autocorrelation (time-dependent)
+    4. Cook's distance: identifies influential points
+       → D_i > 4/n → point has excessive influence
+       → Investigate these dyno measurements!</code></pre></div>
+
+<h3>Polynomial &amp; Spline Regression</h3>
+
+<div class="code-block"><pre><code>  For nonlinear calibration models:
+  
+  Polynomial: y = β₀ + β₁x + β₂x² + β₃x³ + ε
+    → Global fit — can oscillate at boundaries
+    → Use orthogonal polynomials to reduce collinearity
+  
+  Spline regression (piecewise polynomial):
+    y = β₀ + β₁x + β₂(x-k₁)₊² + β₃(x-k₂)₊² + ε
+    
+    where (u)₊ = max(u, 0) — truncated power basis
+    k₁, k₂ = knots (breakpoints)
+    
+    Natural cubic spline: linear beyond boundary knots
+    → This is EXACTLY how MG1 calibration tables are stored!
+      KFMIOP(N_ENG, RL_W) uses cubic spline interpolation
+      between breakpoints.
+  
+  Cross-validation for knot selection:
+    - K-fold CV: split data into K folds
+    - Train on K-1 folds, validate on 1 fold
+    - Choose number of knots that minimizes CV error
+    - Typical K = 5 or 10 for calibration data</code></pre></div>
+
+<h3>Ridge &amp; LASSO — Regularized Regression</h3>
+
+<div class="code-block"><pre><code>  When calibration has many correlated variables:
+  
+  Ridge regression:
+    β̂ = argmin ‖y - Xβ‖² + λ‖β‖₂²
+    
+    Shrinks all coefficients toward zero (but never to zero)
+    λ large → more shrinkage (bias ↑, variance ↓)
+    λ small → OLS solution
+    Use: when many predictors, all potentially relevant
+  
+  LASSO regression:
+    β̂ = argmin ‖y - Xβ‖² + λ‖β‖₁
+    
+    Shrinks some coefficients EXACTLY to zero
+    → Automatic variable selection!
+    Use: when you suspect many variables are irrelevant
+    → "Which of 50 sensor features predict misfire?"
+  
+  Elastic Net: λ₁‖β‖₁ + λ₂‖β‖₂²
+    Best of both worlds: selects groups + shrinks
+  
+  λ selection: cross-validation. Pick λ with minimum CV error.
+  One standard error rule: pick simplest model within 1 SE
+  of minimum → sparsest model with statistically similar performance.</code></pre></div>
+
+<h2>93.8 Bayesian Inference</h2>
+
+<h3>Bayesian vs. Frequentist — Practical Difference</h3>
+
+<div class="code-block"><pre><code>  Frequentist: parameters are FIXED (unknown constants)
+    P(data | parameter) — probability of data given parameter
+    → "What is the probability of seeing this data if the
+       true BSFC is 245 g/kWh?"
+  
+  Bayesian: parameters are RANDOM (uncertain quantities)
+    P(parameter | data) ∝ P(data | parameter) × P(parameter)
+    → "Given these dyno measurements, what is the probability
+       distribution of the true BSFC?"
+  
+  The Bayesian approach naturally incorporates prior knowledge:
+    "Every engine of this type has BSFC between 230-260"
+    → Prior: BSFC ~ N(245, 7.5²)
+    → After 5 measurements: posterior narrows to N(243, 2.5²)
+  
+  Prior distributions in calibration:
+    Non-informative: uniform or Jeffreys prior
+      → "I know nothing about this parameter"
+    Weakly informative: wide normal
+      → "BSFC is probably around 250 ± 30"
+    Informative: narrow normal
+      → "Same hardware, last program: BSFC = 244 ± 3"
+      → Use with caution: may bias results!</code></pre></div>
+
+<h3>Bayesian Updating — Sequential Calibration</h3>
+
+<div class="code-block"><pre><code>  As new dyno data arrives, update the posterior:
+  
+  Posterior_{k} ∝ Likelihood(data_k) × Posterior_{k-1}
+  
+  Start:  Prior(BSFC) = N(250, 10²)
+  Run 1:  data = 248 → Posterior₁ = N(249, 5²)
+  Run 2:  data = 246 → Posterior₂ = N(247.5, 4²)
+  Run 3:  data = 247 → Posterior₃ = N(247.3, 3.5²)
+  
+  After each run, uncertainty decreases.
+  Can STOP when posterior variance is small enough
+  → "Adaptive experiment design": keep running until
+    precision target is met. Saves dyno time.
+  
+  Conjugate priors (prior and posterior same family):
+    Normal data, normal prior → normal posterior
+    Binomial data, beta prior → beta posterior
+    Poisson data, gamma prior → gamma posterior
+    → Analytical update formulas — no MCMC needed!</code></pre></div>
+
+<h2>93.9 Design of Experiments (DoE) — Statistical Foundations</h2>
+
+<h3>Factorial Designs</h3>
+
+<div class="code-block"><pre><code>  Full factorial: test all combinations of all factor levels.
+    3 factors × 2 levels = 2³ = 8 runs
+  
+  2^k factorial effects:
+    Main effect of A: ȳ_{A+} - ȳ_{A-}
+    Interaction AB: (ȳ_{AB+} - ȳ_{AB-}) - (ȳ_{A+} - ȳ_{A-})
+    
+  Fractional factorial: test a SUBSET.
+    2^{k-p} design: test fraction 1/2^p of full factorial.
+  
+  Example — 5 factors, 16 runs vs 32 runs:
+    Full factorial: 2⁵ = 32 runs
+    Half-fraction: 2^{5-1} = 16 runs (resolution V)
+    → Main effects and 2-way interactions are clear
+    → 3-way+ interactions are aliased (confounded)
+  
+  Aliasing: when two effects cannot be distinguished.
+    If AB = CD in a fractional design, you cannot tell
+    whether the effect is from AB or CD.
+    Resolution III: main effects aliased with 2-way (BAD)
+    Resolution IV: no main effect aliased, 2-way aliased
+    Resolution V: main effects and 2-way are clear
+    → For calibration: Resolution V minimum.
+      Resolution III only for screening.</code></pre></div>
+
+<h3>Response Surface Methodology (RSM)</h3>
+
+<div class="code-block"><pre><code>  Central Composite Design (CCD):
+    - 2^k factorial points (corners of cube)
+    - 2k axial points (star points)
+    - n_c center points (replicates)
+    Total runs: 2^k + 2k + n_c
+  
+  For k=3: 8 + 6 + 6 = 20 runs
+  Fits quadratic model: y = β₀ + Σβᵢxᵢ + Σβᵢᵢxᵢ² + ΣΣβᵢⱼxᵢxⱼ
+  
+  Box-Behnken Design:
+    - All points on edges (no corners)
+    - Fewer runs than CCD for same k
+    For k=3: 15 runs (vs 20 for CCD)
+    → Good when corner points are extreme/unsafe
+    → Common in calibration: extreme spark + extreme
+      lambda = misfire. Box-Behnken avoids this.
+  
+  ANOVA for RSM:
+    Lack-of-fit test: compares model error to pure error
+    (from center point replicates).
+    Significant lack-of-fit → model is inadequate →
+    need higher order terms or transformation.</code></pre></div>
+
+<h2>93.10 Measurement System Analysis (MSA)</h2>
+
+<h3>Gauge R&amp;R (Repeatability &amp; Reproducibility)</h3>
+
+<div class="code-block"><pre><code>  Total measurement variation = Part-to-part + Gauge variation
+  
+  Gauge variation = Repeatability (same operator, same setup)
+                    + Reproducibility (different operators/days)
+  
+  %GR&R = √(σ²_gauge) / √(σ²_total) × 100%
+  
+  Acceptance criteria:
+    %GR&R &lt; 10%: excellent (acceptable for calibration)
+    10-30%: conditionally acceptable
+    &gt; 30%: measurement system needs improvement
+  
+  Calibration context — dyno torque measurement:
+    Repeatability: run same torque point 10 times
+    Reproducibility: different shift, different engineer
+    → If dyno GR&R > 10%, your torque model can never
+      be more accurate than ± x% regardless of calibration effort!
+  
+  Number of distinct categories (ndc):
+    ndc = √(2) × σ_part / σ_gauge
+    ndc ≥ 5: measurement system can distinguish parts
+    ndc &lt; 2: measurement is useless for production control</code></pre></div>
+
+<h2>93.11 Process Capability — Production Variation</h2>
+
+<div class="code-block"><pre><code>  Cp = (USL - LSL) / (6 × σ)
+    Measures potential capability (ignores centering)
+    Cp ≥ 1.33: capable process (8σ between specs)
+    Cp ≥ 1.67: good (10σ)
+    Cp &lt; 1.0: not capable (process variation > spec width)
+  
+  Cpk = min((USL - μ)/(3σ), (μ - LSL)/(3σ))
+    Measures actual capability (accounts for centering)
+    Cpk ≤ Cp: always (off-center reduces Cpk)
+    Cpk &lt; 1.33: process needs centering or variation reduction
+  
+  Calibration example — lambda control:
+    Spec: λ ∈ [0.98, 1.02] (LSL=0.98, USL=1.02)
+    Measured: μ = 1.005, σ = 0.005
+    Cp = (1.02-0.98)/(6×0.005) = 0.04/0.03 = 1.33
+    Cpk = min((1.02-1.005)/(3×0.005), (1.005-0.98)/(3×0.005))
+        = min(1.0, 1.67) = 1.0
+    → Process variation is acceptable (Cp=1.33) but off-center
+      (Cpk=1.0). Center lambda target to improve.</code></pre></div>
+
+<h2>93.12 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Distributions tell you what to expect</strong> — normal for averages, t for small samples, F for ANOVA, Weibull for reliability. Know which distribution applies to your calibration problem.</li>
+<li><strong>CLT is why normality works</strong> — averages of 30+ measurements are approximately normal regardless of raw distribution. But extreme values (peak knock, max NOx) are not averages — use extreme value theory.</li>
+<li><strong>Hypothesis tests compare calibrations rigorously</strong> — t-test for two calibrations, ANOVA for multiple. Always report p-value and effect size (not just "Cal A is better").</li>
+<li><strong>ANOVA reveals interactions</strong> — if spark × lambda interaction is significant, you must calibrate them jointly. If not, sequential calibration saves 50% dyno time.</li>
+<li><strong>Regression diagnostics matter more than R²</strong> — always check residuals, Q-Q plots, Cook's distance. A high R² with bad residuals means a misleading model.</li>
+<li><strong>Bayesian methods incorporate prior knowledge</strong> — conjugate priors let you update calibration estimates sequentially as data arrives. Stop when posterior precision is sufficient.</li>
+<li><strong>DoE statistical power depends on design</strong> — use Resolution V or higher for calibration. Central Composite and Box-Behnken designs fit quadratic models with minimum runs.</li>
+<li><strong>GR&R determines the ceiling on calibration accuracy</strong> — if the dyno measurement system has 3% error, no calibration can achieve better than ±3% tolerance. Fix measurement before calibration.</li>
+</ul>
+</div>
+</div>

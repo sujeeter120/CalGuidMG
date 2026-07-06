@@ -1,0 +1,92 @@
+<div class="chapter" data-chapter="4">
+<h1 id="ch04" data-chapter="4" class="chapter-heading">4. Calibration Toolchain: INCA 7, A2L, MDX, DAMOS</h1>
+<p>The MG1 calibration toolchain builds on the same ETAS INCA foundation as MED17 but introduces significant changes in file formats (MDX/A2L), workspace management, and parameter navigation.</p>
+<h2>4.1 ETAS INCA 7.x</h2>
+<p><strong>Version requirement: </strong>INCA 7.x is required for MG1. INCA 6.x does not support MDX format or MG1-specific function navigation.</p>
+<p><strong>Workspace structure: </strong>Workspace hierarchy: Workspace (.wsp) -&gt; Experiment (.exp) -&gt; Database (.db) -&gt; Dataset (.cdf). Multiple datasets can be compared within one experiment.</p>
+<p><strong>Function navigation: </strong>MG1 parameters are organized by function groups (VECM, TQMG, ACHC, etc.) in the Workspace Explorer, not by flat parameter list as in MED17.</p>
+<p><strong>Online protocol: </strong>Online calibration via XCP/CCP on CAN FD or Ethernet. Supports synchronous multi-core calibration for AURIX-based MG1 variants.</p>
+<p><strong>MIP integration: </strong>INCA-MIP (Model-In-the-Loop) for integration with MATLAB/Simulink models of MG1 functions. Essential for model-based calibration workflow.</p>
+<p><strong>INCA-FLOW: </strong>INCA-FLOW for automated calibration workflows and test sequences. Used for production calibration validation.</p>
+<h2>4.2 A2L File (ASAM MCD-2 MC)</h2>
+<p><strong>Purpose: </strong>The A2L file describes all calibration parameters: memory addresses, data types, conversion formulas, axis definitions, and function attribution.</p>
+<p><strong>File size: </strong>MG1 A2L files are typically 5-15 MB (vs 2-5 MB for MED17) due to additional function metadata and SWC descriptions.</p>
+<p><strong>Organization: </strong>Parameters are organized by function group (SWC), not alphabetically or by map type. A2L includes COMPU-METHOD, AXIS_DESCR, and FUNCTION references.</p>
+<p><strong>Parsing tools: </strong>A2L parsing tools: INCA (native), WinOLS (with A2L support via DAMOS), ECU-Hacker, Python pyA2L library, TOC+ for third-party editing.</p>
+<h2>4.3 MDX Format (ASAM MCD-3)</h2>
+<p>MDX (Measurement Data Exchange) is the ASAM MCD-3 format for documenting ECU function software. It is complementary to A2L, not a replacement.</p>
+<p><strong>MDX content: </strong>MDX contains: function structure hierarchy, SWC interfaces, runnable entities, parameter-to-SWC mapping, data types, and compu-methods.</p>
+<p><strong>INCA integration: </strong>INCA uses MDX for Workspace Explorer function tree, experiment layout generation, and parameter search by function name.</p>
+<p><strong>EHANDBOOK: </strong>ETAS EHANDBOOK is the primary viewer for MDX-based function documentation. Provides navigation from function to parameter to A2L definition.</p>
+<p><strong>Availability: </strong>For MG1 calibration, always request the full A2L + MDX package from the OEM or support engineering team.</p>
+<h2>4.4 Third-Party &amp; Aftermarket Tools</h2>
+<div class="table-wrap"><table><tr><th>Tool</th><th>Purpose</th><th>MG1 Support</th><th>Notes</th></tr>
+<tr><td>WinOLS</td><td>Map editing with visual overlay</td><td>Partial (DAMOS maps only)</td><td>Cannot edit MG1-specific function parameters. Good for 2D/3D map visualization.</td></tr>
+<tr><td>ECM Titanium</td><td>Calibration editing (Alientech)</td><td>Limited, evolving</td><td>Supports some MG1 maps via DAMOS definitions. INCA recommended for full access.</td></tr>
+<tr><td>KESSv3 / KESS3</td><td>ECU read/write via OBD</td><td>Good (OBD VR for locked ECUs)</td><td>Primary tool for calibration access. Supports CVN restoration.</td></tr>
+<tr><td>Scanmatik SM2 + BitBox</td><td>Bench read/write for unlocked ECUs</td><td>Good (unlocked ECUs only)</td><td>Pre-2020 ECUs only. Post-2020 locked ECUs require physical opening.</td></tr>
+<tr><td>CANape (Vector)</td><td>Alternative calibration tool</td><td>Limited MDX support</td><td>Some OEMs use CANape instead of INCA. Verify A2L compatibility.</td></tr>
+<tr><td>Python (pyA2L)</td><td>A2L parsing and analysis</td><td>Full (with pyA2L library)</td><td>Useful for batch parameter analysis, cross-referencing, and documentation generation.</td></tr></table></div>
+<h2>4.5 A2L Parsing with Python (pyA2L)</h2>
+<p>The pyA2L library enables programmatic analysis of MG1 A2L files. This is essential for batch parameter analysis, cross-referencing, and documentation generation. Below is a practical example for extracting MG1 parameters from an A2L file:</p>
+<div class="code-block"><pre><code>  import pyA2L
+  # Load MG1 A2L file (typical size: 5-15 MB)
+  a2l = pyA2L.A2LFile("MG1CS011_004.a2l")
+  a2l.parse()
+  # Extract all MAP type parameters (2D/3D tables)
+  maps = [c for c in a2l.characteristics if c.type == "MAP"]
+  print(f"Total 2D/3D maps: {len(maps)}")
+  # Find all parameters in the VECM function group
+  vecm_params = [c for c in a2l.characteristics
+                 if "VECM" in c.function or "VECM" in c.description]
+  for p in vecm_params:
+      print(f"{p.name:20s} | {p.type:5s} | addr=0x{p.address:06X}"
+            f" | {p.axis_descr[0].axis_type if p.axis_descr else 'N/A':10s}")
+  # Export parameter list for documentation
+  import csv
+  with open("MG1_parameter_catalog.csv", "w", newline="") as f:
+      w = csv.writer(f)
+      w.writerow(["Name", "Type", "Address", "Group", "Unit"])
+      for c in a2l.characteristics:
+          w.writerow([c.name, c.type, hex(c.address),
+                      c.function or "N/A", c.unit or "N/A"])
+  # Verify KFMIOP and KFMIOP_MON are identical
+  kfmiop = a2l.get_characteristic("KFMIOP")
+  kfmiop_mon = a2l.get_characteristic("KFMIOP_MON")
+  if kfmiop and kfmiop_mon:
+      if kfmiop.data == kfmiop_mon.data:
+          print("OK: KFMIOP == KFMIOP_MON")
+      else:
+          print("WARNING: KFMIOP and KFMIOP_MON differ!")</code></pre></div>
+<div class="note-box"><em>NOTE: For large MG1 A2L files (&gt; 10 MB), pyA2L parsing may take 30-60 seconds. Use selective parsing (only CHARACTERISTIC sections, skip MEASUREMENT sections) to speed up analysis. The A2L file shipped with the ECU project always contains the full parameter catalog. Always check the NOT_CALIBRATABLE flag before assuming a parameter is accessible in your variant. <span class="cal-note"><strong>NOT_CALIBRATABLE flag:</strong> always check this before assuming you can edit a parameter — many MG1 parameters are read-only in certain variants</span></em></div>
+<h2>4.6 MDX / A2L / ECU Memory Relationship</h2>
+<p>Understanding the relationship between MDX, A2L, and ECU memory is critical for navigating the MG1 calibration toolchain. These three artifacts describe different views of the same system:</p>
+<div class="code-block"><pre><code>  MDX (ASAM MCD-3)      A2L (ASAM MCD-2 MC)     ECU Memory
+  =================     ====================     ==========
+  Function tree          Parameter catalog       Flash layout
+    |                       |                       |
+    v                       v                       v
+  VECM                   CHARACTERISTIC          0x801000
+    |- Torque Model      KFMIOP    MAP           Float32[20][10]
+    |  |- KFMIOP         KFMIRL    MAP           Float32[20][10]
+    |  |- MDNORM         MDNORM    VALUE         Float32
+    |- Ignition Eff.     KFZWOP    MAP           Float32[20][10]
+    |  |- ETAZW          ETAZW     MAP           Float32[20][10]
+    `- Lambda Eff.       ETALAM    MAP           Float32[20][10]
+  Navigation in INCA Workspace Explorer:
+    MDX function tree  -----&gt;  A2L CHARACTERISTIC  -----&gt;  ECU memory address
+    (click VECM)              (shows KFMIOP)              (read/write via XCP)
+  This three-layer architecture means:
+    1. MDX provides the function-oriented view (what the engineer needs)
+    2. A2L provides the parameter catalog (what the tool needs)
+    3. ECU memory is the physical storage (what the hardware needs)
+  All three must be consistent. A mismatch between MDX and A2L causes
+  INCA navigation errors. A mismatch between A2L and ECU memory causes
+  incorrect parameter values or undefined behavior.</code></pre></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>INCA 7 required:</strong> INCA 6.x does not support MG1 A2L/MDX formats — upgrade is mandatory.</li>
+<li><strong>MDX is essential:</strong> MDX provides INCA function tree navigation — always request the full A2L+MDX package.</li>
+<li><strong>NOT_CALIBRATABLE:</strong> Check this flag in the A2L before assuming a parameter is editable in your variant.</li>
+<li><strong>Three-layer consistency:</strong> MDX, A2L, and ECU memory must all agree — mismatches cause tool errors or incorrect values.</li>
+</ul></div>
+</div>

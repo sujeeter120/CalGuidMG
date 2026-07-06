@@ -1,0 +1,375 @@
+<div class="chapter" data-chapter="97">
+<h1 id="ch97" data-chapter="97" class="chapter-heading">97. Unsupervised Learning &amp; Dimensionality Reduction</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Unsupervised learning finds structure in unlabeled calibration data — patterns, clusters, outliers, and latent factors — without pre-defined targets. This chapter covers: dimensionality reduction (PCA, t-SNE, UMAP, autoencoders), clustering (k-means, DBSCAN, hierarchical, Gaussian mixture models), anomaly detection (isolation forest, LOF, one-class SVM), and association rules. Each method is linked to calibration tasks: reducing DoE dimensionality, identifying driving patterns, detecting sensor faults, and discovering unknown engine operating regimes.</div>
+
+<h2>97.1 Why Unsupervised Learning in Calibration?</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Task</th><th>Unsupervised Method</th><th>Calibration Application</th></tr>
+<tr><td>Reduce dimensionality</td><td>PCA, t-SNE, UMAP, Autoencoder</td><td>Compress 20 correlated engine parameters into 5 independent latent variables for efficient DoE.</td></tr>
+<tr><td>Discover operating regimes</td><td>k-means, GMM, HDBSCAN</td><td>Identify distinct driving patterns (city, highway, sport) from fleet data. Calibrate per regime.</td></tr>
+<tr><td>Detect sensor faults</td><td>Isolation Forest, LOF, OCSVM</td><td>Flag abnormal sensor readings before they corrupt calibration models.</td></tr>
+<tr><td>Find engine signatures</td><td>NMF, ICA</td><td>Separate combustion sources (knock, normal burn, misfire) from in-cylinder pressure signal.</td></tr>
+<tr><td>Discover calibration patterns</td><td>Association rules</td><td>"When spark &gt; 30° AND lambda &lt; 0.9 → knock risk high" — automatic rule extraction.</td></tr>
+</table></div>
+
+<h2>97.2 Principal Component Analysis (PCA)</h2>
+
+<h3>Mathematical Foundation</h3>
+
+<div class="code-block"><pre><code>  PCA finds orthogonal directions of maximum variance in data.
+  
+  Given data matrix X (n_samples × p_features):
+    1. Center: X_c = X - μ (subtract mean of each feature)
+    2. Covariance: Σ = (1/n) × X_cᵀ × X_c
+    3. Eigen decomposition: Σ × v = λ × v
+  
+    eigenvector v₁: direction of maximum variance (PC1)
+    eigenvalue λ₁: variance explained by PC1
+    v₂: second direction, orthogonal to v₁ (PC2)
+    
+    The eigenvectors are the PRINCIPAL COMPONENTS.
+    The eigenvalues tell how much variance each captures.
+  
+  Projection: Z = X_c × V_k  (reduce to k dimensions)
+    Z = PCA scores (the data in reduced space)
+    V_k = first k principal components (loading matrix)
+    
+  Variance explained ratio:
+    R²_k = Σ_{i=1}^{k} λ_i / Σ_{i=1}^{p} λ_i
+    → How much of total variance is captured by k components</code></pre></div>
+
+<h3>PCA for Calibration — Practical Use</h3>
+
+<div class="code-block"><pre><code>  Example — EGR DoE dimensionality reduction:
+  
+  20 correlated EGR system parameters:
+    [EGR_valve_pos, EGR_cooler_temp, EGR_delta_P, 
+     intake_temp, MAP_change, NOx_sensor, lambda,
+     exhaust_temp, EGR_flow, ...]
+  
+  PCA result:
+    PC1 (45% variance): "EGR flow intensity" — combines valve pos,
+      delta_P, flow rate (all measure EGR amount)
+    PC2 (25% variance): "Thermal state" — combines cooler temp,
+      intake temp, exhaust temp
+    PC3 (15% variance): "Combustion effect" — combines NOx, lambda
+    PC4+ (15% variance): noise (discard)
+    
+  → Reduce from 20 to 3 independent factors for DoE.
+  → Design space-filling DoE on PC1-PC3 instead of raw params.
+  → 3-factor DoE needs 15-20 runs instead of 50+ for 20 factors.
+  → Dyno time savings: 60-70%.
+  
+  Important: PCA components are LINEAR combinations of original
+  features. If relationships are nonlinear, use Kernel PCA or
+  autoencoder instead.</code></pre></div>
+
+<h3>PCA for Anomaly Detection</h3>
+
+<div class="code-block"><pre><code>  Q-residual (squared prediction error):
+    SPE = ‖x - x̂‖² = ‖x - x × V_k × V_kᵀ‖²
+    
+    A high Q-residual means the new sample does not fit the
+    PCA model — it's ANOMALOUS.
+  
+  T² statistic (Hotelling's):
+    T² = zᵀ × Λ⁻¹ × z  (Mahalanobis distance in PC space)
+    
+    A high T² means the sample is extreme IN the model
+    (unusual but follows normal patterns).
+  
+  Calibration use:
+    - Real-time sensor validation: compute Q-residual on
+      new measurement. If Q > threshold → sensor fault.
+    - Fleet monitoring: identify vehicles with abnormal
+      emission signatures (T² + Q plot).
+    - Dyno data quality: flag measurement runs with
+      unusual sensor combinations.</code></pre></div>
+
+<h2>97.3 t-SNE &amp; UMAP — Visualization of High-D Data</h2>
+
+<h3>t-SNE (t-distributed Stochastic Neighbor Embedding)</h3>
+
+<div class="code-block"><pre><code>  t-SNE projects high-dimensional data to 2D or 3D for
+  visualization while preserving LOCAL structure.
+  
+  Algorithm intuition:
+    1. Compute pairwise similarities in high-D space
+       (Gaussian kernel: nearby points have high similarity)
+    2. Randomly initialize points in 2D
+    3. Move 2D points to make their pairwise similarities
+       match the high-D similarities (minimize KL divergence)
+  
+  Key hyperparameters:
+    perplexity: balances local vs. global structure (5-50)
+      Low perplexity: focuses on very local structure (small clusters)
+      High perplexity: captures global structure
+      Rule: perplexity = 30 (default), adjust if clusters look forced
+    learning_rate: step size (100-1000)
+      Too low: points are "stuck" in a tight cluster
+      Too high: points look like a uniform cloud
+    n_iter: iterations (250-5000). More = better, slower.
+  
+  Calibration use — fleet data exploration:
+    - Plot fleet vehicles in 2D t-SNE space
+    - Each point = one vehicle's emission signature
+    - Clusters = vehicle families (same engine, same calibration)
+    - Outliers = vehicles with faults or tampered calibrations
+  
+  LIMITATION: t-SNE is stochastic — different runs give different
+  visualizations. Perplexity choice strongly affects results.
+  t-SNE preserves LOCAL structure well but GLOBAL structure poorly.
+  → Cluster sizes in t-SNE plot are NOT meaningful.</code></pre></div>
+
+<h3>UMAP (Uniform Manifold Approximation and Projection)</h3>
+
+<div class="code-block"><pre><code>  UMAP is faster and better than t-SNE for most calibration data:
+  
+  Advantages:
+    - Faster (O(N log N) vs O(N²) for t-SNE)
+    - Better global structure preservation
+    - Deterministic (same result each run)
+    - Handles larger datasets (100k+ points vs t-SNE's 10k limit)
+  
+  Hyperparameters:
+    n_neighbors: local neighborhood size (2-200)
+      Low: focuses on fine structure (small clusters)
+      High: captures global manifold
+    min_dist: minimum distance between points in 2D (0-1)
+      Low: tightly packed clusters
+      High: more spread out
+  
+  Calibration use:
+    - Visualize 50-dimensional engine operating space in 2D
+    - Identify natural operating regimes for calibration
+    - Verify that DoE covers the full operating space
+    - Detect calibration drift over engine lifetime</code></pre></div>
+
+<h2>97.4 Clustering — Finding Natural Groups in Data</h2>
+
+<h3>k-Means Clustering</h3>
+
+<div class="code-block"><pre><code>  Partition n points into k clusters, each point belongs to the
+  cluster with the nearest mean.
+  
+  Algorithm:
+    1. Initialize k cluster centers (random or k-means++)
+    2. Assign each point to nearest center
+    3. Recompute centers as mean of assigned points
+    4. Repeat steps 2-3 until convergence
+  
+  k-means++ initialization:
+    - Choose first center randomly
+    - Each subsequent center: probability ∝ distance² from closest center
+    - More robust than random initialization
+  
+  Choosing k:
+    Elbow method: plot inertia (within-cluster sum of squares) vs. k
+      → Look for "elbow" — diminishing returns beyond this k
+    Silhouette score: s(i) = (b(i)-a(i))/max(a(i),b(i))
+      a(i) = mean distance to points in same cluster
+      b(i) = mean distance to points in nearest other cluster
+      → s ∈ [-1, 1]. Higher = better separated clusters
+      → Average silhouette > 0.5: reasonable clustering
+  
+  Calibration — driving regime identification:
+    Fleet data: [avg_speed, avg_accel, idle_time%, engine_load,
+                 coolant_temp, catalyst_temp]
+    k-means with k=4 identifies:
+      Cluster 1: "City driving" — low speed, frequent stops
+      Cluster 2: "Highway" — high speed, steady load
+      Cluster 3: "Sport" — high acceleration, high load
+      Cluster 4: "Cold start" — low coolant temp, high cat heating
+    → Calibrate per regime, apply in production based on cluster ID</code></pre></div>
+
+<h3>DBSCAN — Density-Based Clustering</h3>
+
+<div class="code-block"><pre><code>  DBSCAN finds clusters as dense regions separated by sparse regions.
+  No need to specify k! Automatically finds number of clusters.
+  
+  Parameters:
+    eps (ε): maximum distance between two points to be neighbors
+      Too small: many points labeled as noise (no clusters)
+      Too large: all points in one cluster
+    min_samples: minimum points to form a dense region (default: 5)
+      Higher = more points required = fewer, larger clusters
+  
+  Point types:
+    Core point: ≥ min_samples neighbors within ε
+    Border point: &lt; min_samples neighbors, but neighbor of core
+    Noise point: not reachable from any core point
+  
+  Advantages over k-means:
+    - Finds ARBITRARILY SHAPED clusters (not just spherical)
+    - Identifies outliers as noise points
+    - No need to specify number of clusters
+    - Robust to outliers
+  
+  Calibration — sensor fault detection:
+    - Features: [MAF, MAP, RPM, throttle, lambda]
+    - Normal operation: dense clusters (one per operating regime)
+    - Sensor faults: isolated points labeled as noise
+    - DBSCAN naturally separates normal from fault without training!</code></pre></div>
+
+<h3>Gaussian Mixture Models (GMM)</h3>
+
+<div class="code-block"><pre><code>  GMM models data as a weighted sum of k Gaussian distributions.
+  Unlike k-means (hard assignment), GMM gives SOFT assignment —
+  probability of belonging to each cluster.
+  
+  P(x) = Σ_{i=1}^{k} π_i × N(x | μ_i, Σ_i)
+  
+  π_i: mixing coefficient (Σπ_i = 1)
+  μ_i: mean of cluster i
+  Σ_i: covariance of cluster i (captures cluster shape and orientation)
+  
+  EM algorithm (Expectation-Maximization):
+    E-step: compute probability of each point belonging to each cluster
+    M-step: update μ_i, Σ_i, π_i using weighted maximum likelihood
+    Repeat until convergence
+  
+  Covariance types:
+    'full': each cluster has its own covariance (most flexible)
+    'tied': all clusters share same covariance
+    'diag': diagonal covariance (features independent within cluster)
+    'spherical': isotropic (round clusters, like k-means)
+  
+  Calibration use:
+    - Probabilistic operating regime identification
+    - Each point assigned with confidence (not binary)
+    - Transition probabilities between regimes (Markov model)
+    → Better than k-means for overlapping regimes
+    → Higher computational cost</code></pre></div>
+
+<h2>97.5 Anomaly &amp; Outlier Detection</h2>
+
+<h3>Isolation Forest</h3>
+
+<div class="code-block"><pre><code>  Based on the principle: anomalies are FEW and DIFFERENT.
+  They are easier to isolate (fewer splits needed to separate them).
+  
+  Algorithm:
+    1. Build random forest of isolation trees
+    2. Each tree: randomly select feature, random split value
+    3. Measure path length to isolate each point
+    4. Anomaly score: shorter path = more likely anomalous
+  
+  Anomaly score:
+    s(x) = 2^(-E[h(x)] / c(n))
+    
+    E[h(x)] = average path length across all trees
+    c(n) = expected path length for n points (normalization)
+    s &gt; 0.5: potential anomaly
+    s → 1.0: definite anomaly
+    s &lt; 0.5: normal point
+  
+  Hyperparameters:
+    n_estimators: number of trees (100-200)
+    contamination: expected proportion of anomalies (auto or 0.1)
+    max_samples: samples per tree (256 or auto)
+  
+  Calibration advantages:
+    - Linear time complexity (O(N)) — fast on large data
+    - No distance computation (works in high dimensions)
+    - Unsupervised — no labeled anomalies needed!
+  
+  Calibration — dyno data quality:
+    - Run Isolation Forest on each dyno measurement session
+    - Flag anomalous runs: sensor glitches, misfueling,
+      environmental outliers
+    - Remove flagged points before training calibration models
+    → Typically identifies 1-5% of dyno points as outliers</code></pre></div>
+
+<h3>Local Outlier Factor (LOF)</h3>
+
+<div class="code-block"><pre><code>  LOF measures LOCAL density deviation:
+  - Normal points: similar density to neighbors
+  - Anomalies: significantly lower density than neighbors
+  
+  Local reachability density (lrd):
+    lrd(p) = 1 / (Σ reach-dist(p, o) / k)
+    
+    reach-dist(p, o) = max(k-distance(o), dist(p, o))
+    k-distance(o) = distance to k-th nearest neighbor
+  
+  LOF score:
+    LOF(p) = avg(lrd(o) / lrd(p)) for o in k neighbors of p
+    
+    LOF ≈ 1: point has similar density to neighbors (normal)
+    LOF &gt; 1: point is less dense than neighbors (anomaly)
+    LOF &lt; 1: point is more dense (in a very tight cluster)
+  
+  Calibration — fleet anomaly detection:
+    - Each vehicle's emission data is a point
+    - LOF identifies vehicles with unusual emission patterns
+    - Unlike Isolation Forest: LOF works when anomalies appear
+      in clusters (e.g., one fleet of 10 vehicles all have
+      the same fault — they are anomalous as a group)</code></pre></div>
+
+<h3>One-Class SVM</h3>
+
+<div class="code-block"><pre><code>  One-Class SVM learns a boundary around normal data points.
+  New points outside the boundary are anomalies.
+  
+  Separate data from origin with maximum margin:
+    minimize  ½‖w‖² + (1/νn) × Σ ξ_i - ρ
+    subject to wᵀφ(x_i) ≥ ρ - ξ_i
+    
+    ν (nu): upper bound on training anomalies (0-1)
+      ν = 0.1: expect ~10% of training data to be anomalies
+      ν = 0.01: very tight boundary (conservative)
+    γ (gamma): RBF kernel width (like SVR)
+      Small γ: smooth boundary, more tolerance
+      Large γ: tight boundary, follows data closely
+  
+  Calibration use:
+    - Learn "normal engine behavior" from production data
+    - Flag vehicles that deviate from normal emission signature
+    - Requires only normal data for training (no fault data needed!)
+    - Sensitive to kernel choice and ν</code></pre></div>
+
+<h2>97.6 Non-Negative Matrix Factorization (NMF)</h2>
+
+<div class="code-block"><pre><code>  NMF factorizes X into W × H, with ALL values non-negative.
+  X ≈ W × H    where X, W, H ≥ 0
+  
+  Unlike PCA (which allows positive/negative loadings),
+  NMF produces parts-based representations — additive components.
+  
+  For in-cylinder pressure analysis:
+    X (n_cycles × n_crank_angles): pressure traces
+    W (n_cycles × k): activation coefficients
+    H (k × n_crank_angles): basis pressure shapes
+    
+    Each pressure trace = weighted sum of k basis shapes:
+      Basis 1: "Normal combustion" (smooth, centered at 10° ATDC)
+      Basis 2: "Knock" (high-frequency oscillations)
+      Basis 3: "Misfire" (no pressure rise, peak at TDC)
+      Basis 4: "Late burn" (peak shifted to 30° ATDC)
+    
+    → NMF separates different combustion phenomena without labels!
+    → Monitoring W coefficients = real-time combustion mode detection
+  
+  Calibration use:
+    - Combustion mode separation (normal vs. knock vs. misfire)
+    - Fuel injection pattern decomposition
+    - Emission source apportionment (which cylinder causes high NOx)</code></pre></div>
+
+<h2>97.7 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>PCA is the first tool for dimensionality reduction</strong> — finds linear combinations of maximum variance. Use variance explained ratio to decide how many components to keep. Reduces DoE dimension by 60-70%.</li>
+<li><strong>t-SNE and UMAP visualize high-D data</strong> — UMAP is faster, deterministic, and preserves global structure better than t-SNE. Both are for exploration, not feature extraction.</li>
+<li><strong>k-means is simple but limited to spherical clusters</strong> — use silhouette score to choose k. For arbitrarily shaped clusters or overlapping regimes, use DBSCAN or GMM instead.</li>
+<li><strong>DBSCAN naturally identifies outliers as noise</strong> — no need to specify k. Great for sensor fault detection. eps and min_samples must be tuned per application.</li>
+<li><strong>Isolation Forest is the fastest and most practical anomaly detector</strong> — linear time, no distance computation, works in high dimensions. Use for dyno data quality screening.</li>
+<li><strong>NMF decomposes signals into additive parts</strong> — non-negativity constraint produces interpretable components. Use for in-cylinder pressure analysis and combustion mode separation.</li>
+<li><strong>LOF detects cluster-shaped anomalies</strong> — when groups of points are anomalous together, LOF outperforms Isolation Forest. Use for fleet-level anomaly detection.</li>
+<li><strong>One-Class SVM requires only normal data</strong> — learn the boundary of normal engine behavior and flag deviations. Sensitive to ν and kernel choice.</li>
+</ul>
+</div>
+</div>

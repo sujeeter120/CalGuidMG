@@ -1,0 +1,41 @@
+<div class="chapter" data-chapter="13">
+<h1 id="ch13" data-chapter="13" class="chapter-heading">13. OBD &amp; Diagnostic Systems in MG1</h1>
+<p>MG1 OBD builds on the MED17 OBD framework with enhanced monitors, additional safety-related diagnostics, and MG1-specific monitoring of the model-based torque architecture. OBD calibration represents 30-40% of total MG1 calibration effort.</p>
+<h2>13.1 MG1 OBD Monitor Groups</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>MG1-Specific Changes from MED17</th><th>Calibration Impact</th></tr>
+<tr><td>Misfire detection</td><td>Enhanced crankshaft speed fluctuation analysis with multi-core processing. MG1 adds structure-borne sensor fusion for improved detection at low RPM.</td><td>KFMIS_DOGS, KFMIS_DOGR thresholds. Rough road detection must handle AURIX multi-core timing.</td></tr>
+<tr><td>Fuel system monitor</td><td>Model-based fuel trim monitoring. Compares predicted vs actual lambda correction. Additional monitor for wall film model plausibility.</td><td>KFFUEL_STFT_LIMIT, KFFUEL_MODEL_DEV. Wall film model plausibility threshold.</td></tr>
+<tr><td>TWC efficiency</td><td>Oxygen storage capacity (OSC) method identical to MED17. MG1 adds catalyst temperature model plausibility check.</td><td>KFKAT_OSC_MIN, KFKAT_TEMP_MON. Model vs sensor temperature comparison threshold.</td></tr>
+<tr><td>O2 sensor monitoring</td><td>Added sensor aging model for UEGO. Compensates for sensor drift via model prediction, reducing false DTCs for aged sensors.</td><td>KFLAM_AGING parameters. Sensor response time threshold for MIL.</td></tr>
+<tr><td>Torque monitoring (NEW)</td><td>MG1-specific monitor: compares Path 1/2/3 torque calculations. Safety relevance: ASIL-D.</td><td>TQ_MON_THRESH, TQ_MON_TIMEOUT. Path discrepancy monitoring for torque model. <span class="cal-note"><strong>ASIL-D:</strong> Torque monitoring path validation is safety-critical and independently verified. Never modify TQ_MON_THRESH without cross-checking Path 1/2/3 discrepancies across the full operating range.</span></td></tr>
+<tr><td>Air charge model monitor (NEW)</td><td>MG1-specific: compares measured vs modeled cylinder charge. Detects air charge model degradation or sensor drift.</td><td>ACHC_MON_THRESH. RL_W vs measured air charge comparison.</td></tr>
+<tr><td>Boost system monitoring</td><td>Wastegate actuator plausibility, boost pressure rationality vs model. Additional compressor protection monitoring.</td><td>BOOS_MON_THRESH, LDR_MON_TIMEOUT. Boost deviation monitoring.</td></tr>
+<tr><td>Comprehensive component</td><td>Enhanced with AUTOSAR SWC-level fault detection. SWC status monitoring for each function group.</td><td>Per-SWC diagnostic enable. Expanded set of component monitors.</td></tr></table></div>
+<h2>13.2 OBD Calibration Workflow</h2>
+<p>The OBD calibration workflow for MG1 follows the Bosch standard process:</p>
+<p><strong>Requirements: </strong>Phase 1: Identify all applicable OBD regulations (Euro 6d/7, CARB LEV III, China 6b). Map to MG1-specific monitors.</p>
+<p><strong>Base calibration: </strong>Phase 2: Calibrate enabling conditions and thresholds for each monitor from component specification and dyno data. <span class="cal-note"><strong>FALSE DTCs:</strong> Enabling conditions that are too eager cause false DTCs; too conservative cause IUPR failure. Validate every enabling condition at worst-case production tolerance before release.</span></p>
+<p><strong>Defeat device test: </strong>Phase 3: Install known-fault components and verify DTC sets correctly. Document defeat device effectiveness.</p>
+<p><strong>False DTC avoidance: </strong>Phase 4: Test monitors on worst-case production parts at extreme conditions. Target: zero false DTCs in 1000+ hours of testing.</p>
+<p><strong>Monitor completion: </strong>Phase 5: Optimize enabling conditions for monitor completion within standard drive cycles (WLTC, FTP-75, RDE routes).</p>
+<p><strong>Durability validation: </strong>Phase 6: Validate with aged components (50k, 100k, 150k km equivalent). Verify monitor thresholds remain effective.</p>
+<div class="note-box"><em>NOTE: For a comprehensive deep dive on diagnostic calibration — including enabling condition optimization, IUPR calibration, monitor completion strategies, defeat device auditing, and MG1-specific diagnostic features — see Chapter 27 (Diagnostic Calibration Deep Dive). That chapter expands on the OBD framework introduced here with specific parameter tables and calibration procedures.</em></div>
+<h2>13.3 MG1-Specific DTC Categories</h2>
+<div class="table-wrap"><table><tr><th>DTC Category</th><th>Example Codes</th><th>Description</th></tr>
+<tr><td>P0000-P0099</td><td>P0011, P0016</td><td>Fuel and air metering, cam/crank correlation</td></tr>
+<tr><td>P0100-P0199</td><td>P0101, P0102, P0113</td><td>MAF, MAP, IAT sensor plausibility</td></tr>
+<tr><td>P0200-P0299</td><td>P0261, P0264, P0267</td><td>Injector circuit faults (per cylinder)</td></tr>
+<tr><td>P0300-P0399</td><td>P0300, P0301-P0306</td><td>Misfire detection (random, per cylinder)</td></tr>
+<tr><td>P0400-P0499</td><td>P0420, P0430</td><td>Catalyst efficiency, EGR system</td></tr>
+<tr><td>P0500-P0599</td><td>P0501, P0507</td><td>Idle speed, vehicle speed, cruise control</td></tr>
+<tr><td>P0600-P0699</td><td>P0601, P0606</td><td>ECU internal faults, torque monitoring path 1/2/3</td></tr>
+<tr><td>P1000-P1999</td><td>P112F, P11A8</td><td>Manufacturer-specific: MG1 monitoring model faults</td></tr>
+<tr><td>U0000-U0199</td><td>U0101, U0109</td><td>CAN bus, communication faults between SWCs</td></tr></table></div>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>See Ch27 for the comprehensive diagnostic calibration deep dive. See Ch32 for GPF-specific OBD monitors (soot load threshold, ΔP sensor rationality, regeneration system). Ch33 for TWC catalyst efficiency and OSC monitors. Ch34 for EGT sensor and model diagnostics. Ch35 for EGR flow, cooler efficiency, and condensation monitors. Ch36 for SCR DeNOx efficiency, NH₃ slip, and dosing system monitors.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>OBD is 30–40% of MG1 effort:</strong> Plan OBD calibration as a dedicated phase (8–12 weeks). Do not treat it as an afterthought — enabling condition optimization alone requires 500+ hours of false-DTC testing.</li>
+<li><strong>False DTC avoidance:</strong> Test every monitor threshold on worst-case production parts at extreme conditions. Target zero false DTCs. Statistical calibration (99.7% confidence) provides defensible thresholds for OBD review.</li>
+<li><strong>Torque monitoring (ASIL-D):</strong> MG1 adds Path 1/2/3 torque comparison — this is safety-critical and independently verified. Never modify TQ_MON_THRESH without cross-checking across the full operating range.</li>
+<li><strong>Monitor completion:</strong> Optimize enabling conditions so all monitors complete within WLTC. A monitor that cannot complete in a standard drive cycle will fail IUPR requirements at 150,000 km.</li>
+</ul></div>
+</div>

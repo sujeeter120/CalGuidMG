@@ -1,0 +1,79 @@
+<div class="chapter" data-chapter="75">
+<h1 id="ch75" data-chapter="75" class="chapter-heading">75. Domain Terminology &amp; Acronym Glossary</h1>
+
+<h2>75.1 Essential Acronyms</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Acronym</th><th>Full Form</th><th>Brief Description</th></tr>
+<tr><td>A2L</td><td>ASAP2 File</td><td>ECU description file format for calibration tools</td></tr>
+<tr><td>BS6</td><td>Bharat Stage 6</td><td>Indian emission standard equivalent to Euro 6</td></tr>
+<tr><td>BSFC</td><td>Brake Specific Fuel Consumption</td><td>Fuel consumption per unit power output (g/kWh)</td></tr>
+<tr><td>CAN</td><td>Controller Area Network</td><td>Vehicle communication bus</td></tr>
+<tr><td>CCP/XCP</td><td>CAN/Universal Calibration Protocol</td><td>Protocols for ECU measurement and calibration</td></tr>
+<tr><td>CF</td><td>Conformity Factor</td><td>RDE emission / regulatory limit ratio</td></tr>
+<tr><td>COV</td><td>Coefficient of Variation</td><td>Combustion stability metric (COV of IMEP)</td></tr>
+<tr><td>DAQ</td><td>Data Acquisition</td><td>Synchronous measurement streaming via XCP</td></tr>
+<tr><td>DFCO</td><td>Deceleration Fuel Cut-Off</td><td>Fuel shut-off during deceleration for efficiency</td></tr>
+<tr><td>DoE</td><td>Design of Experiments</td><td>Statistical method for efficient test planning</td></tr>
+<tr><td>DTE</td><td>Distance-to-Empty</td><td>Estimated remaining driving range (EV)</td></tr>
+<tr><td>ECU</td><td>Engine/Electronic Control Unit</td><td>Computer controlling engine/vehicle functions</td></tr>
+<tr><td>EGR</td><td>Exhaust Gas Recirculation</td><td>Recirculates exhaust to intake for NOx reduction</td></tr>
+<tr><td>EIVC/LIVC</td><td>Early/Late Intake Valve Closing</td><td>Miller cycle strategies for reduced pumping loss</td></tr>
+<tr><td>GDI</td><td>Gasoline Direct Injection</td><td>Fuel injected directly into combustion chamber</td></tr>
+<tr><td>GP</td><td>Gaussian Process</td><td>Surrogate modeling method with uncertainty</td></tr>
+<tr><td>GPF</td><td>Gasoline Particulate Filter</td><td>Particulate filter for GDI engines</td></tr>
+<tr><td>IMEP</td><td>Indicated Mean Effective Pressure</td><td>Cylinder pressure-based work metric</td></tr>
+<tr><td>INCA</td><td>Integrated Calibration and Acquisition System</td><td>ETAS calibration tool (primary)</td></tr>
+<tr><td>IVC/IVO</td><td>Intake Valve Closing/Opening</td><td>Valve timing events in crank angle degrees</td></tr>
+<tr><td>KLSA</td><td>Knock-Limited Spark Advance</td><td>Maximum spark advance before knock onset</td></tr>
+<tr><td>LSPI</td><td>Low-Speed Pre-Ignition</td><td>Abnormal combustion in boosted GDI engines</td></tr>
+<tr><td>MBC</td><td>Model-Based Calibration</td><td>Using statistical models for calibration optimization</td></tr>
+<tr><td>MBT</td><td>Minimum spark advance for Best Torque</td><td>Optimal spark timing for maximum torque</td></tr>
+<tr><td>MIL</td><td>Malfunction Indicator Light</td><td>Dashboard warning light for emission faults</td></tr>
+<tr><td>MG1</td><td>Motronic Gasoline Generation 1</td><td>Bosch 2nd-gen gasoline ECU platform</td></tr>
+<tr><td>OBD</td><td>On-Board Diagnostics</td><td>Emission control system monitoring</td></tr>
+<tr><td>OCV</td><td>Open Circuit Voltage</td><td>Battery voltage at rest, correlates to SOC</td></tr>
+<tr><td>PEMS</td><td>Portable Emissions Measurement System</td><td>Portable emission analyzers for RDE testing</td></tr>
+<tr><td>PMEP</td><td>Pumping Mean Effective Pressure</td><td>Metric for pumping losses (kPa)</td></tr>
+<tr><td>PN</td><td>Particle Number</td><td>Particulate emission metric (#/km)</td></tr>
+<tr><td>RDE</td><td>Real Driving Emission</td><td>On-road emission testing with PEMS</td></tr>
+<tr><td>SCR</td><td>Selective Catalytic Reduction</td><td>NOx after-treatment using urea injection</td></tr>
+<tr><td>SOC/SOH</td><td>State of Charge / State of Health</td><td>Battery charge level / aging status</td></tr>
+<tr><td>TWC</td><td>Three-Way Catalyst</td><td>Converts HC, CO, NOx simultaneously (lambda=1)</td></tr>
+<tr><td>VCU</td><td>Vehicle Control Unit</td><td>Central controller for EV functions</td></tr>
+<tr><td>VVT</td><td>Variable Valve Timing</td><td>Adjusts valve timing for performance/emissions</td></tr>
+<tr><td>WLTC</td><td>Worldwide Light Vehicle Test Cycle</td><td>Global standard drive cycle for certification</td></tr>
+<tr><td>WOT</td><td>Wide Open Throttle</td><td>Full load operating condition</td></tr>
+</table></div>
+
+<h2>75.2 Calibration Parameters Quick Reference</h2>
+
+<div class="note-box"><strong>TIP:</strong> These MG1-specific parameters are frequently referenced in Bosch calibration interviews. Know their purpose and how they interact.</div>
+
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>Function Group</th><th>Purpose</th></tr>
+<tr><td>KFMIOP</td><td>Torque Model</td><td>Indicated torque at optimal efficiency (main torque map)</td></tr>
+<tr><td>KFMIRL</td><td>Torque Model</td><td>Indicated torque at current lambda (inverse of KFMIOP for monitoring)</td></tr>
+<tr><td>KFZWOP</td><td>Ignition</td><td>Optimal spark timing (MBT) map</td></tr>
+<tr><td>KFZWKN</td><td>Ignition</td><td>Knock-limited spark timing (KLSA) map</td></tr>
+<tr><td>KFLAMBTS</td><td>Fuel Path</td><td>Base lambda target map (speed vs load)</td></tr>
+<tr><td>KFTQSPK</td><td>Torque Model</td><td>Torque efficiency of spark timing (correction factor)</td></tr>
+<tr><td>KFTQLAM</td><td>Torque Model</td><td>Torque efficiency of lambda (correction factor)</td></tr>
+<tr><td>MDNORM</td><td>Air Charge</td><td>Normalized air mass per stroke (load axis definition)</td></tr>
+<tr><td>KFTQ_EGT</td><td>Component Protection</td><td>Exhaust gas temperature limit for torque reduction</td></tr>
+<tr><td>KFTC_EGT</td><td>Component Protection</td><td>Exhaust gas temperature model coefficient table</td></tr>
+<tr><td>KFVTS</td><td>Fuel Path</td><td>Fuel vaporization time constant (wall wetting model)</td></tr>
+<tr><td>KFUR</td><td>Air Charge</td><td>Volumetric efficiency correction for torque model</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Know at least 30+ acronyms for technical interviews — they are used constantly</li>
+
+<li>MG1-specific parameters (KFMIOP, KFMIRL, KFZWOP, KFLAMBTS, etc.) show ECU platform depth</li>
+
+<li>Understanding the parameter purpose and function group is more important than memorizing values</li>
+
+</ul></div>
+
+</div>

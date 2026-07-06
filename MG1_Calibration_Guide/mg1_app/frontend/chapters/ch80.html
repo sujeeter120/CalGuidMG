@@ -1,0 +1,45 @@
+<div class="chapter" data-chapter="80">
+<h1 id="ch80" data-chapter="80" class="chapter-heading">80. Automotive Communication Protocols</h1>
+
+<h2>80.1 CAN, CAN FD, LIN, FlexRay, Ethernet</h2>
+
+<div class="qa-pair">
+<h3>Q: What is the difference between CAN, CAN FD, LIN, FlexRay, and Automotive Ethernet?</h3>
+<table>
+<tr><th>Protocol</th><th>Speed</th><th>Topology</th><th>Use Case</th><th>Calibration Relevance</th></tr>
+<tr><td><strong>CAN 2.0</strong></td><td>125 kbps – 1 Mbps</td><td>Bus (multi-master)</td><td>Powertrain, body control, diagnostics (OBD-II)</td><td>Primary protocol for calibration via CCP/XCP on CAN. All INCA measurements use CAN. You must understand CAN IDs, DBC files, and message scheduling.</td></tr>
+<tr><td><strong>CAN FD</strong></td><td>Up to 8 Mbps (data phase)</td><td>Bus (backward compatible with CAN)</td><td>High-bandwidth powertrain, ADAS sensor data, ECU flashing</td><td>Replacing CAN for calibration — 8x more data per message enables more measurement channels at higher rates. XCP-on-CAN-FD is becoming standard.</td></tr>
+<tr><td><strong>LIN</strong></td><td>20 kbps</td><td>Single-master, multi-slave</td><td>Window lift, seat control, steering wheel, HVAC</td><td>Not typically used for calibration. Some sensor calibration (e.g., steering angle sensor) uses LIN diagnostics.</td></tr>
+<tr><td><strong>FlexRay</strong></td><td>10 Mbps</td><td>Star or bus (TDMA + event-triggered)</td><td>Brake-by-wire, steer-by-wire, chassis control, advanced powertrain</td><td>Used for XCP-on-FlexRay in high-end ECUs (BMW, Mercedes). Time-triggered nature requires careful calibration of measurement timing.</td></tr>
+<tr><td><strong>Automotive Ethernet</strong></td><td>100 Mbps – 1 Gbps</td><td>Point-to-point (switched)</td><td>ADAS cameras, infotainment, OTA updates, backbone network</td><td>Emerging for calibration — XCP-on-Ethernet enables 100+ measurement channels at kHz rates. Used for high-bandwidth applications like ECU-in-the-loop and data logging.</td></tr>
+</table>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Explain CAN message structure — how do calibration tools use it?</h3>
+<p><strong>CAN message structure:</strong> (1) <strong>Arbitration ID</strong> (11-bit for CAN 2.0A, 29-bit for CAN 2.0B) — determines message priority and acts as the message identifier. Lower ID = higher priority; (2) <strong>Data Length Code (DLC)</strong> — 0 to 8 bytes (CAN) or 0-64 bytes (CAN FD); (3) <strong>Data field</strong> — 0-64 bytes of payload; (4) <strong>CRC</strong> — 15-bit (CAN) or 17/21-bit (CAN FD) for error detection; (5) <strong>ACK slot</strong> — all receivers acknowledge simultaneously; (6) <strong>EOF + IFS</strong> — 7 bit end-of-frame + 3 bit inter-frame space.</p>
+<p><strong>Calibration tool usage (CCP/XCP):</strong> (1) The calibration tool (INCA) sends a command message with a specific CAN ID (e.g., 0x7E0) to request measurement data; (2) The ECU responds with data messages (e.g., 0x7E8) containing the requested measurement values encoded in the data field according to the A2L description; (3) Each measurement value is a sequence of bytes at a specific position in the data field — the A2L file tells INCA which bytes correspond to which measurement (RPM at bytes 0-3, lambda at bytes 4-5, torque at bytes 6-7, etc.); (4) The conversion formula in the A2L file converts raw bytes to physical values: <code>PhysValue = (RawValue * FAKTOR) + OFFSET</code>. Example: <code>NOx = (Raw16 * 0.1) + 0</code> — a raw value of 123 = 12.3 g/h.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is a DBC file and how do you use it in calibration?</h3>
+<p><strong>DBC (CAN Database) file:</strong> A text file that describes every CAN message on a network: message IDs, signal names, start bit positions, lengths, scaling factors, min/max values, units, and which ECU transmits/receives each message. It is the "dictionary" for decoding CAN traffic.</p>
+<p><strong>DBC structure example:</strong> <code>BO_ 512 EngineData: 8 ECU</code> defines message ID 512 (0x200) named EngineData, 8 bytes, transmitted by ECU. <code>SG_ RPM : 0|16@1+ (0.125,0) [0|8000] "rpm" ECU</code> defines signal RPM at byte 0, 16 bits, Intel format, scale 0.125, offset 0, range 0-8000 rpm.</p>
+<p><strong>Calibration usage:</strong> (1) INCA uses the DBC (or A2L converted from DBC) to decode measurement messages from the ECU — without the DBC, raw bytes are meaningless; (2) When adding a new measurement channel during calibration development, the software team updates the DBC (new message or signal), and the calibration engineer imports the updated DBC into the calibration tool; (3) Data analysis scripts parse the DBC with <code>python-can</code> or <code>cantools</code> library to convert raw CAN logs to engineering units without relying on INCA. This is how your Python tools should read CAN data.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>CAN and CAN FD are the primary calibration protocols — CCP/XCP run on top of them</li>
+
+<li>A2L files describe measurement signals (raw-to-physical conversion), DBC files describe CAN messages</li>
+
+<li>CAN FD is replacing CAN for calibration — 8x higher bandwidth for more measurements</li>
+
+<li>Automotive Ethernet is emerging for high-bandwidth calibration and data logging</li>
+
+<li>Understanding the protocol stack (physical → transport → application) distinguishes engineers</li>
+
+</ul></div>
+
+</div>

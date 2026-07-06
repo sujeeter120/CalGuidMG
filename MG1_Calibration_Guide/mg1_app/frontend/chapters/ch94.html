@@ -1,0 +1,484 @@
+<div class="chapter" data-chapter="94">
+<h1 id="ch94" data-chapter="94" class="chapter-heading">94. Optimization Methods for Calibration</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Calibration IS optimization. Every calibration task — finding the best spark timing, the optimal VVT position, the best trade-off between emissions and fuel consumption — is an optimization problem. This chapter provides a comprehensive treatment of optimization theory as applied to engine calibration. While ch31 introduced basic optimization concepts and ch84 covered smart/automated calibration, this chapter dives deep into: gradient-based methods (steepest descent, Newton, BFGS), constrained optimization (KKT conditions, penalty methods), convex optimization (LP, QP, SOCP), global optimization (genetic algorithms, simulated annealing, particle swarm), multi-objective optimization (Pareto methods), response surface methodology, and surrogate-based optimization (Kriging, EGO). Every method is linked to a specific calibration task.</div>
+
+<h2>94.1 The Optimization Problem — Formal Definition</h2>
+
+<div class="code-block"><pre><code>  Every calibration optimization problem has:
+  
+  minimize    f(x)           ← objective (emissions, fuel, cost)
+  subject to  gᵢ(x) ≤ 0      ← inequality constraints (limits)
+              hⱼ(x) = 0      ← equality constraints (physical laws)
+              x ∈ X           ← bounds (calibration range)
+  
+  x = calibration parameters [spark, lambda, VVT, boost, ...]
+  f(x) = weighted sum: w₁×NOx + w₂×BSFC + w₃×drivability_penalty
+  
+  Examples:
+  
+  Spark timing optimization:
+    min  BSFC(x)     subject to: knock_level(x) < threshold
+    x = spark_angle  (bounds: -5° to +35° ATDC)
+  
+  VVT optimization:
+    min  BSFC(intake, exhaust)
+    subject to: lambda at stoich (equality constraint)
+  
+  Multi-objective calibration:
+    min  [NOx(x), BSFC(x), PM(x)]  — three conflicting objectives
+    → Pareto front: set of optimal trade-offs</code></pre></div>
+
+<h2>94.2 Unconstrained Optimization — Gradient-Based Methods</h2>
+
+<h3>Gradient Descent (Steepest Descent)</h3>
+
+<div class="code-block"><pre><code>  x_{k+1} = x_k - α_k × ∇f(x_k)
+  
+  Where:
+    ∇f(x_k) = gradient at current point (direction of steepest ascent)
+    α_k = step size (learning rate)
+    Negative gradient → direction of steepest DESCENT
+  
+  Step size selection:
+    Fixed: α = constant (simple, may oscillate)
+    Backtracking line search: reduce α until f(x-α∇f) < f(x) - cα‖∇f‖²
+      (Armijo condition — sufficient decrease)
+    Exact line search: α = argmin f(x - α∇f)
+      (too expensive for calibration — many function evaluations)
+  
+  Calibration example — lambda sweep:
+    f(λ) = w₁×NOx(λ) + w₂×BSFC(λ)
+    Start at λ = 1.0
+    ∇f = [NOx(1.01)-NOx(1.0)]/0.01 × w₁ + [BSFC(1.01)-BSFC(1.0)]/0.01 × w₂
+    Step: λ ← λ - α × ∇f
+    Repeat until convergence (∇f ≈ 0)
+  
+  Convergence rate: linear (slow near optimum)
+    f(x_k) - f(x*) ∝ exp(-k × κ) where κ = condition number of Hessian
+    If κ is large (ill-conditioned), gradient descent is very slow.
+    → Use Newton or quasi-Newton instead.</code></pre></div>
+
+<h3>Newton's Method</h3>
+
+<div class="code-block"><pre><code>  x_{k+1} = x_k - H⁻¹(x_k) × ∇f(x_k)
+  
+  Where:
+    H(x_k) = Hessian matrix at current point (second derivatives)
+    H⁻¹ × ∇f = Newton direction (accounts for curvature)
+  
+  Newton uses BOTH gradient and curvature information:
+    - Gradient tells direction
+    - Hessian tells how the gradient changes → better step
+  
+  Calibration example — spark + lambda optimization:
+    x = [spark, lambda]ᵀ
+    ∇f = [∂f/∂spark, ∂f/∂lambda]ᵀ
+    H  = [∂²f/∂spark²   ∂²f/∂spark ∂lambda  ]
+         [∂²f/∂lambda ∂spark  ∂²f/∂lambda² ]
+    
+    If H is available, Newton converges in 1 step for quadratic f!
+    For non-quadratic f: quadratic convergence (very fast)
+    
+  Limitations:
+    - H must be computed or approximated (expensive)
+    - H must be positive definite (negative curvature → wrong direction)
+    - H⁻¹ is expensive for large problems (O(n³))
+    → Use quasi-Newton (BFGS) in practice</code></pre></div>
+
+<h3>Quasi-Newton: BFGS (Broyden-Fletcher-Goldfarb-Shanno)</h3>
+
+<div class="code-block"><pre><code>  BFGS approximates the Hessian from gradient differences —
+  no second derivative computation needed!
+  
+  At each step:
+    s_k = x_{k+1} - x_k          (step in x)
+    y_k = ∇f(x_{k+1}) - ∇f(x_k)  (change in gradient)
+    
+    B_{k+1} = B_k + (y_k y_kᵀ)/(y_kᵀ s_k)
+                   - (B_k s_k s_kᵀ B_kᵀ)/(s_kᵀ B_k s_k)
+    
+    Where B_k ≈ H_k (approximate Hessian)
+    Update uses only gradient evaluations!
+  
+  Then: d_k = -B_k⁻¹ × ∇f(x_k)  (quasi-Newton direction)
+  
+  Practical advantages:
+    - O(n²) memory (store B, not H⁻¹)
+    - Superlinear convergence (faster than gradient descent)
+    - No second derivatives needed
+    - Self-correcting: if B becomes indefinite, BFGS restores PD
+  
+  L-BFGS (Limited Memory BFGS):
+    - Store only last m = 10-20 pairs (s_k, y_k)
+    - O(mn) memory instead of O(n²)
+    - Works for high-dimensional calibration (100+ variables)
+    → Standard optimizer for neural network training</code></pre></div>
+
+<h3>Gauss-Newton &amp; Levenberg-Marquardt</h3>
+
+<div class="code-block"><pre><code>  For least-squares problems (most common in calibration):
+  
+  f(x) = ½ Σ rᵢ(x)² = ½ ‖r(x)‖²
+  
+  Gradient:    ∇f = Jᵀ × r
+  Hessian:     H  = JᵀJ + Σ rᵢ × ∇²rᵢ
+  
+  Gauss-Newton approximation: H ≈ JᵀJ
+    (drops the second term — valid near optimum where r ≈ 0)
+  
+  Gauss-Newton step: Δx = -(JᵀJ)⁻¹ × Jᵀ × r
+  
+  Levenberg-Marquardt (damped Gauss-Newton):
+    Δx = -(JᵀJ + λI)⁻¹ × Jᵀ × r
+    
+    λ large → gradient descent (robust, far from optimum)
+    λ small → Gauss-Newton (fast, near optimum)
+    λ adapts: increase if step increases f, decrease if f decreases
+  
+  Calibration application:
+    rᵢ(x) = y_measured_i - y_model(x, θ_i)
+    → Fitting torque model KFMIOP coefficients
+    → Fitting air charge model η_vol coefficients
+    → Fitting any physics-based model to dyno data
+  
+  Levenberg-Marquardt is the default optimizer for nonlinear
+  least squares in MATLAB (lsqnonlin) — the standard tool for
+  MG1 model coefficient identification.</code></pre></div>
+
+<h2>94.3 Constrained Optimization</h2>
+
+<h3>KKT Conditions — The Optimality Framework</h3>
+
+<div class="code-block"><pre><code>  For constrained optimization:
+    minimize   f(x)
+    subject to gᵢ(x) ≤ 0,  hⱼ(x) = 0
+  
+  Karush-Kuhn-Tucker (KKT) conditions (necessary for optimality):
+  
+  1. Stationarity: ∇f(x*) + Σ μᵢ∇gᵢ(x*) + Σ λⱼ∇hⱼ(x*) = 0
+  2. Primal feasibility: gᵢ(x*) ≤ 0, hⱼ(x*) = 0
+  3. Dual feasibility: μᵢ ≥ 0  (inequality multipliers non-negative)
+  4. Complementary slackness: μᵢ × gᵢ(x*) = 0  (active constraints)
+  
+  Physical meaning for calibration:
+  
+  1. Stationarity: at the optimum, the objective gradient is balanced
+     by the constraint gradients. No direction improves f without
+     violating constraints.
+  
+  2. Active constraints have μᵢ > 0: these constraint the optimum.
+     Inactive constraints (gᵢ < 0) have μᵢ = 0: they don't matter.
+  
+  3. For boost calibration:
+     minimize BSFC(x) — at optimum, knock constraint is ACTIVE
+     μ_knock > 0: "the optimum is limited by knock"
+     The multiplier μ tells how much BSFC would improve if knock
+     limit were relaxed by 1°.</code></pre></div>
+
+<h3>Penalty Methods</h3>
+
+<div class="code-block"><pre><code>  Convert constrained to unconstrained:
+  
+  φ(x) = f(x) + ρ × Σ max(0, gᵢ(x))² + ρ × Σ hⱼ(x)²
+  
+  Penalty parameter ρ → ∞:
+    - ρ small: optimization ignores constraints
+    - ρ large: constraints are strictly enforced
+    - As ρ → ∞: solution approaches true constrained optimum
+  
+  Sequential Quadratic Programming (SQP):
+    At each step, solve a QP subproblem:
+      minimize  ∇f(x_k)ᵀd + ½ dᵀHd
+      subject to gᵢ(x_k) + ∇gᵢ(x_k)ᵀd ≤ 0
+    
+    This is exactly what MPC does at each time step!
+    → The MPC solver from ch89 is an SQP solver specialized
+      for real-time application.
+  
+  Interior point (barrier) methods:
+    Add log barrier: φ(x) = f(x) - (1/t) × Σ log(-gᵢ(x))
+    Barrier prevents constraint violation
+    t → ∞: barrier thins, solution approaches boundary
+    → Used for large-scale constrained optimization</code></pre></div>
+
+<h3>Linear Programming (LP)</h3>
+
+<div class="code-block"><pre><code>  minimize    cᵀx
+  subject to  Ax ≤ b,  x ≥ 0
+  
+  All constraints and objective are LINEAR.
+  
+  Calibration application — fuel injection scheduling:
+    minimize fuel consumption
+    subject to: total injection = target_mass
+                injection_time ≤ available_crank_window
+                number_of_injections ≤ 5
+  
+  Solved by: Simplex method or Interior Point (Karmarkar)
+  Global optimum guaranteed (convex).
+  
+  Dual problem: each constraint has a shadow price.
+    Shadow price = how much objective changes if constraint
+    is relaxed by 1 unit.
+    → "How much fuel economy improves if injection window
+      is extended by 10° crank angle?"</code></pre></div>
+
+<h3>Quadratic Programming (QP)</h3>
+
+<div class="code-block"><pre><code>  minimize    ½ xᵀHx + cᵀx
+  subject to  Ax ≤ b
+  
+  H must be positive semidefinite (convex QP).
+  
+  This is the core computation in MPC (§89):
+    min  ½ ΔuᵀHΔu + cᵀΔu
+    s.t. boost_min ≤ boost ≤ boost_max
+         torque_min ≤ torque ≤ torque_max
+         Δu_rate_min ≤ Δu ≤ Δu_rate_max
+  
+  Active-set method:
+    - Start with initial active set (which constraints bind)
+    - Solve equality-constrained QP for active set
+    - Check KKT: if any constraint violation, add to active set
+    - Check Lagrange multipliers: if any μ < 0, remove constraint
+    - Repeat until KKT satisfied
+  
+  Interior-point QP:
+    - Solve with barrier + Newton at each interior step
+    - Scales better for large problems (1000+ variables)
+    - Used in production MPC solvers</code></pre></div>
+
+<h2>94.4 Global Optimization — Finding the True Optimum</h2>
+
+<h3>Why Global Optimization?</h3>
+<p>Gradient-based methods find LOCAL optima — the best point in a neighborhood. Engine calibration problems often have multiple local optima (knock-limited vs. temperature-limited vs. emissions-limited). Global optimization methods search the entire feasible space.</p>
+
+<h3>Genetic Algorithms (GA)</h3>
+
+<div class="code-block"><pre><code>  GA mimics natural selection:
+  
+  1. Initialization: generate random population of calibration
+     candidates (each = [spark, lambda, VVT, ...])
+  
+  2. Selection: evaluate fitness f(x) for each candidate.
+     Best candidates survive (lowest emissions/fuel).
+  
+  3. Crossover: combine two "parent" calibrations:
+     Child = [parent1.spark, parent2.lambda, parent1.VVT, ...]
+     → Exploitation: combines good features
+  
+  4. Mutation: randomly perturb one parameter:
+     spark = spark + N(0, 2°) 
+     → Exploration: prevents premature convergence
+  
+  5. Repeat: go to step 2 for N generations
+  
+  GA for calibration:
+    - No gradient needed (works with any objective)
+    - Naturally handles discrete parameters (e.g., injector hole count)
+    - Parallelizable: evaluate entire population simultaneously
+    - Slow convergence near optimum (gradient-free refinement needed)
+  
+  Practical settings:
+    Population: 50-200
+    Crossover rate: 0.7-0.9
+    Mutation rate: 0.05-0.2 (decrease over generations)
+    Generations: 50-500 (depends on problem dimension)</code></pre></div>
+
+<h3>Simulated Annealing (SA)</h3>
+
+<div class="code-block"><pre><code>  SA mimics the annealing process in metallurgy:
+  
+  At high temperature, atoms move freely (exploration).
+  As temperature cools, atoms settle into low-energy state (exploitation).
+  
+  Algorithm:
+    1. Start at initial calibration x₀, temperature T = T₀
+    2. Generate random neighbor x' = x + perturbation
+    3. Δf = f(x') - f(x)
+    4. If Δf < 0: accept x' (improvement)
+    5. If Δf > 0: accept with probability P = exp(-Δf / T)
+       → Accepts worse solutions at high T (escaping local minima)
+       → Rejects worse solutions at low T (convergence)
+    6. Cool: T = T × α (α = 0.85-0.99)
+    7. Repeat until frozen (T ≈ 0)
+  
+  Calibration application:
+    - Catalyst light-off optimization (many local optima from
+      competing effects: spark retard vs. fuel enrichment)
+    - Aftertreatment thermal management
+    - Cold start calibration (30+ interacting parameters)</code></pre></div>
+
+<h3>Particle Swarm Optimization (PSO)</h3>
+
+<div class="code-block"><pre><code>  PSO simulates a swarm (birds, fish) searching for food:
+  
+  Each particle i has:
+    Position x_i  = current calibration candidate
+    Velocity v_i  = direction of change
+    Best known position p_i (personal best)
+    Global best position g (swarm best)
+  
+  Update rules:
+    v_i ← w×v_i + c₁×r₁×(p_i - x_i) + c₂×r₂×(g - x_i)
+    x_i ← x_i + v_i
+    
+    w = inertia weight (0.4-0.9): high → exploration
+    c₁ = cognitive weight (1.5-2.0): pull toward personal best
+    c₂ = social weight (1.5-2.0): pull toward global best
+    r₁, r₂ = random [0,1]: stochastic component
+  
+  PSO for calibration:
+    - No gradient needed
+    - Fewer hyperparameters than GA
+    - Good at finding global optimum quickly
+    - Less effective for discrete variables
+    → Best for continuous calibration optimization
+      (VVT maps, boost curves, lambda targets)</code></pre></div>
+
+<h2>94.5 Multi-Objective Optimization — The Pareto Trade-Off</h2>
+
+<h3>Pareto Optimality</h3>
+
+<div class="code-block"><pre><code>  Most calibration problems have CONFLICTING objectives:
+    - Minimize NOx AND minimize BSFC AND minimize PM
+    - No single calibration minimizes all three simultaneously
+    → Trade-off: you must choose
+  
+  Pareto dominance:
+    x dominates y if:
+      fᵢ(x) ≤ fᵢ(y) for ALL objectives i, AND
+      fⱼ(x) < fⱼ(y) for at least one objective j
+  
+  Pareto front: set of all non-dominated solutions.
+    → Every point on the front is "optimal" — you cannot
+      improve one objective without worsening another.
+  
+  Calibration context:
+    ┌─────────────────────────────────────────────────────┐
+    │ Pareto front for spark + λ calibration:             │
+    │                                                     │
+    │ BSFC↑    A (worst BSFC, best NOx)                  │
+    │    │     ●                                          │
+    │    │      ● B                                       │
+    │    │       ● C (elbow — best trade-off)              │
+    │    │        ● D                                      │
+    │    │         ● E (best BSFC, worst NOx)              │
+    │    └───────────────────────────────→ NOx             │
+    │                                                     │
+    │ Point C has the best "knee" — small NOx increase    │
+    │ gives large BSFC improvement.                       │
+    └─────────────────────────────────────────────────────┘</code></pre></div>
+
+<h3>Methods for Multi-Objective Optimization</h3>
+
+<div class="code-block"><pre><code>  1. Weighted Sum Method:
+     f_total = w₁×f₁ + w₂×f₂ + ... + w_m×f_m
+     Vary weights to trace Pareto front.
+     Limitation: cannot find points in non-convex regions.
+  
+  2. ε-Constraint Method:
+     Minimize f₁ subject to f₂ ≤ ε₂, f₃ ≤ ε₃, ...
+     Vary ε to trace Pareto front.
+     Works for non-convex fronts.
+  
+  3. NSGA-II (Non-dominated Sorting GA):
+     - Sort population by Pareto rank (non-dominated front 1, 2, ...)
+     - Within same front: use crowding distance (spread)
+     - Select: prefer lower front, prefer higher crowding
+     - Produces entire Pareto front in one run
+     → Most widely used multi-objective evolutionary algorithm
+  
+  4. Pareto filtering:
+     After running many calibration candidates:
+     - Filter to Pareto-optimal set
+     - Present to calibrator as trade-off options
+     - Let calibrator choose based on program priorities</code></pre></div>
+
+<h2>94.6 Surrogate-Based Optimization</h2>
+
+<h3>Why Surrogates?</h3>
+<p>Every dyno measurement costs time and money. A surrogate model (also called meta-model or response surface) approximates the engine response from limited data, then optimization is performed on the cheap surrogate instead of the expensive engine.</p>
+
+<h3>Kriging (Gaussian Process Regression)</h3>
+
+<div class="code-block"><pre><code>  Kriging models the engine response as a Gaussian Process:
+  
+  f(x) ~ GP(m(x), k(x, x'))
+  
+  m(x) = mean function (prior belief about engine response)
+  k(x, x') = covariance function (how correlated are two points)
+  
+  Common kernel (squared exponential):
+    k(x, x') = σ² × exp(-‖x - x'‖² / 2l²)
+    
+    σ² = signal variance (how much f varies)
+    l = length scale (how far correlation extends)
+  
+  Kriging prediction at new point x*:
+    f̂(x*) = m(x*) + k(x*, X)ᵀ × K⁻¹ × (y - m(X))
+    
+    Prediction variance:
+    s²(x*) = k(x*, x*) - k(x*, X)ᵀ × K⁻¹ × k(X, x*)
+    
+    → Uncertainty QUANTIFICATION — Kriging tells you not just
+      the predicted value, but also how confident it is!</code></pre></div>
+
+<h3>Efficient Global Optimization (EGO)</h3>
+
+<div class="code-block"><pre><code>  EGO uses Kriging + Expected Improvement (EI) to find the
+  global optimum with minimal function evaluations.
+  
+  Expected Improvement at point x:
+    EI(x) = E[max(f_min - f̂(x), 0)]
+           = (f_min - f̂(x)) × Φ(z) + s(x) × φ(z)
+    
+    where z = (f_min - f̂(x)) / s(x)
+    f_min = best observed value
+    Φ = standard normal CDF
+    φ = standard normal PDF
+  
+  EI balances EXPLORATION (high s(x)) and EXPLOITATION (low f̂(x)):
+    - High s(x): uncertain region → explore
+    - Low f̂(x): promising region → exploit
+  
+  EGO algorithm:
+    1. Build initial Kriging model from DoE data
+    2. Find x* = argmax EI(x)  (maximize expected improvement)
+    3. Evaluate f(x*) on real engine (dyno)
+    4. Update Kriging model with new data point
+    5. Repeat from step 2 until EI < threshold
+  
+  Calibration savings:
+    Typical: EGO finds optimum in 20-40 evaluations vs.
+    100-200 for full factorial design → 80% dyno time reduction!</code></pre></div>
+
+<h2>94.7 Practical Optimization Workflow for Calibration</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Phase</th><th>Method</th><th>When to Use</th><th>Dyno Cost</th></tr>
+<tr><td>1. Screening</td><td>Fractional factorial DoE, ANOVA</td><td>> 10 calibration variables. Identify which 3-5 matter.</td><td>Low (1 run/variable)</td></tr>
+<tr><td>2. Response surface</td><td>CCD or Box-Behnken DoE</td><td>3-5 key variables identified. Need quadratic model.</td><td>Medium (15-30 runs)</td></tr>
+<tr><td>3. Surrogate optimization</td><td>Kriging + EGO</td><td>Expensive objective, limited dyno time. Target: global optimum.</td><td>Low-Med (20-40 runs)</td></tr>
+<tr><td>4. Gradient refinement</td><td>BFGS or Levenberg-Marquardt</td><td>Near optimum, need precise calibration. Requires smooth objective.</td><td>Low (5-10 runs)</td></tr>
+<tr><td>5. Multi-objective</td><td>NSGA-II or ε-constraint</td><td>Conflicting objectives (NOx vs. BSFC). Need Pareto front.</td><td>High (50-200 runs)</td></tr>
+<tr><td>6. Robust optimization</td><td>Monte Carlo + NLP</td><td>Must account for manufacturing variation, fuel quality.</td><td>High (uses model, not dyno)</td></tr>
+</table></div>
+
+<h2>94.8 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Gradient descent is simple but slow</strong> — linear convergence, struggles with ill-conditioned problems. Use only when Hessian is unavailable and dimension is low.</li>
+<li><strong>BFGS is the practical workhorse</strong> — superlinear convergence, no second derivatives, O(n²) memory. Use for calibration model fitting with 10-100 variables.</li>
+<li><strong>KKT conditions define constrained optimality</strong> — at the optimum, active constraints balance the objective gradient. Lagrange multipliers quantify the "cost" of each constraint.</li>
+<li><strong>QP is the foundation of MPC</strong> — every MPC step solves a quadratic program. Active-set for small problems, interior-point for large.</li>
+<li><strong>Global optimization escapes local minima</strong> — genetic algorithms (discrete/mixed), simulated annealing (many local optima), particle swarm (continuous). Use when gradient methods converge to different points from different starts.</li>
+<li><strong>Multi-objective optimization reveals trade-offs</strong> — the Pareto front shows the true cost of reducing emissions vs. fuel consumption. NSGA-II finds the entire front in one run.</li>
+<li><strong>Kriging + EGO is the most sample-efficient method</strong> — finds global optimum in 20-40 evaluations by balancing exploration and exploitation. This is the state-of-the-art for expensive calibration optimization.</li>
+<li><strong>Start simple, refine progressively</strong> — screening → response surface → surrogate → gradient refinement. Each phase uses the results of the previous, minimizing total dyno time.</li>
+</ul>
+</div>
+</div>

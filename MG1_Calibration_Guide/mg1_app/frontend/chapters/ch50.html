@@ -1,0 +1,38 @@
+<div class="chapter" data-chapter="50">
+<h1 id="ch50" data-chapter="50" class="chapter-heading">50. Torque Coordination &amp; Intervention Management</h1>
+<p>The torque coordination layer arbitrates between multiple torque demands competing for engine output: driver request, cruise control, transmission shift management, electronic stability program, engine protection, and speed limiters. MG1 uses a hierarchical arbitration model with priority-based allocation.</p>
+<h2>50.1 Torque Request Sources</h2>
+<p>Every function that can influence engine torque expresses its demand through a standardized torque request interface. Each source has a fixed priority level that determines whether it can override other requests.</p>
+<div class="table-wrap"><table><tr><th>Priority</th><th>Torque Source</th><th>Request Type</th><th>Example Scenario</th></tr>
+<tr><td>1 (Highest)</td><td>Engine protection (COMP)</td><td>Torque reduction only</td><td>EGT > limit: request torque reduction to cool exhaust. Coolant > limit: reduce torque for thermal protection.</td></tr>
+<tr><td>2</td><td>Vehicle dynamics (ESP/TCS)</td><td>Torque reduction or increase</td><td>Wheel slip detected: request immediate torque reduction. Yaw stability: torque increase at outside wheel via torque vectoring.</td></tr>
+<tr><td>3</td><td>Transmission</td><td>Torque reduction during shift</td><td>Gear shift in progress: request torque reduction for shift quality. Torque converter lock/unlock: request torque modulation.</td></tr>
+<tr><td>4</td><td>Drivability functions</td><td>Torque modulation</td><td>Anti-jerk: torque oscillation damping. Tip-in/tip-out smoothing: torque ramp shaping.</td></tr>
+<tr><td>5</td><td>Cruise control / ACC</td><td>Torque demand (positive/negative)</td><td>Speed below target: request positive torque. Speed above target: request negative torque (fuel cut or braking).</td></tr>
+<tr><td>6 (Lowest)</td><td>Driver (KFPED)</td><td>Torque demand</td><td>Driver presses accelerator: pedal map converts to torque request.</td></tr></table></div>
+<h2>50.2 Arbitration Logic</h2>
+<p>MG1 uses a minimum-select arbitration for torque requests. The actual torque delivered is the minimum of all active requests, with higher-priority sources able to override lower-priority demands.</p>
+<p><strong>Minimum arbitration: </strong>TQ_actual = min(TQ_driver, TQ_cruise, TQ_trans, TQ_esp, TQ_protect). Lower torque request always wins. <span class="cal-note"><strong>KFMIOP:</strong> This is the most misunderstood concept in torque coordination. Higher priority sources don't "take control" — they request <em>less</em> torque and the minimum-select does the rest. If ESP asks for 50 Nm and the driver asks for 200 Nm, the engine delivers 50 Nm.</span> A higher-priority protective request that demands less torque will override all lower sources.</p>
+<p><strong>Maximum arbitration (increase only): </strong>Certain sources can request torque increase (e.g., ESP torque vectoring requires increasing torque at one wheel). MG1 uses a separate increase path with max-select: TQ_actual = max(TQ_base, TQ_increase_request) but only within torque reserve headroom.</p>
+<p><strong>Torque reserve: </strong>KFTQ_RESERVE: torque reserve [Nm] maintained between actual torque and maximum possible torque. Enables rapid torque increase for ESP interventions without waiting for turbo lag. Calibration: 10-30 Nm depending on ESP calibration.</p>
+<p><strong>Blend rate: </strong>KFTQ_BLEND: torque transition rate when switching between request sources [Nm/s]. Prevents abrupt torque steps during handover (e.g., driver → cruise control). Typical: 200-500 Nm/s.</p>
+<h2>50.3 Intervention Request Processing</h2>
+<p>Each torque intervention request follows a standardized format with request amplitude, ramp rate, and duration. The coordination layer processes these and allocates the torque reduction across available actuators.</p>
+<p><strong>Intervention path: </strong>Torque reduction request → allocate to actuators in order: spark retard (fast, limited authority, 0.5-2 engine cycles) → throttle closure (medium, large authority, 2-5 cycles) → fuel cut (slow, maximum authority, 3-10 cycles). The allocation is proportional to the magnitude and urgency of the request.</p>
+<p><strong>KFTQ_SPARK_LIM: </strong>Maximum torque reduction via spark retard [Nm]. Limited by ETAZW efficiency model. Beyond this limit, throttle must be used. Typical: 30-60% of total torque reduction capacity.</p>
+<p><strong>KFTQ_THR_LIM: </strong>Maximum torque reduction via throttle [Nm]. Throttle authority from idle to wide open. Beyond this limit, fuel cut is required. Typical: 80-100% of total capacity.</p>
+<p><strong>KFTQ_FCUT_THR: </strong>Fuel cut threshold [Nm]. If torque reduction request exceeds throttle + spark combined capacity, fuel cut is activated. Fuel cut duration limited by catalyst cooling and drivability.</p>
+<p><strong>KFTQ_RECOVERY: </strong>Torque recovery rate after intervention [Nm/s]. When intervention ends, torque returns to driver-requested value at this rate. Too fast = drivability issue. Too slow = perceived lack of response. Typical: 200-500 Nm/s.</p>
+<h2>50.4 Drivability Coordination</h2>
+<p>The torque coordination layer includes specific drivability functions that modulate the torque path for smooth vehicle response.</p>
+<p><strong>Tip-in fill: </strong>KFTQ_TIPIN: torque fill during tip-in [Nm]. When driver abruptly presses pedal, the coordination layer adds a short torque boost to overcome driveline lash and provide immediate response. Boost decays over 100-300ms. Typical: +10-30 Nm for 200ms.</p>
+<p><strong>Tip-out damping: </strong>KFTQ_TIPOUT: torque hold during tip-out [Nm]. When driver abruptly releases pedal, a small positive torque is briefly held to prevent driveline clunk. Decays over 50-200ms. Typical: +5-15 Nm for 100ms.</p>
+<p><strong>Lash crossing: </strong>KFTQ_LASH: driveline lash crossing management [Nm]. As torque passes through zero (coast → drive or drive → coast), a controlled ramp rate prevents gear rattle. Typical: 100-300 Nm/s crossing rate.</p>
+<div class="note-box"><strong>RELATED CHAPTERS: </strong>Ch49 covers the pedal map that generates the base driver torque request. Ch6 covers the torque structure that models engine torque capability. Ch55 covers anti-jerk damping and driveline oscillation control, which operates within the torque coordination framework.</div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Minimum-select arbitration:</strong> Actual torque = min(all active requests). Higher-priority sources (engine protection, ESP) override the driver by requesting <em>less</em> torque. Never fight the arbiter — if a protection function is cutting torque, fix the root cause, don't raise the priority.</li>
+<li><strong>Intervention allocation order:</strong> Spark retard (fast, 30-60% authority) → throttle closure (medium) → fuel cut (slow, maximum). KFTQ_SPARK_LIM defines how much can be done with spark before harder measures engage. Set it high enough to handle ESP interventions without fuel cut.</li>
+<li><strong>Torque reserve is your safety buffer:</strong> KFTQ_RESERVE (10-30 Nm) enables instant torque rise for ESP without waiting for turbo lag. Too little reserve = slow ESP response. Too much = fuel penalty from retarded spark maintaining the reserve.</li>
+<li><strong>Tip-in fill and lash crossing:</strong> KFTQ_TIPIN (+10-30 Nm for 200 ms) pre-loads the driveline to mask lash take-up. KFTQ_LASH sets the zero-crossing ramp rate (100-300 Nm/s). Together they prevent the clunk/shuffle that customers complain about most.</li>
+</ul></div>
+</div>

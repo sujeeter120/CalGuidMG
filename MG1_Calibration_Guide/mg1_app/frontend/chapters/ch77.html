@@ -1,0 +1,101 @@
+<div class="chapter" data-chapter="77">
+<h1 id="ch77" data-chapter="77" class="chapter-heading">77. Python &amp; MATLAB Programming for Calibration Engineers</h1>
+
+<h2>77.1 Python for Calibration Automation</h2>
+
+<div class="qa-pair">
+<h3>Q: Walk me through the Python tools you built for calibration.</h3>
+<p><strong>INCA log analyzer (PyQt + Pandas):</strong> Parses INCA .DAT and .MDA measurement files into Pandas DataFrames. Automatically detects measurement channels, handles missing data, and generates summary statistics for each operating point. Outputs formatted Excel reports with conditional formatting — red cells for values exceeding limits. Reduces report generation from 3 hours to 5 minutes.</p>
+<p><strong>Automated DoE planner:</strong> Takes engine variant parameters (displacement, compression ratio, turbo specs) as input. Generates a Latin Hypercube DoE plan using SciPy's qmc module. Outputs the test matrix as an INCA-compatible .A2L or .PAR file. Ensures DoE points avoid knock-prone regions defined by a pre-trained classifier (XGBoost).</p>
+<p><strong>Real-time data quality monitor (PyQtGraph):</strong> Connects to INCA via COM automation during dyno testing. Plots real-time sensor traces with moving averages and control limits. Triggers visual/audio alerts when any measurement channel exceeds 3-sigma limits or when COV of IMEP > 5%. Helped catch 3 sensor failures before they corrupted test data.</p>
+<p><strong>Calibration database (SQLite + SQLAlchemy):</strong> Stores all calibration values across engine variants with version history. Supports queries like "what was the spark timing at 2000 RPM, 4 bar for the 1.5L variant in the previous calibration?" Enables traceability for certification audits and facilitates variant-to-variant comparison.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you handle large measurement files in Python?</h3>
+<p>INCA measurement files for a full WLTC test contain 50+ channels at 100 Hz for 30 minutes = 180,000 rows x 50 columns = 9 million data points. Loading this into Pandas naively takes 30+ seconds and 500+ MB RAM.</p>
+<p><strong>Optimization strategies:</strong> (1) <strong>Column selection:</strong> Use <code>usecols</code> parameter to load only the 20 relevant channels instead of all 50 — reduces memory by 60%; (2) <strong>Chunking:</strong> Process the file in chunks of 10,000 rows using <code>pd.read_csv(..., chunksize=10000)</code> — keeps memory under 200 MB; (3) <strong>Dtype specification:</strong> Explicitly set data types with <code>dtype={...}</code> — float64 to float32 reduces memory by 50%; (4) <strong>Downsampling:</strong> For steady-state analysis, downsample from 100 Hz to 10 Hz using moving average — reduces data by 90% without losing relevant information; (5) <strong>HDF5 / Parquet:</strong> Store processed data in HDF5 or Parquet format instead of CSV — 10x faster reads and 5x smaller file size.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What MATLAB skills are relevant for calibration engineers?</h3>
+<p><strong>Model-Based Calibration Toolbox:</strong> This is the most directly relevant MATLAB toolbox for calibration. It provides: (a) DoE design (space-filling, D-optimal, fractional factorial) with constraint handling; (b) GP model fitting with ARD kernel selection; (c) Multi-objective optimization (NSGA-II) with Pareto front visualization; (d) Model export to Simulink for real-time simulation. Interview question you may face: "Walk through a Model-Based Calibration workflow using MATLAB MBC Toolbox."</p>
+<p><strong>Simulink for plant modeling:</strong> (1) Engine plant models (mean-value models, GT-Power reduced order models exported as FMU); (2) Control logic modeling (PID controllers for lambda, boost, EGR); (3) AUTOSAR software component modeling (runables for calibration parameters).</p>
+<p><strong>Data processing scripts:</strong> (1) <code>xlsread/writetable</code> for INCA-to-Excel workflows; (2) <code>interp2 / griddata</code> for 2D map interpolation and smoothing; (3) <code>lsqnonlin / fmincon</code> for parameter estimation from measurement data; (4) <code>Signal Processing Toolbox</code> for filtering and FFT analysis of pressure traces.</p>
+<p><strong>Comparison to Python:</strong> MATLAB is stronger for control system design and Simulink integration. Python is stronger for general-purpose programming, ML libraries, and automation. Most modern calibration teams use both: MATLAB for model-based calibration and control design, Python for automation, data analysis, and ML. Being proficient in both is a significant interview advantage.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: Write a Python function to detect and flag outliers in dyno data.</h3>
+<p><strong>Interview expectation:</strong> The interviewer wants to see you can write production-quality code, not just glue libraries together. They expect: (1) Clear function signature with type hints; (2) Multiple outlier detection methods; (3) Proper error handling; (4) Performance considerations.</p>
+<pre>import numpy as np
+import pandas as pd
+from scipy import stats
+from sklearn.ensemble import IsolationForest
+
+def flag_outliers(
+    df: pd.DataFrame,
+    columns: list[str],
+    method: str = "zscore",
+    threshold: float = 3.0,
+    return_summary: bool = False
+) -> pd.DataFrame:
+    """Flag outlier measurements in dyno data.
+
+    Parameters
+    ----------
+    df : DataFrame with measurement channels as columns
+    columns : List of channel names to check for outliers
+    method : 'zscore' | 'iqr' | 'isolation_forest'
+    threshold : Z-score or IQR multiplier threshold
+    return_summary : If True, return outlier summary DataFrame
+
+    Returns
+    -------
+    df with boolean 'outlier' column added, plus optional summary.
+    """
+    df = df.copy()
+    df["outlier"] = False
+
+    if method == "zscore":
+        z = np.abs(stats.zscore(df[columns], nan_policy="omit"))
+        df["outlier"] = (z > threshold).any(axis=1)
+
+    elif method == "iqr":
+        Q1 = df[columns].quantile(0.25)
+        Q3 = df[columns].quantile(0.75)
+        IQR = Q3 - Q1
+        lower = Q1 - threshold * IQR
+        upper = Q3 + threshold * IQR
+        df["outlier"] = (
+            (df[columns] < lower) | (df[columns] > upper)
+        ).any(axis=1)
+
+    elif method == "isolation_forest":
+        iso = IsolationForest(
+            contamination="auto",
+            random_state=42
+        )
+        df["outlier"] = iso.fit_predict(df[columns]) == -1
+
+    else:
+        raise ValueError(f"Unknown method: {method}")
+
+    return df</pre>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Python + Pandas + PyQt is the standard stack for calibration automation</li>
+
+<li>MATLAB MBC Toolbox is the industry standard for model-based calibration</li>
+
+<li>Being bilingual (Python + MATLAB) is a significant interview advantage</li>
+
+<li>Write production-quality code with type hints, docstrings, and error handling</li>
+
+<li>Data loading optimization (chunking, dtypes, Parquet) is essential for large INCA files</li>
+
+</ul></div>
+
+</div>

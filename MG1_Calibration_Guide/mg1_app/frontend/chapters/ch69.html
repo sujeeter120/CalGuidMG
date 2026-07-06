@@ -1,0 +1,50 @@
+<div class="chapter" data-chapter="69">
+<h1 id="ch69" data-chapter="69" class="chapter-heading">69. Hybrid Powertrain Calibration</h1>
+
+<h2>69.1 Hybrid Architectures</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain the different hybrid architectures (P0 to P4) and their calibration implications.</h3>
+<p><strong>P0 (BSG):</strong> Belt-driven starter generator on front-end accessory drive. Stop-start, regen, limited torque assist. Simplest calibration.</p>
+<p><strong>P1 (Crankshaft-mounted):</strong> Motor between engine and transmission. Start-stop, generate, torque assist. Engine cannot decouple from motor.</p>
+<p><strong>P2 (Motor between engine and transmission, with clutch):</strong> Allows electric-only driving. Most common PHEV architecture. Calibration complexity: mode transitions, clutch control, torque fill during shifts.</p>
+<p><strong>P3 (Motor on transmission output):</strong> Allows regen and electric drive without spinning the engine. Strong regen capability.</p>
+<p><strong>P4 (Motor on rear axle):</strong> Separate e-axle for AWD without propshaft. Torque vectoring, AWD coordination.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate mode transitions in a hybrid vehicle?</h3>
+<p>Mode transitions are the most challenging part of hybrid calibration because the driver must not feel the transition.</p>
+<p><strong>EV to Engine Start:</strong> Close clutch, crank engine via motor, inject fuel and ignite. Calibration: start timing, starter torque profile, fuel injection start RPM, spark timing at start. The engine start must be imperceptible.</p>
+<p><strong>Engine to EV:</strong> Disable fuel injection, open clutch when engine torque reaches zero. Calibration: fuel cut timing, clutch release ramp, motor torque fill.</p>
+<p><strong>Torque split:</strong> Distribute torque between engine and motor for efficiency. Calibration: efficiency-optimal split maps, SOC limits, temperature limits.</p>
+<p><strong>Regen to friction blending:</strong> Calibration: regen torque map, friction brake blending curve, ABS coordination.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is torque fill in hybrid calibration?</h3>
+<p>Torque fill uses the electric motor to compensate for torque interruptions during transmission shifts. During a gear shift, engine torque is reduced to unload the transmission. The motor provides torque to "fill" the gap.</p>
+<p>Calibration parameters: motor torque profile during shift, coordination with engine torque reduction, shift duration (200-600 ms), torque ramp rates. Target: torque dip less than 20 Nm for less than 100 ms.</p>
+</div>
+
+<h2>69.2 Energy Management</h2>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate energy management strategy in a hybrid?</h3>
+<p>Key calibration parameters: (1) SOC operating window — typically 30-80%; (2) EV operation limits — max speed (50-80 km/h) and torque; (3) Load point shift — engine produces extra torque to charge battery, moving to more efficient operating point; (4) Coast regeneration — regen amount when driver releases accelerator; (5) Predictive energy management — using navigation data for route optimization; (6) Thermal management — battery and motor cooling affecting energy availability.</p>
+<p>Calibration process: Develop baseline on simulation, test on chassis dyno over WLTC, measure fuel consumption with SOC correction, iterate for minimum consumption while validating drivability.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>P2 architecture is the most common PHEV configuration with highest calibration complexity</li>
+
+<li>Mode transitions must be imperceptible to the driver — this is the primary calibration challenge</li>
+
+<li>Torque fill during shifts converts a torque dip into a smooth acceleration event</li>
+
+<li>Energy management strategy must be validated for fuel consumption AND drivability</li>
+
+</ul></div>
+
+</div>

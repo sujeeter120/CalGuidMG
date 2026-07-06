@@ -1,0 +1,84 @@
+<div class="chapter" data-chapter="63">
+<h1 id="ch63" data-chapter="63" class="chapter-heading">63. ICE Calibration Technical Questions</h1>
+
+<h2>63.1 Engine Fundamentals</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain lambda (air-fuel ratio) calibration across the operating range.</h3>
+<p><strong>Stoichiometric (lambda=1.0):</strong> Used for most driving conditions. Three-way catalyst achieves maximum conversion efficiency (98%+) for HC, CO, and NOx simultaneously.</p>
+<p><strong>Rich (lambda less than 1.0):</strong> Used at high load for maximum power and component cooling. Increased fuel reduces knock tendency and cools exhaust valves. Trade-off: higher CO and HC emissions, lower efficiency.</p>
+<p><strong>Lean (lambda greater than 1.0):</strong> Used at light load for fuel economy (lean-burn engines). Lower pumping losses, higher efficiency. Trade-off: high NOx emissions, requires lean NOx trap or SCR.</p>
+<p><strong>Calibration maps:</strong> Main lambda map (speed vs load), enrichment maps (component protection), transient compensation maps (tip-in/tip-out).</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate spark timing?</h3>
+<p><strong>MBT (Minimum spark advance for Best Torque):</strong> At each speed-load point, advance timing until torque stops increasing. This is the MBT point.</p>
+<p><strong>Knock limit:</strong> At high load, advance timing until incipient knock is detected via knock sensors. Set timing a few degrees retarded from this limit (knock safety margin of 2-6 deg).</p>
+<p><strong>Cold start:</strong> Retarded timing (after TDC) during cold start to rapidly heat the catalyst. Trade-off: stability, emissions, NVH.</p>
+<p><strong>Idle quality:</strong> Adjust timing for stable idle speed with minimum fuel consumption.</p>
+<p><strong>Transient compensation:</strong> During tip-in, dynamically adjust timing to prevent knock before steady-state conditions are reached.</p>
+<p><strong>Key maps:</strong> Main spark map, cold start map, idle map, knock retard maps, IAT compensation, coolant temperature compensation.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is knock and how do you detect it?</h3>
+<p>Knock is abnormal combustion where end gases auto-ignite before the flame front reaches them, causing pressure oscillations and potential engine damage.</p>
+<p><strong>Detection methods:</strong> (1) Knock sensors — piezoelectric accelerometers mounted on the engine block detect vibration at 5-15 kHz. Calibration involves setting proper threshold levels. (2) Ionization sensing — measures ionic current across spark plug gap. (3) Cylinder pressure sensors — most accurate but too expensive for production.</p>
+<p><strong>Calibration process:</strong> Run engine at knock-inducing conditions (high load, advanced timing), record knock sensor signals, determine frequency bands and thresholds, validate across multiple engines and operating conditions.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is the knock safety margin and how do you determine it?</h3>
+<p>The knock safety margin is the number of crank angle degrees that production spark timing is retarded from the knock-limited spark advance (KLSA). Typical margin: 2-6 degrees.</p>
+<p>Determination: (1) Run knock tests on multiple engines (production variation causes different knock limits); (2) Test across all ambient conditions (hot, cold, high altitude, varying fuel octane); (3) The margin accounts for engine-to-engine variation, fuel quality variation, sensor aging, and environmental conditions.</p>
+<p>At Mahindra, we validate knock margins by running engines at calibrated timing and then advancing to find the actual knock limit. Too little margin causes customer complaints; too much sacrifices performance.</p>
+</div>
+
+<h2>63.2 Dynamometer Testing</h2>
+
+<div class="qa-pair">
+<h3>Q: What is the difference between engine dyno and chassis dyno?</h3>
+<p><strong>Engine dyno:</strong> Engine is tested outside the vehicle, coupled directly to a dynamometer. Measures engine-out torque and power directly. Used for steady-state mapping, engine component development, and baseline calibration. No drivetrain losses.</p>
+<p><strong>Chassis dyno:</strong> Complete vehicle is tested with wheels on rollers. Measures wheel torque and power (includes drivetrain losses). Used for emission cycles (WLTC, RDE), drivability calibration, OBD demonstration, and final vehicle validation.</p>
+<p><strong>In my work:</strong> Initial calibration and optimization is done on the engine dyno. Final validation and certification happens on the chassis dyno.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you set up a test on the chassis dynamometer?</h3>
+<p>1. Vehicle preparation — ensure proper fluids, connect INCA and emissions equipment, install thermocouples; 2. Dyno settings — set road load coefficients (mass, drag, rolling resistance), set cooling fan speed; 3. Test profile — load the appropriate drive cycle (WLTC, RDE, custom); 4. Pre-conditioning — run warm-up cycle; 5. Soak — cool down to specified temperature (20-30 C for cold start); 6. Execute test — run the drive cycle logging all ECU parameters, emissions, and temperatures; 7. Post-processing — analyze data for compliance, fuel consumption, and drivability.</p>
+</div>
+
+<h2>63.3 Transient &amp; Cold Start Calibration</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain the complete cold start calibration strategy.</h3>
+<p><strong>Phase 1 - Cranking (0-3s):</strong> Achieve first combustion reliably. Parameters: cranking fuel mass (3-10x normal based on coolant temp), cranking spark timing (5-10 deg BTDC).</p>
+<p><strong>Phase 2 - After-start stabilization (0-10s):</strong> Maintain stable idle. Post-start fuel enrichment (exponential decay), elevated target idle (1000-1200 RPM).</p>
+<p><strong>Phase 3 - Catalyst heating (10-40s):</strong> Rapidly heat catalyst to light-off (~300 C). Late injection, retarded spark (ATDC), rich lambda (0.85-0.95), secondary air injection, fast idle.</p>
+<p><strong>Phase 4 - Warm-up (40-200s):</strong> Gradual transition to normal operation. Idle speed ramps down, injection/spark advance to normal, lambda transitions to stoichiometric.</p>
+<p><strong>Phase 5 - Normal operation:</strong> Closed-loop lambda control active, OBD monitors begin running.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is wall wetting compensation during a tip-in transient?</h3>
+<p>When the driver presses the accelerator, the ECU commands more fuel. However, some fuel condenses on the intake port walls (wall wetting) instead of entering the cylinder immediately. This causes a momentary lean condition, hesitation, and potential NOx spike.</p>
+<p>Wall wetting compensation uses a 2-parameter model: X parameter (fraction of injected fuel entering the puddle vs the cylinder) and Tau parameter (time constant for puddle re-evaporation). Both depend on port temperature and fuel volatility.</p>
+<p><strong>Calibration approach:</strong> At steady state, apply a step change in fuel command. Measure actual vs commanded lambda using a wideband sensor. The deviation reveals wall wetting dynamics. Fit X and Tau parameters to match. Parameters are temperature-dependent and calibrated on the engine dyno with fast lambda measurement.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Understand the lambda map: stoichiometric (drive), rich (power/protection), lean (efficiency)</li>
+
+<li>Spark timing calibration: MBT -&gt; Knock limit -&gt; Safety margin -&gt; Production timing</li>
+
+<li>Knock detection relies on frequency-domain analysis of sensor signals</li>
+
+<li>Cold start is the most emission-critical phase — 80% of cycle emissions occur in first 30 seconds</li>
+
+<li>Wall wetting compensation is essential for good transient response</li>
+
+</ul></div>
+
+</div>

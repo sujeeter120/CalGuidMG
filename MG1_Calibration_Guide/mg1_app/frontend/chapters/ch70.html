@@ -1,0 +1,60 @@
+<div class="chapter" data-chapter="70">
+<h1 id="ch70" data-chapter="70" class="chapter-heading">70. Calibration Process &amp; Methodology</h1>
+
+<h2>70.1 Calibration V-Cycle</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain the calibration V-cycle from concept to SOP.</h3>
+<p><strong>Left side (decomposition):</strong> (1) Requirements — emission, fuel economy, performance, drivability, OBD targets; (2) Functional design — define calibration features and strategies; (3) System design — specify sensors and actuators; (4) Component calibration — injector characterization, throttle characteristic; (5) Subsystem calibration — fuel system, air system.</p>
+<p><strong>Bottom (implementation):</strong> (6) Base engine calibration on engine dyno — steady-state mapping, torque model, spark/fuel calibration, knock calibration.</p>
+<p><strong>Right side (integration):</strong> (7) Base vehicle calibration on chassis dyno — drive cycle, transient, cold start; (8) Drivability calibration on-road; (9) OBD calibration and threshold setting; (10) OBD demonstration with certification agency; (11) RDE certification with PEMS; (12) Final validation (30,000+ km); (13) Calibration sign-off for SOP.</p>
+<p>Timeline: 18-36 months from start to SOP.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you balance conflicting calibration objectives?</h3>
+<p>Engine calibration involves constant trade-offs:</p>
+<p><strong>Power vs Efficiency:</strong> Rich mixture for power at high load, stoichiometric/lean at part load. Reflected in map design.</p>
+<p><strong>Emissions vs Efficiency:</strong> Use EGR at moderate loads for NOx reduction while minimizing efficiency penalty. At low loads, NOx is low naturally, so reduce EGR for efficiency.</p>
+<p><strong>Cold Start Emissions vs Fuel Economy:</strong> Short but aggressive heating phase (20-30 seconds) is better than longer moderate heating — total extra fuel is small, emission benefit is large.</p>
+<p><strong>Drivability vs Emissions:</strong> Aggressive transient enrichment for response, but closed-loop lambda quickly corrects to stoichiometric. Calibrated to minimize cumulative emission impact while maintaining good feel.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is Model-Based Calibration (MBC) and why is it mandatory for MG1?</h3>
+<p>MBC uses statistical models (response surfaces, Gaussian processes) to represent engine behavior from experimental data, then optimizes calibration parameters on the model rather than on hardware.</p>
+<p><strong>Workflow:</strong> (1) Design of Experiments — plan efficient tests to cover the parameter space; (2) Model building — fit response surfaces to measured data; (3) Model validation — verify prediction accuracy; (4) Optimization — find optimal calibration on the model; (5) Hardware validation — verify optimized calibration on actual engine.</p>
+<p>For MG1, MBC is mandatory because: (1) The model-based architecture requires significantly more operating points; (2) Manual point-by-point calibration is impractical with a model-based ECU; (3) DoE reduces dyno time by 50-70%; (4) The models inherently produce smooth surfaces consistent with MG1's physics-based approach.</p>
+</div>
+
+<h2>70.2 Data Analysis for Calibration</h2>
+
+<div class="qa-pair">
+<h3>Q: How do you analyze drive cycle data from the chassis dyno?</h3>
+<p>Workflow: (1) Data import — load .mf4 files into Python/MATLAB; (2) Cycle identification — align with drive cycle speed trace; (3) Emission calculation — modal analysis, mass calculation, cumulative integration, distance-specific g/km; (4) Fuel consumption — carbon balance method or direct measurement; (5) Temperature analysis — catalyst light-off time, coolant warm-up; (6) Operating point analysis — speed-load histogram identifying which regions contribute most to cumulative emissions; (7) Transient analysis — lambda deviation during transients, torque response time.</p>
+<p>At Mahindra, I built Python tools to automate this entire workflow, reducing analysis time from hours to minutes.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What signal processing techniques do you use on calibration data?</h3>
+<p><strong>Filtering:</strong> Moving average (noisy lambda/temperature signals), low-pass filter (torque signal), median filter (knock/crank speed spikes).</p>
+<p><strong>Resampling:</strong> CAN data at 10-100 Hz, emission analyzers at 1 Hz, GPS at 1-10 Hz — all must be resampled to common time base. Linear interpolation for continuous signals.</p>
+<p><strong>Signal alignment:</strong> Lambda sensor has transport delay (100-500 ms) that must be compensated. Cycle alignment for cylinder-specific analysis.</p>
+<p><strong>Integration:</strong> Cumulative emissions via trapezoidal rule, energy consumption via power integration.</p>
+<p><strong>Statistical analysis:</strong> Mean, standard deviation, correlation analysis, histograms.</p>
+<p><strong>Frequency analysis:</strong> FFT for vibration/knock analysis, order analysis for engine vibration.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Calibration V-cycle: 18-36 months from concept to SOP</li>
+
+<li>Conflicting objectives are managed through map-level compromises, not single-point decisions</li>
+
+<li>MBC with DoE is mandatory for MG1 due to the model-based architecture</li>
+
+<li>Data analysis automation (Python) is a key differentiator for efficiency</li>
+
+</ul></div>
+
+</div>

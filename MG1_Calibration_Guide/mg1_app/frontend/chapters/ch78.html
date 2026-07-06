@@ -1,0 +1,44 @@
+<div class="chapter" data-chapter="78">
+<h1 id="ch78" data-chapter="78" class="chapter-heading">78. Functional Safety (ISO 26262) for Calibration Engineers</h1>
+
+<h2>78.1 ISO 26262 Fundamentals</h2>
+
+<div class="qa-pair">
+<h3>Q: How does ISO 26262 relate to calibration?</h3>
+<p><strong>ISO 26262 "Road vehicles — Functional safety"</strong> is the automotive safety standard covering all electronic and electrical systems. It applies directly to calibration because: calibration values determine system behavior at the edge of safety limits (knock limit, max pressure, EGT limit); incorrect calibration values can lead to hazardous events (engine damage, loss of power, unintended acceleration); calibration changes must be safety-assessed just like software changes.</p>
+<p><strong>ASIL (Automotive Safety Integrity Level):</strong> Calibration parameters are classified by ASIL (A, B, C, D) based on severity, exposure, and controllability of hazards. A knock limit calibration parameter might be ASIL C (severe engine damage, high exposure, moderate controllability), while an idle speed calibration might be ASIL A (minor drivability issue, low severity).</p>
+<p><strong>Safety mechanism for calibration:</strong> (1) <strong>Range checks:</strong> Each calibration parameter has a minimum/maximum limit in the ECU code. If a calibration value exceeds the limit, the ECU uses a default safe value. Example: spark timing calibrated at 25° BTDC but software limit is 30° — if someone enters 35°, the ECU clamps to 30°; (2) <strong>Plausibility checks:</strong> Cross-validation between parameters. If spark timing is 30° BTDC and lambda is 1.0 at full load (physically implausible — full load requires enrichment), the ECU detects the inconsistency and triggers a safe mode; (3) <strong>Calibration checksum:</strong> The entire calibration dataset is checksummed. Any corruption during flashing is detected, and the ECU rejects the corrupted calibration.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you ensure calibration changes do not compromise functional safety?</h3>
+<p><strong>Safety Process for Calibration Changes:</strong></p>
+<p><strong>Step 1 — Impact analysis:</strong> For every calibration parameter change, conduct a safety impact analysis: Does this change affect any safety goal? A spark timing change at high load affects the knock limit safety goal (engine damage). A infotainment volume calibration does not affect any safety goal.</p>
+<p><strong>Step 2 — Verification:</strong> Test the calibration change on dyno with safety-relevant monitoring. For a spark timing change: run at worst-case conditions (high load, hot coolant, low-octane fuel, aged engine) and verify knock intensity stays below threshold with 5° margin.</p>
+<p><strong>Step 3 — Validation:</strong> Validate in vehicle: test at extreme ambient conditions (-10°C to 50°C), high altitude, different fuel grades, and with system aging effects.</p>
+<p><strong>Step 4 — Documentation:</strong> Create a safety case document: "Calibration parameter X changed from Y to Z. Safety analysis conducted. No safety goal affected. Verification and validation completed. ASIL C measure unchanged." This is mandatory for certification audits.</p>
+<p><strong>Step 5 — Release:</strong> Only release after safety review by a functional safety engineer (not just the calibration engineer). The sign-off requires two signatures: calibrator + safety engineer.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is ASIL decomposition and how does it apply to calibration?</h3>
+<p>ASIL decomposition splits a safety requirement into redundant requirements with lower ASILs. For calibration: instead of requiring a single ASIL C calibration parameter to be perfectly safe, you can decompose it into two ASIL B requirements with redundancy.</p>
+<p><strong>Example — Knock protection:</strong> Original: ASIL C requirement "spark timing must never exceed knock limit." Decomposed: (1) ASIL B — Calibrated spark map must have 5° safety margin from knock limit (calibration engineer responsibility); (2) ASIL B — Knock control system must independently detect and retard spark if knock occurs (software engineer responsibility). The two ASIL B measures are independent and redundant — if calibration is too aggressive, the knock control system catches it. Combined they achieve ASIL C. This reduces the burden on calibration alone.</p>
+<p><strong>Interview tip:</strong> This question tests your understanding of how calibration integrates with the broader safety system. The answer is not just about calibration — it is about how calibration interacts with other safety mechanisms in the ECU.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>Calibration parameters have safety classification (ASIL A-D) and must be managed accordingly</li>
+
+<li>Every calibration change needs: impact analysis, verification, validation, documentation, and dual sign-off</li>
+
+<li>Safety mechanisms for calibration: range checks, plausibility checks, and checksums</li>
+
+<li>ASIL decomposition distributes safety burden across calibration and software functions</li>
+
+<li>Functional safety knowledge differentiates senior calibration engineers from junior</li>
+
+</ul></div>
+
+</div>

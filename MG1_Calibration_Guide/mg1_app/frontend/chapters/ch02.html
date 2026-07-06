@@ -1,0 +1,38 @@
+<div class="chapter" data-chapter="2">
+<h1 id="ch02" data-chapter="2" class="chapter-heading">2. MG1 vs MED17: Paradigm Shift</h1>
+<p>Understanding the differences between MED17 and MG1 is essential for any calibrator transitioning between platforms. The shift is both architectural and methodological.</p>
+<h2>2.1 Fundamental Architecture Comparison</h2>
+<div class="table-wrap"><table><tr><th>Aspect</th><th>MED17 (ME17)</th><th>MG1 (MG1CS/MG1CP)</th></tr>
+<tr><td>Microcontroller</td><td>Infineon TriCore TC1766/TC1793/TC1797</td><td>NXP SPC5777 or Infineon AURIX TC2xx/TC3xx</td></tr>
+<tr><td>Flash memory</td><td>2-4 MB PFLASH</td><td>4-8 MB PFLASH (application dependent)</td></tr>
+<tr><td>Architecture</td><td>Monolithic application (torque structure + functions)</td><td>AUTOSAR layered architecture with SWCs</td></tr>
+<tr><td>Calibration approach</td><td>Map-based: explicit 2D/3D tables for each function</td><td>Function-based: model coefficients + physics-based functions</td></tr>
+<tr><td>Parameter count</td><td>1500-2500 maps and scalars</td><td>800-1200 directly exposed parameters</td></tr>
+<tr><td>Torque model</td><td>KFMIOP + KFTQ_SPK + KFTQ_LAM map corrections</td><td>Model-based: KFMIOP / KFMIRL inverse pair + efficiency functions <span class="cal-note"><strong>KFMIOP/KFMIRL:</strong> these must form a mathematically consistent inverse pair — always update both simultaneously</span></td></tr>
+<tr><td>Monitoring paths</td><td>Path 1: Air model, Path 2: Spark + lambda</td><td>Path 1-3: Air model, Spark/lambda, Mechanical model (ASIL-D)</td></tr>
+<tr><td>Tool file format</td><td>A2L (ASAM MCD-2 MC)</td><td>A2L + MDX (ASAM MCD-3) for function metadata</td></tr>
+<tr><td>Calibration tool</td><td>INCA 6.x / 7.x</td><td>INCA 7.x (MDX-aware)</td></tr>
+<tr><td>Security</td><td>Basic encryption on newer variants</td><td>Advanced: bench protection from mid-2020, signed calibration, CVN</td></tr>
+<tr><td>OBD monitoring</td><td>EOBD/OBD II standard monitors</td><td>Enhanced: additional monitors for safety, MG1-specific monitors</td></tr>
+<tr><td>Bootloader</td><td>Standard Bosch bootloader</td><td>Locked bootloader post-2020, requires physical unlock for bench access</td></tr>
+<tr><td>Multi-core</td><td>Single-core TriCore</td><td>Multi-core: up to 6 cores (TC399) with task separation</td></tr></table></div>
+<h2>2.2 Calibration Philosophy Shift</h2>
+<div class="table-wrap"><table><tr><th>Traditional MED17 Calibration</th><th>Modern MG1 Calibration</th></tr>
+<tr><td>Calibrator sets individual map cells (e.g., KFURL at 2000 RPM, 800 mg/stroke = 0.92)</td><td>Calibrator tunes model coefficients (e.g., eta_vol_model coefficients a1..a8). The model computes all operating points.</td></tr>
+<tr><td>Map shape is manually smoothed (2D/3D smoothing in INCA)</td><td>Model inherently produces smooth surfaces. Calibrator validates physical plausibility rather than manual smoothing.</td></tr>
+<tr><td>Each map is relatively independent (change KFURL without touching KFLAMBTS)</td><td>Maps are mathematically linked through models. Changing a coefficient affects multiple derived maps.</td></tr>
+<tr><td>Calibration change = single map cell edit</td><td>Calibration change = coefficient modification + model recomputation + verification of all derived values.</td></tr>
+<tr><td>Validation: spot-check critical map cells on dyno</td><td>Validation: verify model prediction accuracy across full operating range (3-5x more validation points needed).</td></tr></table></div>
+<p>Practical consequences of the paradigm shift:</p>
+<p><strong>Physics literacy required: </strong>Calibrators must understand the underlying physics models, not just map shapes.</p>
+<p><strong>Wide impact: </strong>A single coefficient change can improve or degrade calibration across 50% of the operating range.</p>
+<p><strong>Lockstep updates: </strong>The monitoring model must be updated in lockstep with the main torque model.</p>
+<p><strong>DoE mandatory: </strong>DoE and model-based calibration are not optional; they are the only practical way to calibrate a model-based ECU.</p>
+<p><strong>Tool dependency: </strong>Third-party calibration tools (WinOLS, ECM Titanium) have limited MG1 support due to function-based architecture. INCA is the primary tool.</p>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Paradigm shift:</strong> MG1 uses model coefficients, not map cells — learn the physics models, not just map shapes.</li>
+<li><strong>Inverse pair:</strong> KFMIOP/KFMIRL must be mathematically consistent — never edit one without the other.</li>
+<li><strong>Lockstep updates:</strong> Monitoring model must be updated simultaneously with the main torque model.</li>
+<li><strong>DoE mandatory:</strong> Model-based calibration is required for MG1 — manual point-by-point calibration is impractical.</li>
+</ul></div>
+</div>

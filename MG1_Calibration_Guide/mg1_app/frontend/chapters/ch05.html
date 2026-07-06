@@ -1,0 +1,100 @@
+<div class="chapter" data-chapter="5">
+<h1 id="ch05" data-chapter="5" class="chapter-heading">5. MG1 Function Groups (Funktionsrahmen)</h1>
+<p>The MG1 software architecture is organized into function groups, each responsible for a specific domain of engine control. These groups extend and modernize the MED17 function module structure. Calibration parameters are organized by these groups.</p>
+<h2>5.1 Core Function Groups</h2>
+<div class="table-wrap"><table><tr><th>Module</th><th>Name</th><th>Function</th><th>MED17 Equivalent</th></tr>
+<tr><td>VECM</td><td>Virtual Engine Control Model</td><td>Central torque-to-load conversion. Hosts KFMIOP, KFMIRL, MDNORM, lambda/ignition efficiency models.</td><td>MDBAS + MDFUE</td></tr>
+<tr><td>TQMG</td><td>Torque Management</td><td>Torque coordination: driver demand, ADAS, ESP, transmission, limiters, monitoring. Pedal map (KFPED), torque arbitration.</td><td>MDFAW + MDKOG</td></tr>
+<tr><td>ACHC</td><td>Air Charge Control</td><td>Cylinder charge estimation, throttle control, intake manifold model. Hosts RL_W calculation.</td><td>BGSRM</td></tr>
+<tr><td>BOOS</td><td>Boost Control</td><td>Wastegate/VGT control, boost target maps, PID regulator, compressor protection.</td><td>LDRPID + LDR</td></tr>
+<tr><td>IGNM</td><td>Ignition Timing Management</td><td>Optimum ignition angle (KFZWOP), knock control, ignition efficiency model, dwell control.</td><td>MDZW + KRRA + KRDY</td></tr>
+<tr><td>FUEL</td><td>Fuel &amp; Lambda Control</td><td>Injection timing, fuel mass, lambda target, pipe model, transient fuel compensation.</td><td>LAMBTS + LAM + FA</td></tr>
+<tr><td>CAMP</td><td>Camshaft Position Control</td><td>Intake/exhaust cam target maps, VVT controller, overlap management.</td><td>PHS_EIN + PHS_AUS</td></tr>
+<tr><td>COMP</td><td>Component Protection</td><td>Exhaust temperature model, knock thresholds, overboost protection, derating strategies.</td><td>ATM + component protection</td></tr>
+<tr><td>IDLE</td><td>Idle Speed Control</td><td>Target idle speed, torque reserve for idle, anti-stall, deceleration fuel cut.</td><td>LDR + LEER</td></tr>
+<tr><td>DIAG</td><td>Diagnostics &amp; OBD</td><td>Misfire detection, catalyst monitoring, oxygen sensor monitoring, comprehensive component monitoring.</td><td>OBD all monitors</td></tr></table></div>
+<h2>5.2 Function Group Hierarchy (INCA Navigation)</h2>
+<div class="code-block"><pre><code>  INCA Workspace Explorer - Function Tree:
+  VECM (Virtual Engine Control Model)
+   |- Torque Model
+   |   |- KFMIOP: Optimum engine torque map [%]
+   |   |- KFMIRL: Nominal charge conversion [%]
+   |   |- MDNORM: Base torque normalization [Nm]
+   |   |- KFZWOP: Optimum ignition angle [deg]
+   |- Ignition Efficiency
+   |   |- ETAZW: Ignition angle efficiency [%]
+   |   |- KFDETAZW: Delta efficiency vs ignition angle
+   |- Lambda Efficiency
+   |   |- ETALAM: Lambda efficiency [%]
+   |   |- KFLAM_ETA: Lambda efficiency correction map
+   |- Mechanical Loss
+   |   |- MDVERL: Mechanical loss torque [%]
+   |   |- KFMDVERL: Friction model coefficients
+   `- Monitoring Model
+       |- KFMIOP_MON: Optimum torque for monitoring
+       |- KFZWOP_MON: Optimum ignition angle for monitoring
+  TQMG (Torque Management)
+   |- Pedal Interpretation (KFPED maps)
+   |- Torque Arbitration (MDKOG coordination)
+   |- Limiters (max/min torque by RPM, gear, temp)
+   `- Torque Monitoring Paths</code></pre></div>
+<h2>5.3 SWC Encapsulation of Calibration Parameters</h2>
+<p>Each function group is implemented as one or more AUTOSAR Software Components (SWCs). Calibration parameters are encapsulated within each SWC:</p>
+<p>Each SWC declares its calibration parameters as SWC-INTERNAL (private) or SWC-EXPORTED (accessible to other SWCs).</p>
+<p>Parameters are accessed via AUTOSAR Port-Interfaces, not direct memory access (as in MED17).</p>
+<p>The A2L file maps SWC parameter identifiers to physical memory addresses.</p>
+<p>The MDX file describes the SWC-to-parameter-to-function hierarchy for INCA navigation.</p>
+<p>Some parameters from MED17 have been absorbed into SWC internal logic and are no longer individually calibratable.</p>
+<h1>Quick Start: Transitioning from MED17 to MG1</h1>
+<p>This quick-start guide is for experienced MED17 calibrators beginning their first MG1 project. It provides the essential differences organized by calibration domain, plus a checklist of "things that will trip you up" based on common migration mistakes.</p>
+<h2>QS.1 Top 10 Things That Will Surprise You About MG1</h2>
+<div class="table-wrap"><table><tr><th>#</th><th>MED17 (Map-Based)</th><th>MG1 (Function-Based)</th><th>Why It Matters</th></tr>
+<tr><td>1</td><td>Edit KFURL map cells directly</td><td>Calibrate MDKCHRG (eta_vol coefficients). The model computes the entire surface.</td><td>You cannot edit individual cells. A coefficient change affects the entire RPM x load range.</td></tr>
+<tr><td>2</td><td>KFMIOP and KFMIRL are independent maps</td><td>KFMIOP and KFMIRL must be a mathematically consistent inverse pair.</td><td>An inconsistent pair triggers torque monitoring limp mode (DTC P0601). Always update both simultaneously.</td></tr>
+<tr><td>3</td><td>Parameter count: 1500-2500</td><td>Parameter count: 800-1200</td><td>Fewer parameters but each has wider impact. More careful validation required per parameter change.</td></tr>
+<tr><td>4</td><td>MED17: one torque monitoring path</td><td>MG1: three independent monitoring paths (ASIL-D)</td><td>More monitoring = more calibration validation needed. Monitoring model must mirror main model exactly.</td></tr>
+<tr><td>5</td><td>INCA 6.x with A2L only</td><td>INCA 7.x with A2L + MDX</td><td>INCA 6.x cannot read MG1 A2L files. MDX enables function tree navigation. Always request MDX from OEM.</td></tr>
+<tr><td>6</td><td>Parameters organized alphabetically</td><td>Parameters organized by SWC/function group (VECM, TQMG, ACHC, etc.)</td><td>You cannot find parameters by alphabetical search alone. Learn the function group structure first.</td></tr>
+<tr><td>7</td><td>Self-tuning ECUs less common</td><td>KNOCK: per-cylinder adaptation, LAMBDA: adaptive trim, COMP: adaptive derating</td><td>MG1 adapts to aging, fuel quality, and driving conditions. You must calibrate the adaptation ranges and rates, not just the base values.</td></tr>
+<tr><td>8</td><td>MBC is optional in early MED17</td><td>MBC (DoE + modeling) is mandatory for MG1</td><td>Manual point-by-point calibration of 200+ map cells is impractical for MG1 models. You must use AVL CAMEO or equivalent.</td></tr>
+<tr><td>9</td><td>Map smoothing via INCA tools</td><td>Model inherently smooths. No manual smoothing needed.</td><td>Stop smoothing maps! If the model produces a rough surface, the model coefficients or physics assumptions are wrong. Fix the model, not the surface.</td></tr>
+<tr><td>10</td><td>Security: basic encryption on late versions</td><td>Security: signed calibration, CVN, bench protection from mid-2020</td><td>Post-2020 MG1 ECUs require authorized tooling for calibration changes. CVN restoration is mandatory after flash.</td></tr></table></div>
+<h2>QS.2 MED17 → MG1 Parameter Name Migration</h2>
+<p>Many calibration parameters have changed names between MED17 and MG1. This table provides the most common mappings:</p>
+<div class="table-wrap"><table><tr><th>Function</th><th>MED17 Parameter</th><th>MG1 Parameter</th><th>Notes</th></tr>
+<tr><td>Torque normalization</td><td>KFTQMAX (max torque)</td><td>MDNORM (normalization constant)</td><td>Different concept: MDNORM is not a limiter, it is a scaling factor. KFTQMAX was a hard limit.</td></tr>
+<tr><td>Optimum torque</td><td>KFMIPO (MED17 torque map)</td><td>KFMIOP (charge -&gt; torque)</td><td>Same letters, different order. KFMIOP is the inverse of KFMIRL (which did not exist in MED17).</td></tr>
+<tr><td>Max torque limit</td><td>KFTQMAX (also max torque)</td><td>MDMAXNMOT (max indicated torque)</td><td>MDMAXNMOT is the actual torque ceiling. Separate from MDNORM.</td></tr>
+<tr><td>Volumetric efficiency</td><td>KFURL (direct VE map)</td><td>MDKCHRG (VE model coefficients)</td><td>KFURL had 200+ cells. MDKCHRG has 5-8 coefficients.</td></tr>
+<tr><td>Base ignition angle</td><td>KW_Base (or KFZW_BAS)</td><td>KFZWOP (optimum ignition)</td><td>KFZWOP is the MBT reference. KW_Base was a physical measurement.</td></tr>
+<tr><td>Knock adaptation</td><td>N-Werte knock adaptation</td><td>KFKR_ADAPT (coefficient-based)</td><td>Same concept but MG1 adaptation uses model coefficients, not per-cell values.</td></tr>
+<tr><td>Lambda target</td><td>KFLAMBTS (lambda target map)</td><td>LAMBAS + LAM_PWR + LAM_CP + LAM_WARMUP + LAM_KNOCK</td><td>MG1 uses additive rule-based lambda. KFLAMBTS was a single map.</td></tr>
+<tr><td>Boost target</td><td>LDRLFS (boost pressure map)</td><td>LDRXN (charge limit -&gt; derived boost)</td><td>MG1 boost is derived from charge limit, not directly specified. LDRUN is the derived pressure.</td></tr>
+<tr><td>Wastegate duty</td><td>LDRDC (duty cycle)</td><td>KFLDRW (WG feed-forward duty)</td><td>Same function, different parameter name.</td></tr>
+<tr><td>Idle speed target</td><td>LL_SOLL (idle target RPM)</td><td>NMOT_IDL_BASE (base idle RPM)</td><td>Same function, name standardized to NMOT_IDL_ prefix.</td></tr>
+<tr><td>Catalyst heating</td><td>KFKATRET (CAT heating retard)</td><td>KFZW_KAT + KFCSTR_CAT_RETARD</td><td>MG1 separates steady-state CAT retard (KFZW_KAT) from cold start CAT retard (KFCSTR_CAT_RETARD).</td></tr></table></div>
+<h2>QS.3 First MG1 Calibration Session Checklist</h2>
+<p>Before your first MG1 online calibration session, verify these items: <span class="cal-note"><strong>KFMIOP/KFMIOP_MON:</strong> the #1 cause of MG1 limp mode — verify they match before every flash, not just the first one</span></p>
+<div class="code-block"><pre><code>  Pre-Flight Checklist for MG1 Online Calibration:
+  [ ] INCA 7.x installed and licensed (INCA 6.x will NOT work)
+  [ ] A2L file obtained and imported (check file size: 5-15 MB)
+  [ ] MDX file obtained and imported (enables function tree)
+  [ ] ECU variant identified from A2L MODULE name (MG1CSxxx or MG1CPxxx)
+  [ ] ECU_CALIBRATION_OFFSET verified (0x800000 for SPC5777, 0xA00000 for AURIX)
+  [ ] Seed/key access confirmed (check with OEM or tool supplier)
+  [ ] CVN recorded before first calibration change (baseline for comparison)
+  [ ] KFMIOP == KFMIOP_MON verified (critical: prevents limp mode)
+  [ ] KFZWOP == KFZWOP_MON verified (ignition monitoring mirror)
+  [ ] TQ_MON_THRESH = 20% for initial development (reduce to 10-15% for production)
+  [ ] XCP/CCP interface configured (CAN FD at 2 Mbit/s or Ethernet)
+  [ ] Baseline measurement data logging configured (NMOT, RL_W, lambda, boost, knock)
+  [ ] Backup of original calibration saved (encrypted .cdf or .hex file)
+  [ ] Emergency recovery plan confirmed (flash backup if monitoring engages limp mode)</code></pre></div>
+<div class="note-critical"><strong>CRITICAL: The single most common MG1 calibration mistake by MED17-experienced calibrators: editing KFMIOP without copying the changes to KFMIOP_MON. This will cause a torque monitoring fault (P0601) the next time the engine operates at the modified load point. The second most common mistake: treating MDNORM like MED17's KFTQMAX (a torque limit). MDNORM is a normalization constant, not a limiter. MDMAXNMOT is the limit. Confusing these two causes apparent "torque ceiling" issues that are actually scaling errors.</strong></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Function groups:</strong> Learn the SWC structure (VECM, TQMG, ACHC, etc.) before searching — parameters are not alphabetical.</li>
+<li><strong>KFMIOP/KFMIOP_MON:</strong> Identity between these is the #1 cause of MG1 limp mode — verify before every flash.</li>
+<li><strong>MDNORM vs MDMAXNMOT:</strong> MDNORM is a normalization constant, not a torque limit — use MDMAXNMOT for the torque ceiling.</li>
+<li><strong>Run the checklist:</strong> Execute the pre-flight checklist before every online session to avoid common setup pitfalls.</li>
+</ul></div>
+</div>

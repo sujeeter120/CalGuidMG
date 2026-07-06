@@ -1,0 +1,54 @@
+<div class="chapter" data-chapter="68">
+<h1 id="ch68" data-chapter="68" class="chapter-heading">68. After-Treatment Systems &amp; Emission Control</h1>
+
+<h2>68.1 Three-Way Catalyst</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain how a Three-Way Catalyst (TWC) works.</h3>
+<p>TWC simultaneously converts three pollutants: HC + O2 to CO2 + H2O (oxidation); CO + O2 to CO2 (oxidation); NOx + CO + HC to N2 + CO2 + H2O (reduction).</p>
+<p>Maximum efficiency (98%+ for all three) occurs only at lambda = 1.0 (stoichiometric), in a narrow window called the "lambda window." If too rich, CO and HC slip. If too lean, NOx slips.</p>
+<p><strong>Oxygen storage:</strong> The catalyst contains ceria (CeO2) that stores oxygen during lean and releases it during rich operation, buffering small lambda deviations. Calibration monitors the oxygen storage capacity to detect catalyst aging.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What after-treatment systems are used in gasoline engines for BS6 Stage II?</h3>
+<p><strong>1. TWC (Three-Way Catalyst):</strong> Primary emission control. Mounted close to the engine for fast light-off.</p>
+<p><strong>2. GPF (Gasoline Particulate Filter):</strong> Required for GDI engines to meet PN limits. Traps soot particles. Requires regeneration (burning trapped soot) by running rich/hot.</p>
+<p><strong>3. Secondary Air Injection:</strong> Pumps air into the exhaust during cold start to oxidize HC/CO and heat the catalyst faster.</p>
+<p><strong>4. EGR (Exhaust Gas Recirculation):</strong> Recirculates exhaust to intake to reduce NOx by lowering combustion temperature.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is catalyst light-off and how do you calibrate for it?</h3>
+<p>Catalyst light-off is the temperature at which the catalyst becomes active (>50% efficiency), typically 300-350 C. Before light-off, raw emissions pass through unconverted.</p>
+<p>Calibration strategies to reach light-off faster: (1) Retarded spark timing — delays combustion, increases exhaust temperature; (2) Fast idle — higher RPM increases exhaust flow and temperature; (3) Late injection (GDI) — post-injection in the exhaust stroke to burn fuel in the catalyst; (4) Secondary air injection — exothermic reaction in exhaust heats the catalyst.</p>
+<p>Trade-off: Faster light-off means higher fuel consumption. The optimal strategy balances total cycle emissions against fuel penalty.</p>
+</div>
+
+<h2>68.2 GPF &amp; SCR Systems</h2>
+
+<div class="qa-pair">
+<h3>Q: How does GPF calibration work?</h3>
+<p>Gasoline Particulate Filter (GPF) traps particulate matter (soot) from GDI engines. Calibration areas: (1) Soot load model — estimates how much soot is trapped based on engine operating conditions; (2) Regeneration strategy — when soot load exceeds threshold, the engine runs rich/hot to burn off the soot; (3) Passive vs active regeneration — passive occurs during normal high-load driving, active is triggered by ECU; (4) Pressure drop monitoring — differential pressure sensor across the filter indicates soot load; (5) Ash accumulation — non-combustible residue accumulates over lifetime, must be accounted for in the model.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What is the difference between the lambda window for TWC vs lean-burn operation?</h3>
+<p>For TWC operation: lambda must be exactly 1.0 (stoichiometric) for simultaneous conversion of HC, CO, and NOx. The "lambda window" is approximately 0.99-1.01.</p>
+<p>For lean-burn operation: lambda is greater than 1.0 (typically 1.3-2.0). TWC cannot reduce NOx in lean exhaust. Requires additional after-treatment: Lean NOx Trap (LNT) that stores NOx during lean and releases/reduces it during brief rich spikes, or Selective Catalytic Reduction (SCR) that uses urea injection to reduce NOx.</p>
+<p>BS6 Stage II gasoline engines in India primarily use stoichiometric operation with TWC+GPF. Lean-burn is not common due to the cost of lean NOx after-treatment.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>TWC requires lambda=1.0 for 98%+ efficiency — the &quot;lambda window&quot; is critical</li>
+
+<li>GPF regeneration strategy balances soot burn-off against fuel penalty</li>
+
+<li>Catalyst light-off time is the primary cold start emission challenge</li>
+
+<li>After-treatment calibration is tightly coupled with engine-out emission calibration</li>
+
+</ul></div>
+
+</div>

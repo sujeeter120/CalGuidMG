@@ -1,0 +1,295 @@
+<div class="chapter" data-chapter="83">
+<h1 id="ch83" data-chapter="83" class="chapter-heading">83. P0–P4 Hybrid Architectures: Structure, Advantages &amp; Calibration</h1>
+
+<h2>83.1 Hybrid Architecture Overview</h2>
+
+<p>Hybrid electric vehicles (HEVs, PHEVs, MHEVs) are classified by the position of the electric machine(s) relative to the internal combustion engine and transmission. The <strong>P-position nomenclature</strong> (P0 through P4) standardizes this classification and directly determines the vehicle's hybrid capabilities — stop-start, regenerative braking, torque assist, electric launch, and EV-only driving.</p>
+
+<p>Each architecture represents a different trade-off among: hybridization depth (how much electric power is available), system complexity, packaging constraints, production cost, and calibration effort. Understanding these trade-offs is essential for calibration engineers because the architecture dictates which hybrid functions are available and how they must be calibrated.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Architecture</th><th>e-Machine Position</th><th>EV Drive</th><th>Regen</th><th>Torque Assist</th><th>Relative Cost</th><th>Calibration Complexity</th></tr>
+<tr><td>P0 (BSG)</td><td>Belt-driven on FEAD</td><td>No</td><td>Limited</td><td>Limited (5-15 Nm)</td><td>Low</td><td>Low</td></tr>
+<tr><td>P1 (CISG)</td><td>Crankshaft-integrated</td><td>No</td><td>Moderate</td><td>Moderate</td><td>Low-Moderate</td><td>Low-Moderate</td></tr>
+<tr><td>P2</td><td>Between engine &amp; transmission (clutch-isolated)</td><td>Yes</td><td>High</td><td>High</td><td>Moderate</td><td>High</td></tr>
+<tr><td>P3</td><td>Transmission output shaft</td><td>Yes</td><td>Very High</td><td>High</td><td>Moderate-High</td><td>Moderate</td></tr>
+<tr><td>P4</td><td>Rear axle (e-axle)</td><td>Yes (2WD/AWD)</td><td>Very High</td><td>Very High</td><td>High</td><td>Very High</td></tr>
+</table></div>
+
+<h2>83.2 P0 — Belt Starter Generator (BSG)</h2>
+
+<h3>Architecture</h3>
+<p>The electric machine is connected to the engine's front-end accessory drive (FEAD) via a reinforced belt. The same belt drives the alternator, A/C compressor, and (in some configurations) the water pump. The BSG replaces both the conventional alternator and the starter motor.</p>
+
+<h3>Key Characteristics</h3>
+<ul>
+<li><strong>Voltage:</strong> 12V (low-power) or 48V (high-power). Modern P0 systems are almost exclusively 48V.</li>
+<li><strong>Power range:</strong> 5-15 kW peak (48V). Limited by belt slip torque (~60 Nm max at crankshaft).</li>
+<li><strong>Functions:</strong> Stop-start, regenerative braking (3-10 kW), torque assist during tip-in (5-15 Nm), alternator load control, active dampening (crankshaft torsional vibration cancellation).</li>
+</ul>
+
+<h3>Advantages</h3>
+<ul>
+<li>Minimal engine modification — bolts onto existing FEAD. No transmission changes required.</li>
+<li>Lowest cost hybrid solution. Ideal for entry-level hybridization.</li>
+<li>Belt-driven system is serviceable with conventional tools.</li>
+<li>48V architecture reduces cable harness cost compared to HV systems.</li>
+</ul>
+
+<h3>Disadvantages</h3>
+<ul>
+<li><strong>No EV driving:</strong> The engine always rotates with the BSG (belt cannot be decoupled). Electric-only propulsion is impossible.</li>
+<li><strong>Limited regen efficiency:</strong> Regenerative energy must flow through the belt, alternator rectifier losses, and engine friction (pumping losses from rotating engine). Net regen efficiency is ~60-70% vs ~85-90% for P2/P3.</li>
+<li><strong>Belt slip limitation:</strong> Torque above the belt-slip threshold (~60 Nm at crankshaft) causes belt squeal and accelerated belt wear. This limits both torque assist and regen capture.</li>
+<li><strong>FEAD packaging:</strong> Adding a BSG requires FEAD space. Some engine bays cannot accommodate the larger belt system without re-architecting.</li>
+</ul>
+
+<h3>Calibration Implications</h3>
+<div class="table-wrap"><table>
+<tr><th>Parameter / Function</th><th>Description</th><th>Calibration Notes</th></tr>
+<tr><td>Start sequence</td><td>BSG spins engine to 600-800 RPM before first injection</td><td>KFHYB_BSG_START: target speed vs coolant temperature. Higher target at cold start. Must overcome engine friction without belt slip.</td></tr>
+<tr><td>Torque assist ramp</td><td>BSG provides 5-15 Nm during tip-in while engine torque builds</td><td>KFHYB_BSG_ASSIST: ramp rate [Nm/s] must match turbo spool characteristic. Too fast: belt slip. Too slow: turbo lag perceived.</td></tr>
+<tr><td>Regen blending</td><td>During deceleration, BSG recovers energy while friction brakes blend</td><td>KFHYB_BSG_RECUP: max regen torque vs speed [Nm]. Must reduce regen at low SOC and high battery temperature. Coordinate with ESP brake request.</td></tr>
+<tr><td>Active dampening</td><td>BSG applies counter-torque to cancel crankshaft torsional vibrations</td><td>Active torsional vibration damping (ATVD) calibration. Inject specific frequency counter-torque based on engine order (typically 1.5th, 2nd, 3rd order). Reduces gear rattle at low RPM.</td></tr>
+<tr><td>Belt slip detection</td><td>Monitor BSG speed vs crankshaft speed for belt slip</td><td>If speed difference exceeds calibration threshold (KFLSD_BSG_SLIP_THR), reduce BSG torque request immediately. Prevent belt damage.</td></tr>
+<tr><td>Electrical load management</td><td>48V battery SOC management</td><td>KFHYB_SOC_TARGET: target SOC range (typically 60-80%). Adjust alternator/BSG load at idle to maintain SOC. Increase idle speed if SOC drops below threshold.</td></tr>
+</table></div>
+
+<h2>83.3 P1 — Crankshaft-Integrated Starter Generator (CISG)</h2>
+
+<h3>Architecture</h3>
+<p>The electric machine is mounted directly on the engine crankshaft, between the engine and transmission, replacing the conventional flywheel / flexplate. The rotor is integrated into the flywheel mass, and the stator is mounted to the engine block or bell housing. No belt or clutch decouples the motor from the engine.</p>
+
+<h3>Key Characteristics</h3>
+<ul>
+<li><strong>Voltage:</strong> 48V or 200-400V (HV)</li>
+<li><strong>Power range:</strong> 10-30 kW (48V), 30-80 kW (HV)</li>
+<li><strong>Functions:</strong> Silent start (no starter pinion noise), torque assist, regen, active dampening, engine speed control. <strong>No EV-only driving</strong> (engine always rotates with motor).</li>
+</ul>
+
+<h3>Advantages</h3>
+<ul>
+<li>Higher torque capacity than P0 (no belt slip limit). 100-200 Nm at crankshaft is feasible.</li>
+<li>Smoothest engine start-stop — the motor spins the crank silently and instantly. No starter motor engagement noise.</li>
+<li>Active dampening is more effective than P0 because the motor is directly on the crank without belt compliance.</li>
+<li>No FEAD packaging constraints. The motor is integrated into the driveline, not the accessory belt.</li>
+</ul>
+
+<h3>Disadvantages</h3>
+<ul>
+<li><strong>Still no EV drive:</strong> The engine is permanently coupled. All electric propulsion must spin the engine, wasting energy through engine pumping losses.</li>
+<li><strong>Crankshaft length increase:</strong> The motor stack adds length to the powertrain, potentially conflicting with vehicle packaging (especially transverse installations).</li>
+<li><strong>Inertia increase:</strong> The rotor adds significant rotational inertia, affecting engine acceleration response and NVH characteristics.</li>
+<li><strong>Wet vs dry environment:</strong> The motor operates in the engine-transmission interface, exposed to heat and potential oil contamination. Requires robust sealing and thermal management.</li>
+</ul>
+
+<h3>Calibration Implications</h3>
+<ul>
+<li><strong>Start calibration:</strong> Motor can spin the engine to any speed without belt constraints. Calibrate start speed vs fuel injection timing for minimum emissions and maximum smoothness. Target: imperceptible start within 200-300ms.</li>
+<li><strong>Active dampening calibration:</strong> The motor applies precisely calculated counter-torque at engine firing frequency. Calibration requires crankshaft speed sensor signal processing to isolate torsional vibration components. The counter-torque magnitude and phase must be calibrated for each engine order across the speed range.</li>
+<li><strong>Regen with engine drag:</strong> Since the engine rotates during regen, the net regen energy is: Motor_generated_power - Engine_pumping_losses. Calibrate the trade-off: at low regen request, it may be more efficient to use friction brakes alone (keep engine off) rather than spin the engine for minimal regen.</li>
+<li><strong>Engine-off friction estimation:</strong> The ECU must accurately estimate engine friction when the motor is used for speed control during deceleration. KFHYB_CISG_FRIC_EST: friction torque vs RPM and coolant temperature [Nm].</li>
+</ul>
+
+<h2>83.4 P2 — Motor Between Engine and Transmission (with Clutch)</h2>
+
+<h3>Architecture</h3>
+<p>The electric machine is positioned between the engine and transmission, separated from the engine by a <strong>clutch (K0)</strong>. When the clutch is open, the engine is fully decoupled from the driveline, allowing true electric-only (EV) driving. The motor can be connected to the transmission input shaft permanently (P2.0) or through a separate gear ratio (P2.5, e.g., Hyundai/Kia TMED system).</p>
+
+<p><strong>P2 variants:</strong></p>
+<ul>
+<li><strong>P2.0:</strong> Motor on transmission input, concentric with input shaft. Compact but limited by transmission input shaft diameter.</li>
+<li><strong>P2.5:</strong> Motor connected to transmission via a gear pair (e.g., Hyundai TMED). Allows higher torque through gear reduction. Motor can be packaged off-axis for better space utilization.</li>
+<li><strong>P2 + DCT:</strong> Motor between engine and dual-clutch transmission. The K0 clutch is the first clutch of the DCT. Most common in VW Group PHEVs.</li>
+</ul>
+
+<h3>Key Characteristics</h3>
+<ul>
+<li><strong>Voltage:</strong> 200-400V (almost exclusively HV)</li>
+<li><strong>Power range:</strong> 30-150 kW typical</li>
+<li><strong>Functions:</strong> EV-only driving (50-130 km/h max), stop-start, full regen, torque assist, load point shifting, torque fill during shifts (with DCT/AT), series mode (engine generates via motor while motor drives — limited efficiency).</li>
+</ul>
+
+<h3>Advantages</h3>
+<ul>
+<li><strong>Full EV driving:</strong> When the K0 clutch is open, the vehicle drives purely on electric power with no engine drag. This enables zero-emission zones, silent neighborhoods, and significant fuel savings in city driving.</li>
+<li><strong>Highest EV efficiency:</strong> No engine friction losses during EV mode. All electric energy goes to the wheels.</li>
+<li><strong>Parallel hybrid operation:</strong> Both engine and motor can add torque to the same shaft. Combined output can exceed either alone, enabling downsized engines.</li>
+<li><strong>Load point shifting:</strong> The engine can run at its most efficient operating point while the motor absorbs or adds torque to meet the wheel demand. This is the core of hybrid fuel economy benefit.</li>
+<li><strong>Torque fill:</strong> During gear shifts, the motor maintains wheel torque while the engine torque is interrupted for the shift event. This eliminates the "torque hole" and provides seamless acceleration.</li>
+<li><strong>Regen efficient:</strong> Engine is decoupled during regen, so no engine braking losses. Net regen efficiency ~85-90%.</li>
+</ul>
+
+<h3>Disadvantages</h3>
+<ul>
+<li><strong>Highest calibration complexity:</strong> Mode transitions (EV→HEV→EV) must be imperceptible. Clutch control, motor torque coordination, and engine start synchronization create dozens of critical calibration parameters.</li>
+<li><strong>Packaging challenges:</strong> Adding a motor and clutch between engine and transmission increases powertrain length by 80-150mm. Transverse engine installations (common in compact cars) are particularly constrained.</li>
+<li><strong>K0 clutch wear:</strong> Frequent clutch actuation for mode transitions (especially in city driving) accelerates clutch wear. Clutch protection strategies limit aggressive transitions.</li>
+<li><strong>Cost:</strong> HV battery, HV motor, inverter, clutch actuation system, and enhanced cooling all add significant cost over conventional powertrain.</li>
+<li><strong>NVH challenges:</strong> Engine start while driving (EV→HEV transition) creates NVH events that must be masked by motor torque modulation. ICE cranking vibration can be felt if not properly calibrated.</li>
+</ul>
+
+<h3>Calibration Implications</h3>
+
+<p><strong>Mode Transitions — the primary calibration challenge:</strong></p>
+
+<div class="table-wrap"><table>
+<tr><th>Transition</th><th>Sequence</th><th>Calibration Parameters</th><th>Target Duration</th></tr>
+<tr><td>EV → Engine Start</td><td>1. Motor starts engine via K0 clutch slip<br>2. Engine reaches synchronization speed<br>3. Fuel injection and ignition enabled<br>4. K0 clutch fully closes<br>5. Torque split between engine and motor</td><td>KFHYB_P2_START_SPD: target engine start speed [RPM]<br>KFHYB_P2_START_SLIP: K0 clutch slip profile [Nm vs time]<br>KFHYB_P2_START_INJ: fuel injection timing after start [ms]<br>KFHYB_P2_START_BLEND: torque handover rate [Nm/cycle]</td><td>200-400ms</td></tr>
+<tr><td>Engine → EV</td><td>1. Engine torque reduced to zero<br>2. Fuel cut commanded<br>3. K0 clutch opens when engine torque ≈ 0<br>4. Motor takes over total torque demand</td><td>KFHYB_P2_EV_TQRED: engine torque reduction ramp [Nm/s]<br>KFHYB_P2_EV_CLUTCH: clutch open timing relative to fuel cut [ms]<br>KFHYB_P2_EV_FILL: motor torque fill rate during handover [Nm/s]</td><td>100-300ms</td></tr>
+<tr><td>Torque Split</td><td>1. Engine and motor both active<br>2. HCU calculates optimal split for efficiency<br>3. Engine setpoint sent to MG1<br>4. Motor setpoint sent to inverter</td><td>KFHYB_P2_SPLIT_MAX: max engine torque in split mode [Nm]<br>KFHYB_P2_SPLIT_RATE: torque split transition rate [Nm/s]<br>KFHYB_P2_SPLIT_SOC: SOC threshold for load point shifting [%]</td><td>Continuous</td></tr>
+<tr><td>Torque Fill (Shift)</td><td>1. Pre-shift: motor torque increases, engine torque reduces<br>2. Shift event: motor holds wheel torque constant<br>3. Post-shift: engine torque ramps in, motor torque reduces</td><td>KFHYB_P2_FILL_PRE: pre-shift motor torque increase [Nm]<br>KFHYB_P2_FILL_HOLD: motor torque during shift inertia phase [Nm]<br>KFHYB_P2_FILL_POST: post-shift torque blend rate [Nm/cycle]</td><td>200-600ms total shift</td></tr>
+</table></div>
+
+<p><strong>Thermal calibration considerations for P2:</strong></p>
+<ul>
+<li>Motor generates significant heat during sustained high-torque operation (hill climb with EV mode, sustained regen downhill). Motor temperature model (KFHYP2_MOT_TEMP) must derate torque before thermal damage.</li>
+<li>K0 clutch generates heat during slip starts (EV→HEV transition). KFHYP2_CLUTCH_ENERGY: cumulative clutch energy model prevents excessive wear. If clutch energy exceeds threshold, lock clutch and disable EV mode until cool-down.</li>
+<li>Inverter cooling: high-current switching generates IGBT losses. KFHYP2_INV_TEMP: inverter temperature derating curve. Typically begins derating at 70°C IGBT junction temperature.</li>
+</ul>
+
+<p><strong>Drivability calibration for P2:</strong></p>
+<ul>
+<li><strong>Tip-in response:</strong> During EV mode, tip-in response is instant (motor generates full torque within 20-50ms). When engine start is required (high torque demand), the start delay (200-400ms) must be masked by motor torque delivery, then smoothly transition to combined torque.</li>
+<li><strong>Tip-out response:</strong> When the driver releases the accelerator, regen torque onset must be calibrated for natural deceleration feel. Too aggressive regen feels like braking; too little regen requires more friction brake use.</li>
+<li><strong>Shuffle control:</strong> Driveline oscillations after mode transitions or shifts. KFHYP2_SHUFFLE_DMP: active damping torque applied by motor to cancel first-order driveline oscillation. Calibrated from vehicle testing with accelerometers on driveline components.</li>
+</ul>
+
+<h2>83.5 P3 — Motor on Transmission Output</h2>
+
+<h3>Architecture</h3>
+<p>The electric machine is mounted on the transmission output shaft (or integrated into the transmission housing, driving the output). The motor is on the "wheel side" of the transmission, meaning its speed is proportional to vehicle speed (multiplied by the final drive ratio). The engine can still be connected through the transmission (in any gear) or decoupled if a K0 clutch is present.</p>
+
+<h3>Key Characteristics</h3>
+<ul>
+<li><strong>Voltage:</strong> 200-400V</li>
+<li><strong>Power range:</strong> 30-120 kW typical</li>
+<li><strong>Functions:</strong> EV-only driving, high-efficiency regen (no transmission losses during regen — motor speed is directly coupled to wheel speed), torque assist, series mode (limited).</li>
+</ul>
+
+<h3>Advantages</h3>
+<ul>
+<li><strong>Highest regen efficiency:</strong> During regenerative braking, energy does not flow through the transmission. No gear meshing losses, no clutch drag. Motor speed is always proportional to wheel speed, so regen is available in any gear and at any time the vehicle is moving.</li>
+<li><strong>Gear-independent torque assist:</strong> The motor can provide torque regardless of which gear the transmission is in. Torque fill during shifts is seamless — the motor is always connected to the wheels.</li>
+<li><strong>Simpler mode transitions:</strong> The motor is on the output side, so EV→HEV transitions do not require the motor speed to match the engine speed. The K0 clutch (if present) only needs to synchronize the engine to the transmission input speed, which is the motor speed divided by the gear ratio — easier than P2 synchronization.</li>
+<li><strong>Better packaging (sometimes):</strong> The motor can be packaged coaxially with the transmission output or integrated into the transmission housing, reducing powertrain length compared to P2.</li>
+</ul>
+
+<h3>Disadvantages</h3>
+<ul>
+<li><strong>Motor speed limited by vehicle speed:</strong> At low vehicle speeds, the motor spins slowly (limited by gear ratio), reducing available power and regen capability. At high speeds, the motor may overspeed if the gear ratio is too high.</li>
+<li><strong>No torque multiplication:</strong> The motor torque is not multiplied by transmission gearing. A P3 motor must produce higher torque at the shaft to achieve the same wheel torque as a P2 motor (which benefits from the transmission gear ratio).</li>
+<li><strong>Series mode is inefficient:</strong> If the engine must charge the battery while driving (series mode), power flows: Engine → Transmission → Motor (as generator) → Battery → Motor (drive). This two-motor conversion has ~65-70% efficiency vs a direct mechanical path at ~90-95%.</li>
+<li><strong>Transmission integration complexity:</strong> The motor must be integrated into the transmission housing, requiring transmission design modifications. Not a simple "add-on" like P0 or some P2 configurations.</li>
+</ul>
+
+<h3>Calibration Implications</h3>
+<ul>
+<li><strong>Regen calibration:</strong> Since the motor is directly coupled to the wheels (through final drive), regen torque is directly felt by the driver. Calibrate KFHYP3_RECUP_TQ vs pedal position and vehicle speed. The regen torque must be smooth and predictable, especially at low speeds where torque steps are most noticeable.</li>
+<li><strong>Motor speed limiter:</strong> Calibrate maximum motor speed limit (KFHYP3_SPD_MAX) based on motor design limits. At high vehicle speeds (e.g., 180 km/h), motor speed must not exceed its mechanical limit.</li>
+<li><strong>Creep calibration:</strong> During EV mode, the motor must provide "creep" torque (simulating automatic transmission creep) when the brake is released. KFHYP3_CREEP_TQ: creep torque map vs vehicle speed [Nm]. Must be consistent with ICE vehicle creep feel.</li>
+<li><strong>Gear shift coordination:</strong> During transmission shifts, the motor torque must be coordinated with the shift event. Unlike P2 (which fills the torque hole), P3 motor can maintain constant torque throughout the shift because it is on the output side. Calibrate KFHYP3_SHIFT_HOLD: motor torque hold during inertia phase [Nm].</li>
+</ul>
+
+<h2>83.6 P4 — Motor on Rear Axle (e-Axle)</h2>
+
+<h3>Architecture</h3>
+<p>The electric machine is mounted on the rear axle (or front axle in some configurations), completely independent of the engine-transmission unit. The P4 motor drives one axle while the engine drives the other, creating an electric all-wheel-drive (e-AWD) system without a mechanical propshaft. The motor is typically integrated into a compact "e-axle" unit containing the motor, gear reduction, differential, and sometimes an integrated inverter.</p>
+
+<h3>Key Characteristics</h3>
+<ul>
+<li><strong>Voltage:</strong> 300-800V (800V architecture is increasingly common for P4)</li>
+<li><strong>Power range:</strong> 50-250 kW typical (high-performance variants up to 350 kW per axle)</li>
+<li><strong>Functions:</strong> EV-only driving (full capability — the P4 axle provides all propulsion when the engine is off), e-AWD (engine drives front, motor drives rear), torque vectoring (between left and right rear wheels if dual motors or differential torque control), high-power regen, launch assist.</li>
+</ul>
+
+<h3>Advantages</h3>
+<ul>
+<li><strong>Full EV capability with AWD:</strong> The vehicle can operate as a rear-wheel-drive EV when the engine is off, or as an AWD hybrid when both power sources are active. The P4 axle provides full propulsion independently of the engine.</li>
+<li><strong>Torque vectoring:</strong> With independent motor control per wheel (dual rear motors) or a torque-vectoring differential, P4 enables precise yaw moment control. This transforms vehicle dynamics — the car can rotate on corner entry and stabilize on exit, independent of braking intervention.</li>
+<li><strong>Launch performance:</strong> Combined engine (front) + motor (rear) torque provides AWD traction for maximum acceleration. The instantaneous torque of the electric motor fills the gap before the engine reaches peak torque.</li>
+<li><strong>No mechanical AWD complexity:</strong> Eliminates the propshaft, center differential, rear differential (if dual motors), and transfer case. This saves weight, reduces driveline friction losses, and simplifies packaging.</li>
+<li><strong>Highest regen potential:</strong> Two independent regen sources (front transmission-coupled and rear direct-drive) maximize energy recovery. Regen can be biased to the rear axle for stability.</li>
+<li><strong>Regen during engine-on:</strong> Even when the engine is running, the P4 motor can harvest energy (e.g., during cruising on a downhill gradient) without affecting engine operation.</li>
+</ul>
+
+<h3>Disadvantages</h3>
+<ul>
+<li><strong>Highest cost:</strong> Separate HV motor, inverter, gearbox, and cooling system for the rear axle. Two complete electric drive systems (if front P2 + rear P4).</li>
+<li><strong>Weight:</strong> The e-axle adds significant unsprung and total mass (~80-120 kg). Affects ride quality, handling balance, and energy consumption.</li>
+<li><strong>Axle coordination complexity:</strong> The VCU/HCU must coordinate torque between front axle (engine or P2 motor) and rear axle (P4 motor) for stability, traction, and energy management. This requires sophisticated vehicle dynamics control algorithms.</li>
+<li><strong>Brake blending complexity:</strong> Front brakes (with regen from P2 or transmission-coupled motor) + rear brakes (with regen from P4) + friction brakes on both axles. The brake controller must blend all four independently for brake balance and stability.</li>
+<li><strong>High-voltage dual system:</strong> Two inverters, two cooling loops, more HV cabling. Packaging and thermal management are challenging, especially in compact vehicles.</li>
+</ul>
+
+<h3>Calibration Implications</h3>
+
+<p><strong>Torque vectoring calibration:</strong></p>
+<ul>
+<li><strong>Understeer mitigation:</strong> During cornering, if the vehicle understeers (front axle loses grip before rear), the outer rear motor applies additional torque to yaw the vehicle into the corner. KFHYP4_TV_US: torque vectoring yaw moment for understeer correction [Nm/deg steering angle].</li>
+<li><strong>Oversteer mitigation:</strong> If the rear axle loses grip, reduce rear motor torque and/or apply regen torque to the outer front wheel. KFHYP4_TV_OS: torque vectoring intervention for oversteer [Nm/s rate of change].</li>
+<li><strong>Yaw rate feedforward:</strong> Based on steering angle and vehicle speed, pre-emptively distribute torque to front and rear axles for neutral handling. KFHYP4_TV_FF: feedforward torque distribution map [% rear vs speed & steering angle].</li>
+</ul>
+
+<p><strong>e-AWD coordination:</strong></p>
+<ul>
+<li><strong>Traction control:</strong> When the front axle (engine) loses traction, the P4 motor can provide propulsion torque to the rear axle. KFHYP4_AWD_TC: rear axle torque request during front wheel slip [Nm].</li>
+<li><strong>Energy management:</strong> The HCU distributes torque to optimize total system efficiency. At low speeds, pure rear-wheel EV drive is most efficient. At highway speeds, front-engine drive with rear motor off is optimal. KFHYP4_AWD_EFC: efficiency-based torque split map [% rear torque vs speed & torque demand].</li>
+<li><strong>Regen distribution:</strong> During braking, regen torque is distributed between front and rear axles for maximum energy recovery while maintaining stability. KFHYP4_AWD_RECUP: front/rear regen distribution ratio [% front vs deceleration rate].</li>
+</ul>
+
+<p><strong>NVH calibration for P4:</strong></p>
+<ul>
+<li><strong>Motor whine:</strong> High-speed e-motors generate tonal noise at gear mesh frequencies. P4 motors are close to the passenger compartment (rear seat). Active noise cancellation (ANC) through speakers may be required. Calibrate KFHYP4_NVH_ANC: ANC frequency and phase for motor order cancellation.</li>
+<li><strong>Gear rattle:</strong> At low torque, the reduction gear can rattle. Calibrate minimum motor torque threshold (KFHYP4_NVH_TQ_MIN) below which torque is not requested to avoid rattle.</li>
+<li><strong>Regen moan:</strong> During regen at specific speeds, the motor/inverter can produce audible moan. Calibrate regen torque notch (KFHYP4_NVH_RECUP_NOTCH: frequency [Hz] and depth [% torque reduction]) to avoid excitation of vehicle structural resonances.</li>
+</ul>
+
+<h2>83.7 Combined Architectures (P2+P4, P0+P4, etc.)</h2>
+
+<p>Modern premium hybrids increasingly combine two motor positions for maximum flexibility:</p>
+
+<div class="table-wrap"><table>
+<tr><th>Combination</th><th>Example Vehicles</th><th>Capabilities</th><th>Calibration Impact</th></tr>
+<tr><td><strong>P2 + P4</strong></td><td>Volvo T8 Recharge, BMW 545e xDrive, Mercedes-Benz C300e 4MATIC</td><td>Full EV (rear or front), e-AWD, torque vectoring, both axles regen, engine can charge battery while P4 drives</td><td>Very high: three torque sources (ICE, P2 motor, P4 motor). Coordinated torque split, axle torque vectoring, front/rear regen blending, mode transitions across both axles.</td></tr>
+<tr><td><strong>P0 + P4</strong></td><td>Ford Escape/Maverick HEV, Volvo XC90 B5/B6</td><td>Limited EV (P4 only drives), e-AWD, P0 for stop-start &amp; regen</td><td>Moderate: P0 and P4 operate independently. P0 handles engine functions, P4 handles propulsion and regen. Reduced coordination complexity.</td></tr>
+<tr><td><strong>P1 + P4</strong></td><td>Honda NSX, Acura RLX Sport Hybrid</td><td>Full EV (rear drive), P1 for engine start, boost, and regen</td><td>High: P1 must coordinate with engine start and gear shifts. P4 provides independent rear drive. P1 and P4 torque must be balanced for handling.</td></tr>
+<tr><td><strong>P2 + P3</strong></td><td>Hyundai/Kia TMED HEV/PHEV</td><td>P2 motor (through transmission), P3 motor (on output). Combined regen and drive</td><td>High: two motors on the same axle. P2 motor provides torque through transmission ratios. P3 motor provides gear-independent torque. Total torque = engine + P2 (geared) + P3 (direct).</td></tr>
+</table></div>
+
+<h2>83.8 Architecture Selection Guide</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Vehicle Segment</th><th>Recommended Architecture</th><th>Rationale</th></tr>
+<tr><td>Entry-level hatchback</td><td>P0 (48V MHEV)</td><td>Lowest cost, minimal packaging impact. Stop-start and mild regen provide 5-8% fuel economy improvement. No EV range needed.</td></tr>
+<tr><td>Mid-size sedan / SUV</td><td>P2 (HEV/PHEV)</td><td>Full EV driving (50-80 km range PHEV), load point shifting for city/highway fuel economy. Best balance of cost and hybridization depth.</td></tr>
+<tr><td>Premium sedan / SUV</td><td>P2 + P4 (PHEV)</td><td>e-AWD, torque vectoring, performance + efficiency. No propshaft enables flat rear floor. Highest NVH refinement.</td></tr>
+<tr><td>Sports car / Performance</td><td>P1 + P4 or P2 + P4</td><td>Maximum combined power (500+ hp). Instant torque fill during shifts. Electric torque vectoring for cornering performance. Regen on both axles for track use.</td></tr>
+<tr><td>Light commercial</td><td>P0 (48V) or P2 (HEV)</td><td>P0 for low-cost hybridization of fleet vehicles. P2 for delivery vehicles requiring EV mode in low-emission zones.</td></tr>
+<tr><td>Off-road / SUV</td><td>P0 + P4 or P2 + P4</td><td>P4 provides independent rear axle drive for off-road traction without propshaft vulnerability. Electric torque vectoring improves off-road maneuverability.</td></tr>
+</table></div>
+
+<h2>83.9 Future Trends in Hybrid Architectures</h2>
+
+<div class="note-box"><strong>KEY INSIGHT:</strong> The transition from ICE to BEV will take 20-30 years. During this transition, hybrid architectures will become more sophisticated, not simpler. Calibration engineers who master P0-P4 architectures will be in high demand throughout this transition.</div>
+
+<ul>
+<li><strong>800V P4 architectures:</strong> Higher voltage enables higher power density and faster charging. P4 axles at 800V with SiC inverters achieve &gt;97% efficiency. Calibration impact: faster torque response requires faster ECU communication and higher control loop rates.</li>
+<li><strong>Wireless torque vectoring:</strong> Cloud-based torque distribution optimization. The HCU learns from fleet data to optimize front/rear torque split for efficiency and handling. Calibration: fleet-learned parameters override static calibration maps.</li>
+<li><strong>Predictive energy management:</strong> Using navigation data (GPS + terrain + traffic history), the HCU pre-emptively charges the battery before uphill sections and maximizes EV usage in upcoming low-speed zones. Calibration: prediction horizon, SOC target vs route gradient, battery temperature prediction for thermal preconditioning.</li>
+<li><strong>Discrete P4 motors per wheel:</strong> In-wheel motors (P4 per wheel) eliminate gearboxes and differentials entirely. Calibration complexity increases four-fold — each wheel's torque must be independently controlled for propulsion, regen, and vehicle dynamics.</li>
+<li><strong>Multi-speed P4 transmissions:</strong> Two-speed gearboxes for P4 axles (e.g., Porsche Taycan, some Audi e-tron variants) improve efficiency at both low-speed (acceleration) and high-speed (cruising). Calibration: shift schedules, torque interruption management during shifts, gear engagement NVH.</li>
+<li><strong>Wireless induction charging + P4 regen:</strong> Dynamic wireless charging roads (in development) combined with P4 regen capability — the vehicle charges while driving over charging lanes. Calibration: charging power acceptance curve vs speed, battery SOC, and temperature.</li>
+</ul>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>P0 and P1</strong> are mild hybridization — stop-start, regen, and limited assist. No EV driving. Low cost, low complexity, low benefit (5-15% fuel economy improvement).</li>
+<li><strong>P2</strong> is the most versatile HEV/PHEV architecture — full EV driving, load point shifting, torque fill. Highest calibration complexity due to mode transitions and clutch control.</li>
+<li><strong>P3</strong> offers the highest regen efficiency and gear-independent torque — ideal for strong hybrids with focus on energy recovery.</li>
+<li><strong>P4</strong> enables e-AWD and torque vectoring — transforms vehicle dynamics. Combined with P2/P0 creates premium hybrid systems with maximum performance and efficiency.</li>
+<li><strong>Mode transitions are the #1 calibration challenge</strong> — the driver must never feel the transition between EV, HEV, and regen modes. Smoothness is non-negotiable.</li>
+<li><strong>Architecture selection drives calibration scope</strong> — a P0 mild hybrid requires ~20 calibration parameters; a P2+P4 full hybrid requires ~200+ calibration parameters.</li>
+<li><strong>The industry is moving toward P2+P4 combinations</strong> — it offers the best balance of EV capability, performance, and efficiency while eliminating the mechanical propshaft.</li>
+</ul></div>
+
+</div>

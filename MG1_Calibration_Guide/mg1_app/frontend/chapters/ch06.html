@@ -1,0 +1,83 @@
+<div class="chapter" data-chapter="6">
+<h1 id="ch06" data-chapter="6" class="chapter-heading">6. Torque Structure Architecture</h1>
+<p>The torque structure is the central coordinating layer of the MG1 ECU. All driver inputs, system interventions, and limiters are expressed as torque requests. Understanding the torque model is essential for all MG1 calibration work.</p>
+<h2>6.1 Torque Signal Flow</h2>
+<div class="code-block"><pre><code>  Complete Torque Path:
+  Pedal Position -&gt; KFPED -&gt; Driver Torque Request [% of MDNORM]
+       |
+       v
+  Torque Arbitration (MDKOG)
+    Coordinator: driver + ACC + ESP + TCS + transmission + limiters
+    Output: Coordinated Torque Request [%]
+       |
+       v
+  KFMIRL (Torque -&gt; Load conversion)
+    Converts torque request [%] to target cylinder charge [%]
+       |
+       v
+  Target Cylinder Charge (RLSOL_W) [%]
+    -&gt; Boost target calculation (LDRXN)
+    -&gt; Throttle target calculation
+       |
+       v (Air path actuation: throttle opens, boost builds)
+       |
+       v
+  Actual Cylinder Charge (RL_W) [%]
+    Estimated by ACHC from HFM + MAP + IAT + RPM + VVT
+       |
+       v
+  KFMIOP (Load -&gt; Torque conversion)
+    Converts actual charge [%] to indicated torque [%]
+       |
+       v
+  Efficiency Corrections:
+    miist_w = KFMIOP(RL_W) * ETALAM(lambda) * ETAZW(spark_delta)
+       |
+       v
+  Mechanical Loss Correction:
+    mibr_w = miist_w - MDVERL(n, T_coolant, T_oil, aux_load)
+       |
+       v
+  Normalization:
+    Torque_Nm = mibr_w * MDNORM / 100</code></pre></div>
+<h2>6.2 Key Calibration Parameters</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Module</th><th>Description</th><th>Calibration Guidance</th></tr>
+<tr><td>MDNORM</td><td>VECM</td><td>Base torque normalization [Nm]. All internal torque values are percentages of MDNORM.</td><td>Set to maximum engine torque + 15-20% margin. Example: 600 Nm for a 500 Nm engine. NOT a limiter.</td></tr>
+<tr><td>KFMIRL</td><td>VECM</td><td>Nominal charge table: torque request [%] -&gt; target cylinder charge [%]. Forward lookup.</td><td>2D map (RPM, torque%). Must be inverse of KFMIOP. Strategy 1 only.</td></tr>
+<tr><td>KFMIOP</td><td>VECM</td><td>Optimum engine torque map: cylinder charge [%] -&gt; indicated torque [%]. Inverse of KFMIRL.</td><td>2D map (RPM, charge%). Physical shape: increases with charge, peaks near MBT. Smooth from dyno data. <span class="cal-note"><strong>KFMIOP:</strong> must be the mathematical inverse of KFMIRL — even a 2% mismatch triggers torque monitoring limp mode</span></td></tr>
+<tr><td>KFPED</td><td>TQMG</td><td>Pedal characteristic map: pedal position [%] -&gt; driver torque request [%].</td><td>Multi-map: Normal, Sport, Winter, Eco modes. Shape determines pedal feel and response.</td></tr>
+<tr><td>MDMAXNMOT</td><td>TQMG</td><td>Maximum indicated torque limit vs RPM [% of MDNORM].</td><td>Engine torque ceiling. Requests above this are clipped. Shape: increases to max at torque peak, then decreases.</td></tr>
+<tr><td>MDVERL</td><td>VECM</td><td>Mechanical loss model. Friction + pumping + accessories [% of MDNORM].</td><td>Calibrated from motored friction tests. Temperature-dependent.</td></tr></table></div>
+<h2>6.3 The KFMIRL / KFMIOP Inverse Pair</h2>
+<div class="note-critical"><strong>CRITICAL: KFMIRL and KFMIOP are mathematical inverses. KFMIRL converts torque request to target cylinder charge. KFMIOP converts actual cylinder charge back to estimated torque. If the two tables do not form a consistent inverse pair, the ECU's internal torque calculation will produce incorrect estimates, causing: (1) wrong load calculation -&gt; incorrect lambda/spark/boost targets, (2) torque monitoring path mismatch -&gt; limp mode, (3) driver-perceived torque response issues. ANY change to one table requires corresponding changes to the other.</strong></div>
+<div class="code-block"><pre><code>  Consistency requirement:
+    For any (RPM, torque%) operating point:
+      charge% = KFMIRL(RPM, torque%)
+      torque_back% = KFMIOP(RPM, charge%)
+      torque_back% MUST == torque% (within tolerance)
+  Error tolerance:
+    |torque_back% - torque%| &lt; 2% of MDNORM
+    Exceeding 5% triggers torque monitoring limp mode</code></pre></div>
+<h2>6.4 Torque Strategy Versions</h2>
+<div class="table-wrap"><table><tr><th>Aspect</th><th>Strategy 1 (~2019-2021)</th><th>Strategy 2 (~2021-2023+)</th></tr>
+<tr><td>Torque Model Structure</td><td>KFMIRL + KFMIOP explicit inverse pair</td><td>KFMIOP only (direct torque model)</td></tr>
+<tr><td>Charge Conversion</td><td>Explicit KFMIRL map for torque-&gt;charge</td><td>Eliminated; torque request converts to airflow directly</td></tr>
+<tr><td>Calibration Effort</td><td>Higher (both tables must be kept consistent)</td><td>Lower (fewer interdependencies)</td></tr>
+<tr><td>Flexibility</td><td>More manual control over torque-to-charge mapping</td><td>Less manual control, more model-driven</td></tr>
+<tr><td>Identification</td><td>KFMIRL present and calibratable in A2L</td><td>KFMIRL absent or marked NOT CALIBRATABLE</td></tr></table></div>
+<div class="note-box"><em>NOTE: Strategy identification: open the A2L file and search for KFMIRL. If KFMIRL has valid axis definitions and data, the ECU uses Strategy 1. If absent or marked NOT CALIBRATABLE, the ECU uses Strategy 2. Always check this before beginning calibration.</em></div>
+<h2>6.5 Pedal Map Calibration (KFPED)</h2>
+<p>The pedal map is the primary interface to the driver. MG1 supports multiple pedal characteristic curves selectable by driving mode:</p>
+<p><strong>Normal: </strong>Normal mode: linear or slight progressive curve. 50% pedal -&gt; 50-60% torque request. Smooth, predictable response.</p>
+<p><strong>Sport: </strong>Sport mode: aggressive progressive curve. 30% pedal -&gt; 50% torque request. Tip-in is intentionally aggressive.</p>
+<p><strong>Eco: </strong>Eco mode: regressive curve with dead zone. 30% pedal -&gt; 20% torque request. Slows driver acceleration demand.</p>
+<p><strong>Winter: </strong>Winter mode: reduced maximum torque request. 100% pedal -&gt; 70% torque. Prevents wheelspin on low grip surfaces.</p>
+<p><strong>Calibration: </strong>KFPED calibration: define 4-6 maps, each a 1D curve (pedal position -&gt; torque request %). Curve shape determines subjective drivability feel.</p>
+<div class="note-box"><em>NOTE: Transient torque response (tip-in feel, torque reserve management, boost preload) builds on the torque structure described here. See Chapter 18 (Transient Calibration Deep Dive) for the KFTQ_RES spark/lambda/throttle reserve mechanisms, MPC-based transient optimization, and the 7-step tip-in calibration procedure that transforms the steady-state torque model into responsive drivability.</em></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>MDNORM setting:</strong> Set MDNORM to max engine torque + 15-20% margin — it is a normalization constant, not a limiter.</li>
+<li><strong>Inverse pair:</strong> KFMIRL and KFMIOP must be mathematical inverses — even 2% mismatch triggers limp mode.</li>
+<li><strong>Strategy version:</strong> Identify Strategy 1 (KFMIRL present) vs Strategy 2 by checking the A2L for KFMIRL.</li>
+<li><strong>Pedal maps:</strong> KFPED shape determines subjective drivability — calibrate per driving mode, not as a single curve.</li>
+</ul></div>
+</div>

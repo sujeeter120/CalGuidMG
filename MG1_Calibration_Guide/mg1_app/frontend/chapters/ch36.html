@@ -1,0 +1,234 @@
+<div class="chapter" data-chapter="36">
+<h1 id="ch36" data-chapter="36" class="chapter-heading">36. SCR &amp; NOx Aftertreatment Calibration</h1>
+<p>Selective Catalytic Reduction (SCR) is the primary NOx aftertreatment technology for diesel engines and is increasingly adopted for lean-burn gasoline (GDI) engines to meet Euro 7 and China 6b NOx limits. SCR uses a urea-water solution (AdBlue/DEF) injected into the exhaust stream to chemically reduce NOx to N₂. MG1 SCR calibration covers urea dosing strategy, SCR catalyst characterization, NH₃ storage management, and OBD monitoring.</p>
+
+<h2>36.1 SCR Chemistry &amp; Fundamentals</h2>
+<p>SCR reduces NOx through selective catalytic reaction with ammonia (NH₃), which is generated from injected urea. The key reactions and their temperature dependence determine the dosing strategy.</p>
+<div class="code-block"><pre><code>  Urea decomposition:
+    (NH₂)₂CO  (urea)  →  NH₃  +  HNCO  (thermal decomposition &gt; 133°C)
+    HNCO + H₂O  →  NH₃ + CO₂          (hydrolysis on SCR catalyst)
+
+    1.0 L AdBlue (32.5% urea) → 0.65 L water → 0.35 L urea → 0.18 kg NH₃
+    Consumption: ~3-8 L AdBlue per 1000 km (typical lean gasoline)
+
+  SCR reactions:
+    Standard SCR:    4 NO + 4 NH₃ + O₂ → 4 N₂ + 6 H₂O
+    Fast SCR:        NO + NO₂ + 2 NH₃ → 2 N₂ + 3 H₂O
+    NO₂ SCR:         6 NO₂ + 8 NH₃ → 7 N₂ + 12 H₂O
+    Slow oxidation:  4 NH₃ + 3 O₂ → 2 N₂ + 6 H₂O  (NH₃ slip at high T)
+
+    Conversion efficiency vs temperature:
+      &lt; 200°C:  very low (&lt; 20%) — catalyst not active
+      200-300°C: moderate (30-70%) — light-off region
+      300-450°C: high (90-99%) — optimal window
+      450-550°C: high (85-95%) — NH₃ oxidation starts
+      &gt; 550°C:   declining (&lt; 60%) — NH₃ slip, thermal degradation
+
+  NO/NO₂ ratio effect:
+    Fast SCR (NO:NO₂ ≈ 1:1) has highest reaction rate
+    Diesel exhaust: NO₂/NOx = 5-30% (DOC oxidizes NO → NO₂)
+    Lean gasoline: NO₂/NOx = 10-40% (higher after DOC)
+    DOC catalyst upstream of SCR is often required to optimize
+    the NO/NO₂ ratio for fast SCR conditions</code></pre></div>
+
+<h2>36.2 Urea Dosing System</h2>
+<p>The urea dosing system must deliver precise quantities of AdBlue into the exhaust stream. Calibration covers dosing module characterization, air-assisted vs airless systems, and system diagnosis.</p>
+<div class="code-block"><pre><code>  Dosing system types:
+    Air-assisted: uses compressed air to atomize urea spray
+      + Better atomization, smaller droplets, better mixing
+      - Requires air supply (compressor), more complex
+      - Typical droplet size: 20-80 μm
+
+    Airless: hydraulic atomization at high pressure (5-9 bar)
+      + Simpler, lower cost
+      - Larger droplets, requires longer mixing path
+      - Typical droplet size: 80-150 μm
+
+  Dosing characterization:
+    KFSCR_DOS_Q: dosing valve flow characteristic (mg/pulse vs pulse width)
+    Calibration: measure injected mass per pulse at varying:
+      - AdBlue pressure (pump speed)
+      - Dosing valve temperature (viscosity change)
+      - Pulse width (linear range)
+      - Back pressure (exhaust backpressure at injection point)
+
+  Dosing system components:
+    - AdBlue tank with level sensor (resistive or ultrasonic)
+    - Heater (electric or coolant) for freeze protection (-11°C freeze point)
+    - Dosing module with metering valve
+    - Supply pump (typically diaphragm or gear pump, 5-9 bar)
+    - Delivery line with heating (to prevent urea crystallization)
+    - Injection nozzle (mixer to ensure uniform NH₃ distribution)</code></pre></div>
+
+<h2>36.3 NH₃ Storage Model</h2>
+<p>The SCR catalyst stores NH₃ in its washcoat (typically Cu-zeolite or Fe-zeolite). The storage capacity depends on temperature and catalyst state. Managing NH₃ storage is critical — too little causes NOx breakthrough, too much causes NH₃ slip.</p>
+<div class="code-block"><pre><code>  NH₃ storage model:
+    NH₃_Stored = NH₃_Ads - NH₃_Des - NH₃_Consumed
+
+    Adsorption rate:
+      ṅ_NH₃_ads = KFSCR_ADS(T) × P_NH₃ × (θ_max - θ_act)
+      KFSCR_ADS: adsorption rate constant (temperature dependent)
+      P_NH₃: NH₃ partial pressure (from dosing rate)
+      θ_max: maximum NH₃ storage capacity [g/L]
+      θ_act: current NH₃ storage level
+
+    Desorption rate:
+      ṅ_NH₃_des = KFSCR_DES(T) × θ_act
+      KFSCR_DES: desorption rate constant (increases with temperature)
+      At high temperature (&gt; 450°C): desorption dominates
+      At low temperature (&lt; 250°C): adsorption dominates
+
+    Consumption rate:
+      ṅ_NH₃_cons = KFSCR_CONV(T, NOx_in) × NOx_flow
+      KFSCR_CONV: conversion efficiency (function of T and space velocity)
+
+    Storage capacity vs temperature:
+      &lt; 200°C:  high capacity (6-8 g/L) but low reactivity
+      200-350°C: medium capacity (3-6 g/L), high reactivity
+      350-500°C: low capacity (1-3 g/L), high reactivity
+      &gt; 500°C:   very low (&lt; 1 g/L), NH₃ oxidation dominates
+
+  Calibration parameters:
+    KFSCR_STORAGE_MAX: maximum NH₃ storage capacity [g/L]
+    KFSCR_ADS: adsorption rate constant table (1D: T → rate)
+    KFSCR_DES: desorption rate constant table (1D: T → rate)
+    KFSCR_CONV: conversion efficiency table (2D: T × space velocity → η)</code></pre></div>
+
+<h2>36.4 Urea Dosing Strategy</h2>
+<p>The dosing strategy determines how much urea to inject based on engine-out NOx, catalyst temperature, and NH₃ storage level. The strategy must balance NOx conversion against NH₃ slip. <span class="cal-note"><strong>KFSCR_AMMON (ANR):</strong> over-dosing with ANR &gt; 1.0 does NOT increase NOx conversion — it causes NH₃ slip and wastes AdBlue. Target ANR 0.85-0.95 and use closed-loop NH₃ sensor feedback if available.</span></p>
+<div class="code-block"><pre><code>  Dosing control architecture:
+    NOx_in ──► + ──► SCR Conversion ──► NOx_out
+                 ▲         Model
+                 │            │
+    NH₃_Stored ◄─┘            │
+         │                     │
+         └── NH₃ Sensor ◄─────┘
+              (optional)
+
+    Feedforward dosing (primary path):
+      ṁ_urea_SP = NOx_in × KFSCR_DOS_STOICH × (1 / η_SCR_target) × KFSCR_AMMON
+
+      KFSCR_DOS_STOICH: stoichiometric urea consumption
+        = 2 mol NH₃ / mol NOx (standard SCR)
+        = 1.0 g urea per g NOx (practical: accounts for DeNOx
+          efficiency, typically 0.8-1.2 g/g)
+
+      KFSCR_AMMON: ammonia-to-NOx ratio (ANR) target
+        ANR = NH₃_dosed / NOx_in
+        ANR &lt; 1.0: under-dosing (some NOx breakthrough)
+        ANR = 1.0: stoichiometric dosing
+        ANR &gt; 1.0: over-dosing (risk of NH₃ slip)
+        Typical ANR target: 0.85-0.95 (with margin for slip)
+
+    Closed-loop correction (if NH₃ sensor available):
+      Adjust ANR based on measured NH₃ slip
+      If NH₃_slip &gt; threshold: reduce ANR (de-rate dosing)
+      If NOx_out &gt; threshold: increase ANR (up-rate dosing)
+      KFSCR_CL_GAIN: closed-loop correction gain
+
+    Thermal protection:
+      If T_SCR &gt; KFSCR_T_MAX (&gt; 500°C): stop dosing
+        (NH₃ oxidizes directly to NOx, wasting urea)
+      If T_SCR &lt; KFSCR_T_MIN (&lt; 180°C): reduce dosing
+        (risk of deposit formation, incomplete hydrolysis)</code></pre></div>
+
+<h2>36.5 SCR Catalyst Aging &amp; Degradation</h2>
+<p>SCR catalyst performance degrades over lifetime due to thermal aging and poisoning. Calibration must account for the aged catalyst to maintain OBD compliance and emissions performance.</p>
+<div class="code-block"><pre><code>  SCR aging mechanisms:
+    Thermal aging (dominant for Cu-zeolite):
+      Temperature &gt; 650°C: dealumination of zeolite structure
+      Temperature &gt; 750°C: irreversible loss of active sites
+      Degradation manifests as reduced NH₃ storage capacity
+
+    Poison aging:
+      Sulfur poisoning: SO₂ from fuel forms sulfates on active sites
+        Reversible by high-temperature desulfation (&gt; 550°C)
+      Phosphorus poisoning: from oil consumption, permanent
+      Hydrocarbon poisoning: blocks active sites at low temperature
+
+  Aging calibration:
+    KFSCR_AGE_CAP: storage capacity degradation factor
+      Fresh: 1.0
+      100k km: 0.6-0.8
+      200k km: 0.4-0.6
+
+    KFSCR_AGE_CONV: conversion efficiency degradation
+      Fresh: 1.0
+      100k km: 0.7-0.85
+      200k km: 0.5-0.7
+
+    Adaptation strategy:
+      Monitor NH₃ storage during known conditions
+      If apparent storage capacity decreases: update aging factor
+      Adjust dosing rate upward to compensate for reduced conversion
+
+    OBD threshold setting:
+      Efficiency threshold must detect catalyst below required
+      conversion (typically &lt; 70% of fresh conversion)
+      Monitor must differentiate between aged but functional
+      and failed catalyst</code></pre></div>
+
+<h2>36.6 SCR OBD Monitoring</h2>
+<div class="table-wrap"><table><tr><th>OBD Monitor</th><th>Method</th><th>Threshold</th><th>Calibration Parameter</th></tr>
+<tr><td>DeNOx efficiency monitor</td><td>Compare NOx_in (modeled or sensor) to NOx_out (sensor). Ratio = conversion efficiency.</td><td>η_SCR &lt; KFSCR_OBD_EFF_MIN (typically &lt; 50-60%)</td><td>KFSCR_OBD_EFF_MIN</td></tr>
+<tr><td>NH₃ slip monitor</td><td>Monitor NH₃ concentration after SCR. High slip indicates storage saturation or overdosing.</td><td>NH₃ &gt; KFSCR_OBD_SLIP_MAX (typically 20-50 ppm)</td><td>KFSCR_OBD_SLIP_MAX</td></tr>
+<tr><td>NOx sensor plausibility</td><td>Compare pre-SCR and post-SCR NOx sensors. If post &gt; pre, sensor cross-sensitivity to NH₃ suspected.</td><td>NOx_post &gt; NOx_pre × 1.1</td><td>KFSCR_OBD_SENSOR_PLAUS</td></tr>
+<tr><td>Dosing system monitor</td><td>Compare commanded vs actual AdBlue consumption (tank level drop). Detect blockage or leak.</td><td>Consumption deviation &gt; 20% over 1000 km</td><td>KFSCR_OBD_DOSING</td></tr>
+<tr><td>Urea quality sensor</td><td>Measure AdBlue concentration via ultrasonic speed or refractive index. Detect dilution or contamination.</td><td>Concentration &lt; 28% or &gt; 37%</td><td>KFSCR_OBD_QUALITY</td></tr>
+<tr><td>SCR temperature sensor</td><td>Compare T_SCR model to T_SCR sensor. Detect sensor drift.</td><td>Deviation &gt; 30°C for &gt; 60s</td><td>KFSCR_OBD_TEMP</td></tr></table></div>
+
+<h2>36.7 System Integration: TWC + GPF + SCR Layout</h2>
+<p>For Euro 7 lean-gasoline applications, the aftertreatment system typically includes TWC (stoichiometric operation) + GPF (PN filtration) + SCR (lean NOx). The thermal and chemical integration of these components is a critical calibration task.</p>
+<div class="code-block"><pre><code>  Aftertreatment layout (typical Euro 7 lean gasoline):
+    Engine → TWC (close-coupled) → GPF (underfloor) →
+    → Urea injector → SCR (underfloor) → NOx sensor
+
+    Thermal challenges:
+      - SCR is far from engine → slower light-off
+      - GPF acts as thermal mass → delays heat reaching SCR
+      - TWC exotherm during catalyst heating helps downstream
+      - Urea decomposition requires T &gt; 180°C in SCR
+
+    Calibration implications:
+      1. Cold start: TWC heating must also consider SCR warm-up
+         (extend catalyst heating phase to bring SCR online)
+      2. Lean operation: during lean cruise (λ &gt; 1.0), TWC cannot
+         reduce NOx (no stored oxygen) → SCR must handle it
+      3. Rich operation: during enrichment (λ &lt; 1.0), TWC reduces
+         NOx but GPF may regenerate → coordinate with SCR
+      4. Thermal management: use spark retard + post-injection to
+         raise exhaust temperature for SCR light-off
+
+    Mode transitions:
+      STOP (engine off):
+        Prevent urea crystallization by purging dosing system
+      START:
+        Delay dosing until T_SCR &gt; KFSCR_T_DOS_MIN
+      WARM-UP:
+        Use catalyst heating + post-injection to heat SCR
+      LEAN CRUISE (λ &gt; 1.0):
+        SCR active, TWC passive for NOx (lean NOx trap mode)
+      STOICHIOMETRIC (λ = 1.0):
+        TWC active for NOx, SCR standby (minimize urea use)
+      ENRICHMENT (λ &lt; 1.0):
+        TWC active, SCR may be bypassed if temperature too high
+      REGENERATION (GPF regen or desulfation):
+        High temperature may exceed SCR limits → manage carefully</code></pre></div>
+
+<h2>36.8 SCR Calibration Workflow</h2>
+<p><strong>1. SCR catalyst characterization (bench reactor): </strong>Measure NH₃ storage capacity vs temperature (150-550°C). Measure DeNOx conversion vs temperature and space velocity. Measure NH₃ oxidation rate at high temperature. Fit KFSCR_STORAGE_MAX, KFSCR_ADS, KFSCR_DES, KFSCR_CONV.</p>
+<p><strong>2. Dosing system calibration (bench): </strong>Characterize KFSCR_DOS_Q at multiple pressures and temperatures. Verify dosing accuracy (±3% of commanded mass). Verify droplet size distribution.</p>
+<p><strong>3. Steady-state calibration (dyno): </strong>At 10-15 operating points (varying exhaust flow, NOx_in, temperature), sweep ANR from 0.5 to 1.2. Measure NOx_out and NH₃ slip. Determine optimal ANR map.</p>
+<p><strong>4. Transient calibration (dyno): </strong>Calibrate feedforward and closed-loop dosing response during load steps, tip-in/tip-out. Verify NOx breakthrough during transients is within limits.</p>
+<p><strong>5. Thermal management calibration (dyno): </strong>Calibrate SCR light-off strategy during cold start. Verify SCR temperature reaches KFSCR_T_DOS_MIN within acceptable time.</p>
+<p><strong>6. Aging calibration (bench + dyno): </strong>Perform accelerated aging (100h at 650°C = 150k km). Re-characterize storage and conversion. Fit KFSCR_AGE parameters. Set OBD thresholds based on aged performance.</p>
+<p><strong>7. OBD threshold calibration: </strong>Run drive cycles with failed SCR scenarios (removed catalyst, degraded dosing). Set detection thresholds with margin to avoid false failures.</p>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>SCR Temperature Window:</strong> Conversion exceeds 90% only at 300-450°C. Below 200°C the catalyst is inactive; above 500°C NH₃ oxidizes directly to NOx. No dosing outside the active window.</li>
+<li><strong>NH₃ Storage Management:</strong> Storage capacity drops from 6-8 g/L (&lt;200°C) to &lt;1 g/L (&gt;500°C). Calibrate adsorption/desorption rates across the full temperature range.</li>
+<li><strong>ANR Dosing Strategy:</strong> More urea ≠ more NOx reduction. Target ANR 0.85-0.95; excess NH₃ slips through unreacted. Use closed-loop NH₃ feedback when available to trim dosing.</li>
+<li><strong>System Integration:</strong> TWC+GPF+SCR layout creates thermal lag — SCR light-off is the slowest. Use spark retard and post-injection to raise exhaust temperature for faster SCR activation.</li>
+</ul></div>
+
+</div>

@@ -1,0 +1,274 @@
+<div class="chapter" data-chapter="29">
+<h1 id="ch29" data-chapter="29" class="chapter-heading">29. Calibration Task Dependency Map &amp; Workflow</h1>
+<p>MG1 calibration tasks have explicit dependencies: certain calibrations must be completed before others because downstream calibrations depend on the accuracy of upstream models and parameters. This chapter provides a dependency map showing the recommended calibration sequence, parallelization opportunities, and critical path items that determine the overall project timeline.</p>
+<h2>29.1 Calibration Dependency Graph</h2>
+<p>The following dependency diagram shows the relationship between calibration tasks. Arrows indicate "depends on" relationships. Tasks in the same column can be calibrated in parallel:</p>
+<div class="code-block"><pre><code>  MG1 Calibration Dependency Flow:
+  Phase 1: Foundation (Weeks 1-8)
+  ================================================================
+  Sensor Characterization     Actuator Calibration
+    |- MAF/HFM linearization    |- Throttle characteristic
+    |- MAP sensor correction    |- Wastegate characterization
+    |- Temperature sensors      |- Injector flow (KFINJ_CHAR)
+    |- Lambda sensor            |- VVT phaser response
+    |- Knock sensors            |- HDP pump control
+         |                           |
+         v                           v
+  Base Air Charge Model (MDKCHRG coefficients)
+         |
+         v
+  Base Torque Model (KFMIOP / KFMIRL)
+         |
+         v
+  Torque Monitoring (KFMIOP_MON / KFMIRL_MON / TQ_MON_THRESH)
+  Phase 2: Steady-State Optimization (Weeks 8-20)
+  ================================================================
+  KFZWOP (MBT)    KFLAMBTS/KFP_LAM    KFCAM_IN/EX    KFLDRW/KFP_LDR
+  (ignition)      (lambda targets)     (VVT)          (boost control)
+       |                |                  |                |
+       +-------+--------+------------------+----------------+
+               |
+               v
+  Emission Models (KFEM_NOX/HC/CO/PN)
+               |
+               v
+  Multi-Objective Optimization (BSFC x NOx x PN x constraints)
+  Phase 3: Dynamic Calibration (Weeks 16-24)
+  ================================================================
+  Wall Film (KFFUEL_WALL)  -&gt;  Transient Lambda (KFLAM_TIPIN)
+  Torque Reserve (KFTQ_RES) -&gt;  Transient Boost (KFLDRW_SPOOL)
+  Tip-In Response           -&gt;  Drivability Optimization
+  Idle Control (KFPID_IDL)  -&gt;  DFCO / Gear Engagement
+  Phase 4: OBD &amp; Validation (Weeks 20-32)
+  ================================================================
+  Enabling Conditions   -&gt;  Monitor Thresholds  -&gt;  Defeat Device Test
+  CAT Light-Off Model   -&gt;  O2 Sensor Monitors  -&gt;  Misfire Detection
+  Cold Start Cal        -&gt;  Warm-Up Transition  -&gt;  Hot Restart
+  Phase 5: Vehicle &amp; RDE (Weeks 28-40)
+  ================================================================
+  Altitude Comp (KFPLDR_LAD)    -&gt;  RDE NOx/PN Optimization
+  Temperature Extremes (-10C)    -&gt;  CF Margin Validation
+  Drivability Subjective Rating  -&gt;  Production Sign-Off
+  Phase 6: Release (Weeks 40-44)
+  ================================================================
+  Calibration Freeze  -&gt;  CVN Compute  -&gt;  Signed Cal  -&gt;  Production Release</code></pre></div>
+<h2>29.2 Critical Path Items</h2>
+<p>The following items are on the critical path and must be completed before downstream tasks can begin. Delays in these items directly extend the project:</p>
+<div class="table-wrap"><table><tr><th>Critical Path Item</th><th>Predecessors</th><th>Successors</th><th>Typical Duration</th><th>Risk Level</th></tr>
+<tr><td>Air charge model calibration</td><td>Sensor characterization</td><td>Torque model, boost control, EGR</td><td>3-4 weeks</td><td>High: errors propagate to all downstream models</td></tr>
+<tr><td>KFMIOP / KFMIRL inverse pair</td><td>Air charge model</td><td>Torque monitoring, KFPED, all torque-dependent functions</td><td>2-3 weeks</td><td>Critical: monitoring failure if inconsistent</td></tr>
+<tr><td>Injector characterization (KFINJ_CHAR)</td><td>Injector hardware selection</td><td>Fuel path, lambda control, wall film, cold start</td><td>1-2 weeks</td><td>Medium: injector flow data from supplier</td></tr>
+<tr><td>KFZWOP (MBT ignition)</td><td>Air charge model</td><td>Knock control, CAT heating, emission models</td><td>3-4 weeks</td><td>High: requires full-load dyno testing</td></tr>
+<tr><td>Emission model coefficients</td><td>KFZWOP, KFCAM, KFLAMBTS</td><td>RDE optimization, OBD thresholds</td><td>4-6 weeks</td><td>High: large DoE required, RDE deadline driven</td></tr>
+<tr><td>OBD enabling conditions</td><td>All base calibrations</td><td>OBD threshold calibration, defeat device audit</td><td>2-3 weeks</td><td>Medium: regulatory deadline, non-negotiable</td></tr></table></div>
+<h2>29.3 Parallelization Opportunities</h2>
+<p>Several calibration tasks can be executed in parallel with separate engineers or dyno cells, provided the dependency prerequisites are met:</p>
+<div class="table-wrap"><table><tr><th>Parallel Task Group</th><th>Prerequisite</th><th>Estimated Effort Reduction</th></tr>
+<tr><td>VVT calibration + Boost calibration</td><td>Air charge model, torque model</td><td>30-40% time reduction (2 engineers, 2 dynos)</td></tr>
+<tr><td>Idle control + Cold start calibration</td><td>Injector characterization, torque model</td><td>25-35% time reduction (1 engineer, 2 test cells)</td></tr>
+<tr><td>OBD thresholds + Emission model building</td><td>Base calibration complete</td><td>20-30% time reduction (2 engineers, parallel analysis)</td></tr>
+<tr><td>Altitude compensation + Hot ambient validation</td><td>Full steady-state calibration</td><td>40-50% time reduction (altitude chamber + hot dyno simultaneously)</td></tr>
+<tr><td>RDE route validation + Drivability tuning</td><td>Transient calibration complete</td><td>30-40% time reduction (2 vehicles/drivers)</td></tr></table></div>
+<h2>29.4 Risk Mitigation in Calibration Sequencing</h2>
+<p><strong>Air charge delay: </strong>If air charge model calibration is delayed (e.g., sensor availability issues), begin KFMIOP calibration with approximate charge model and plan for recalibration when exact model is available. Document the assumed vs actual model errors.</p>
+<p><strong>Monitoring gap: </strong>If torque monitoring calibration is delayed, monitoring paths can be temporarily widened (TQ_MON_THRESH = 20%) for development. Production calibration must restore tighter thresholds (10%).</p>
+<p><strong>Injector data gap: </strong>If injector characterization data is not available from supplier, use generic HDP5/HDP6 flow curves for initial calibration. Plan for recalibration when production injector data arrives. Mark calibration as "preliminary."</p>
+<p><strong>RDE sequencing: </strong>For RDE calibration, begin with the Urban phase (cold start) — it has the longest lead time due to temperature stabilization requirements. Rural and Motorway phases can be calibrated in parallel by separate engineers.</p>
+<div class="note-critical"><strong>CRITICAL: The calibration dependency map is both a project management tool and a technical requirement. Attempting to calibrate downstream tasks without completing upstream prerequisites will produce calibration values that must be re-optimized when the upstream values change. <span class="cal-note"><strong>Calibration churn:</strong> this is the #1 cause of MG1 project schedule overruns — do not start KFZWOP or KFLAMBTS optimization until the air charge model and KFMIOP are frozen and signed off. Use INCA dataset versioning to track maturity.</span> This "calibration churn" is the single largest source of schedule overrun in MG1 projects. Always validate that upstream models are frozen before starting downstream optimization. Use INCA dataset versioning to track calibration maturity across the dependency chain.</strong></div>
+<h1>Appendix A: A2L Structure &amp; Navigation</h1>
+<p>This appendix provides guidance on navigating and understanding the MG1 A2L file, which is essential for calibration tool setup and parameter identification.</p>
+<h2>A.1 A2L File Structure for MG1</h2>
+<div class="code-block"><pre><code>  /begin PROJECT "MG1CS011_004"
+    /begin MODULE "MG1CS011"
+      /begin MOD_PAR "ECU"
+        "Bosch" "MG1CS011" "005"
+        ECU_CALIBRATION_OFFSET 0x800000
+      /end MOD_PAR
+      /begin MODULE "SWC_VECM"
+        /begin MOD_PAR "VECM" "1.2"
+        /end MOD_PAR
+        /begin CHARACTERISTIC
+          "KFMIOP" "MAP" "VECM_GRP"
+          0x801000  "FLOAT32_MS"  200  100
+          /begin AXIS_DESCR "STD_AXIS"
+            "RPM" "RPM" 0 8000
+            /begin AXIS_PTS
+              0x801A00  "FLOAT32_MS"  20
+            /end AXIS_PTS
+          /end AXIS_DESCR
+        /end CHARACTERISTIC
+      /end MODULE
+    /end MODULE
+  /end PROJECT</code></pre></div>
+<h2>A.2 Key A2L Navigation Tips</h2>
+<p><strong>Search by function: </strong>Search for function group names (VECM, TQMG, ACHC, BOOS, IGNM, FUEL, CAMP, COMP, IDLE, DIAG) rather than parameter names to find the relevant section.</p>
+<p><strong>Parameter types: </strong>Use CHARACTERISTIC type to identify parameters: MAP (2D/3D table), CURVE (1D), VALUE (scalar), AXIS_PTS (axis data).</p>
+<p><strong>Conversion methods: </strong>Verify COMPU_METHOD for each parameter to understand conversion from raw value to physical units. Common methods: FLOAT32_MS (physical value), ident (no conversion), and LINEAR (raw * a + b).</p>
+<p><strong>Memory offset: </strong>Check ECU_CALIBRATION_OFFSET: this is the base address for all calibration data. Flash addresses in A2L are relative to this offset.</p>
+<p><strong>DAMOS conversion: </strong>For third-party tools (WinOLS, ECM Titanium): export the A2L to DAMOS format if the tool does not support native A2L. Some parameters may be lost in conversion.</p>
+<h1>Appendix B: Common MG1 DTCs &amp; Troubleshooting</h1>
+<p>This appendix lists common MG1-specific diagnostic trouble codes and troubleshooting guidance for calibration-related faults.</p>
+<div class="table-wrap"><table><tr><th>DTC</th><th>Description</th><th>Root Cause (Calibration)</th><th>Remedy</th></tr>
+<tr><td>P0601</td><td>ECU torque monitoring error - Path mismatch</td><td>KFMIOP/KFMIOP_MON mismatch. KFMIOP updated without KFMIOP_MON update.</td><td>Verify KFMIOP = KFMIOP_MON. Use INCA dataset comparison.</td></tr>
+<tr><td>P0606</td><td>ECU internal fault - Torque model plausibility</td><td>KFZWOP/KFZWOP_MON mismatch. Ignition timing model inconsistency.</td><td>Verify KFZWOP = KFZWOP_MON. Check ignition efficiency model.</td></tr>
+<tr><td>P112F</td><td>Boost pressure too high (overboost)</td><td>KFLDRW too aggressive. LDRXN set too high. Boost PID overshoot.</td><td>Reduce KFLDRW duty. Verify LDRXN against mechanical limits. Retune KFP_LDR.</td></tr>
+<tr><td>P11A8</td><td>Torque monitoring path 1/2 comparison</td><td>TQ_MON_THRESH too tight for operating condition. Transient overshoot.</td><td>Increase TQ_MON_THRESH (verify safe first). Improve transient compensation.</td></tr>
+<tr><td>P0299</td><td>Boost pressure too low (underboost)</td><td>KFLDRW too low. Wastegate stuck. LDRXN too low for demand.</td><td>Verify KFLDRW calibration. Check wastegate hardware. Increase KFLDRW at target boost.</td></tr>
+<tr><td>P0300</td><td>Random misfire detected</td><td>Misfire threshold (KFMIS_DOGS) too sensitive for cold start enrichment.</td><td>Verify KFMIS_DOGS at cold start. Ensure rough road detection active.</td></tr>
+<tr><td>P0420</td><td>Catalyst efficiency below threshold</td><td>KFKAT_OSC_MIN threshold too high for aged catalyst. CAT temperature model error.</td><td>Verify KFKAT_OSC_MIN against production catalyst. Check CAT temp model.</td></tr>
+<tr><td>P0171/P0172</td><td>Fuel trim too lean/rich</td><td>KFFUEL_WALL parameters incorrect. Air charge model error (RL_W error).</td><td>Verify air charge model accuracy. Recalibrate wall film parameters.</td></tr></table></div>
+<h1>Appendix C: Toolchain Setup Guide</h1>
+<p>This appendix provides a step-by-step guide for setting up the MG1 calibration toolchain, from initial INCA workspace creation through first online calibration session.</p>
+<h2>C.1 INCA Workspace Creation</h2>
+<p>1. Obtain the MG1 A2L and MDX files from the OEM or ECU supplier. The A2L is typically 5-15 MB; the MDX is 1-5 MB.</p>
+<p>2. Open INCA 7.x Workspace Explorer. Create new workspace: File -&gt; New -&gt; Workspace. Select "MG1" template if available.</p>
+<p>3. Import A2L file: right-click "ECU Projects" -&gt; Import -&gt; A2L. Navigate to A2L file. INCA will parse and organize parameters by function groups.</p>
+<p>4. Import MDX file: if MDX is provided, import it via File -&gt; Import -&gt; MDX. This enables function tree navigation in Workspace Explorer.</p>
+<p>5. Create a new database: right-click -&gt; New Database. Link to the imported ECU project. This creates the parameter database for calibration.</p>
+<p>6. Create a new experiment: right-click on database -&gt; New Experiment. Select XCP/CCP as online protocol. Configure CAN FD or Ethernet interface.</p>
+<h2>C.2 Online Calibration Setup</h2>
+<p><strong>Physical connection: </strong>1. Connect the ECU to the calibration PC: INCA supports CAN (CAN FD at 2 Mbit/s) or Ethernet (XCP-on-Ethernet at 100 Mbit/s).</p>
+<p><strong>Hardware configuration: </strong>2. Configure INCA hardware abstraction layer: select Vector VN1640 (CAN FD) or ETAS ES581/ES891 (Ethernet) as the interface.</p>
+<p><strong>Online connection: </strong>3. Synchronize ECU to INCA: INCA connects via XCP/CCP. Enter seed/key if security is active. Verify parameter readback matches expected values.</p>
+<p><strong>Flashing: </strong>4. Flash calibration dataset: use INCA Flash or OEM-specific flashing tool. For MG1 post-2020: verify CVN after flash. Use KESSv3 for OBD flashing.</p>
+<p><strong>Pre-test check: </strong>5. Verify monitoring before dyno test: check KFMIOP/KFMIOP_MON consistency. Verify no DTCs present. Monitor TQ_MON status variable.</p>
+<h2>C.3 Data Logging Setup</h2>
+<p>Select critical measurement channels: engine speed (NMOT), load (RL_W), torque results (miist_w, mibr_w), lambda (LAM_MES), boost (LDR_IST), knock level (KL_AMP), catalyst temps.</p>
+<p>Configure logging rate: 10-100 Hz for steady-state, 100-1000 Hz for transient (knock, misfire). Higher rates fill memory quickly.</p>
+<p>Set up trigger conditions: log on DTC event, knock event, torque monitoring event for post-analysis of calibration faults.</p>
+<p>Use INCA MDA (Measurement Data Analyzer): post-process measurement data. Compare multiple runs. Export to MDF4 format for CAMEO import.</p>
+<div class="note-box"><em>NOTE: Always verify online calibration before flashing. MG1 monitoring system can engage limp mode during online calibration if inconsistent parameters are changed. Use INCA "Compare with Dataset" feature to verify the current calibration against the baseline before making changes.</em></div>
+<h1>Appendix D: Glossary of MG1 Terminology</h1>
+<p>This glossary defines common MG1, Bosch, and calibration engineering acronyms and terms used throughout this guide.</p>
+<div class="table-wrap"><table><tr><th>Term</th><th>Definition</th></tr>
+<tr><td>A2L</td><td>ASAM MCD-2 MC file format describing ECU calibration parameters: memory addresses, data types, conversion methods, and axis definitions.</td></tr>
+<tr><td>ACHC</td><td>Air Charge Control function group in MG1. Responsible for cylinder charge estimation, throttle control, and intake manifold model.</td></tr>
+<tr><td>ASAM</td><td>Association for Standardization of Automation and Measuring Systems. Standards body for ECU calibration file formats (MCD-2, MCD-3).</td></tr>
+<tr><td>ASIL</td><td>Automotive Safety Integrity Level (ISO 26262). Levels A-D, with D being most stringent. MG1 torque monitoring is ASIL-D.</td></tr>
+<tr><td>AURIX</td><td>Infineon TriCore-based microcontroller family (TC2xx, TC3xx). Used in later MG1 variants (TC275, TC298, TC387, TC399).</td></tr>
+<tr><td>AUTOSAR</td><td>AUTomotive Open System ARchitecture. Standardized software architecture for ECUs. MG1 application layer is AUTOSAR-compliant.</td></tr>
+<tr><td>BDM</td><td>Background Debug Mode. Debug interface for microcontroller flash access. Used for bench reading of pre-2020 MG1 ECUs.</td></tr>
+<tr><td>BOOS</td><td>Boost Control function group. Wastegate/VGT control, boost target maps, PID regulator, compressor protection.</td></tr>
+<tr><td>BSG</td><td>Belt Starter Generator. 48V e-machine connected via belt to the engine crankshaft. Common in P0 48V MHEV architectures.</td></tr>
+<tr><td>BSW</td><td>Basic Software layer in AUTOSAR architecture. Includes MCAL, ECU abstraction, and complex device drivers.</td></tr>
+<tr><td>CAMP</td><td>Camshaft Position Control function group. Intake/exhaust cam target maps, VVT controller, overlap management.</td></tr>
+<tr><td>CCP</td><td>CAN Calibration Protocol. Standard protocol for online calibration via CAN bus. XCP is the modern successor.</td></tr>
+<tr><td>CF</td><td>Conformity Factor. Ratio of RDE emissions to laboratory cycle limit for type approval. Euro 6d: CF &lt; 1.43 for NOx.</td></tr>
+<tr><td>COMP</td><td>Component Protection function group. Exhaust temperature model, knock thresholds, overboost protection, derating.</td></tr>
+<tr><td>CVN</td><td>Calibration Verification Number. Checksum of calibration dataset stored in ECU. Reported via OBD to detect calibration modification.</td></tr>
+<tr><td>DAMOS</td><td>Bosch proprietary format for describing calibration data in a structured, map-oriented format. Used by third-party tools like WinOLS.</td></tr>
+<tr><td>DFCO</td><td>Deceleration Fuel Cut. Fuel injection is cut during deceleration to improve fuel economy.</td></tr>
+<tr><td>DIAG</td><td>Diagnostics &amp; OBD function group. Misfire detection, catalyst monitoring, O2 sensor monitoring, comprehensive component monitoring.</td></tr>
+<tr><td>DoE</td><td>Design of Experiments. Statistical method for efficiently designing calibration experiments to maximize information per test point.</td></tr>
+<tr><td>DTC</td><td>Diagnostic Trouble Code. Standardized code (e.g., P0300, P0420) identifying a specific fault detected by the ECU.</td></tr>
+<tr><td>EGT</td><td>Exhaust Gas Temperature. Measured at turbine inlet or manifold outlet. Critical for component protection calibration.</td></tr>
+<tr><td>EOIT</td><td>End of Injection Timing. Crank angle at which injection ends. Key parameter for mixture formation and emissions.</td></tr>
+<tr><td>ETAS</td><td>Engineering Tools, Application, and Services. Bosch subsidiary that develops INCA calibration tool.</td></tr>
+<tr><td>FUEL</td><td>Fuel &amp; Lambda Control function group. Injection timing, fuel mass, lambda target, pipe model, transient fuel compensation.</td></tr>
+<tr><td>Funktionsrahmen</td><td>German for "function framework." The organizational structure of MG1 software into function groups (modules).</td></tr>
+<tr><td>GPF</td><td>Gasoline Particulate Filter. Exhaust aftertreatment device for PN emissions. Regeneration required periodically to burn off accumulated soot.</td></tr>
+<tr><td>HCU</td><td>Hybrid Control Unit. Vehicle-level controller that coordinates engine (MG1), electric machine(s), and transmission in hybrid powertrains.</td></tr>
+<tr><td>HDP</td><td>High-pressure Diesel/Gasoline pump. HDP5 (solenoid) or HDP6 (piezo) for direct injection fuel system.</td></tr>
+<tr><td>IDLE</td><td>Idle Speed Control function group. Idle speed target, torque reserve, anti-stall, deceleration fuel cut.</td></tr>
+<tr><td>IGNM</td><td>Ignition Timing Management function group. Optimum ignition, knock control, ignition efficiency model, dwell control.</td></tr>
+<tr><td>INCA</td><td>Integrated Calibration and Data Acquisition tool (ETAS). Primary calibration tool for Bosch ECUs including MG1.</td></tr>
+<tr><td>IUPR</td><td>In-Use Performance Ratio. Ratio of actual OBD monitor executions to theoretical maximum executions over vehicle lifetime. Regulatory requirement.</td></tr>
+<tr><td>KFMIOP</td><td>Key map for optimum engine torque. Converts cylinder charge [%] to indicated torque [%]. Central torque model map in VECM.</td></tr>
+<tr><td>KFMIRL</td><td>Key map for nominal charge conversion. Converts torque request [%] to target cylinder charge [%]. Inverse of KFMIOP (Strategy 1 only).</td></tr>
+<tr><td>KFPED</td><td>Pedal characteristic maps. Array of curves (Normal, Sport, Eco, Winter) defining pedal position to torque request conversion.</td></tr>
+<tr><td>KWP2000</td><td>Keyword Protocol 2000. ISO 14230 diagnostic protocol used for ECU communication. Less common in MG1 (UDS preferred).</td></tr>
+<tr><td>LSPI</td><td>Low-Speed Pre-Ignition. Abnormal combustion event at low RPM and high load, potentially catastrophic to engine.</td></tr>
+<tr><td>MBC</td><td>Model-Based Calibration. Calibration methodology using statistical models (DoE) rather than point-by-point map editing.</td></tr>
+<tr><td>MBT</td><td>Minimum spark advance for Best Torque. The spark timing that produces maximum torque for given operating conditions.</td></tr>
+<tr><td>MCAL</td><td>Microcontroller Abstraction Layer. Lowest layer of AUTOSAR BSW, directly interfaces with microcontroller peripherals.</td></tr>
+<tr><td>MDG1</td><td>Motronic Drive Generation 1. Bosch platform family: MD1 (diesel) + MG1 (gasoline). Shared hardware, software architecture, and toolchain.</td></tr>
+<tr><td>MDNORM</td><td>Base torque normalization constant [Nm]. All internal MG1 torque values are percentages of MDNORM.</td></tr>
+<tr><td>MDX</td><td>ASAM MCD-3 format for documenting ECU function structure. Complementary to A2L. Enables function tree navigation in INCA.</td></tr>
+<tr><td>MHEV</td><td>Mild Hybrid Electric Vehicle. Typically 48V system with BSG for start-stop, torque assist, and regeneration.</td></tr>
+<tr><td>MIL</td><td>Malfunction Indicator Lamp. Check engine light on the instrument panel. Illuminated when certain OBD DTC thresholds are exceeded.</td></tr>
+<tr><td>MPC</td><td>Model-Predictive Control. Advanced control strategy that predicts future system behavior and optimizes control actions over a prediction horizon.</td></tr>
+<tr><td>NVRAM</td><td>Non-Volatile Random Access Memory. ECU memory that retains data when power is removed. Stores adaptation values, DTCs, IUPR data.</td></tr>
+<tr><td>OBD</td><td>On-Board Diagnostics. Regulatory-mandated diagnostic system that monitors emission control components and systems.</td></tr>
+<tr><td>OEM</td><td>Original Equipment Manufacturer. Vehicle manufacturer (VW, BMW, Mercedes, Stellantis, etc.).</td></tr>
+<tr><td>PEC</td><td>Predictive Emissions Control. GPS/eHorizon-based calibration optimization for upcoming route conditions. Later MG1 variants.</td></tr>
+<tr><td>PHEV</td><td>Plug-in Hybrid Electric Vehicle. High-voltage hybrid with external charging capability.</td></tr>
+<tr><td>PID</td><td>Proportional-Integral-Derivative controller. Feedback control algorithm used extensively in MG1 (boost, lambda, idle, VVT).</td></tr>
+<tr><td>PN</td><td>Particulate Number. Count of particles per unit volume. Regulated emission for gasoline engines (Euro 6d: 6e11 #/km, PN23).</td></tr>
+<tr><td>RDE</td><td>Real Driving Emissions. Regulatory test using on-road driving with portable emissions measurement system (PEMS).</td></tr>
+<tr><td>RTE</td><td>Runtime Environment. Middleware layer in AUTOSAR that handles Inter-SWC communication.</td></tr>
+<tr><td>SWC</td><td>Software Component. AUTOSAR unit of software functionality. MG1 function groups are implemented as one or more SWCs.</td></tr>
+<tr><td>TQMG</td><td>Torque Management function group. Torque coordination: driver demand, ADAS, ESP, transmission, limiters, monitoring.</td></tr>
+<tr><td>TWC</td><td>Three-Way Catalyst. Converts HC, CO, and NOx simultaneously when operating at stoichiometric lambda (14.7:1).</td></tr>
+<tr><td>UDS</td><td>Unified Diagnostic Services (ISO 14229). Standard diagnostic protocol used for MG1 ECU communication.</td></tr>
+<tr><td>UEGO</td><td>Universal Exhaust Gas Oxygen sensor (wideband). Measures lambda across a wide range (0.65 to infinity). Pre-cat sensor in MG1.</td></tr>
+<tr><td>VECM</td><td>Virtual Engine Control Model function group. Central torque-to-load conversion. Hosts KFMIOP, KFMIRL, MDNORM.</td></tr>
+<tr><td>VGT</td><td>Variable Geometry Turbine. Turbocharger with adjustable vanes for boost control. Less common than wastegate on MG1 gasoline applications.</td></tr>
+<tr><td>VVT</td><td>Variable Valve Timing. Camshaft phasing control for intake and/or exhaust valves. Managed by CAMP module.</td></tr>
+<tr><td>WLTC</td><td>Worldwide harmonized Light vehicles Test Cycle. Laboratory drive cycle for type approval and fuel economy/emissions certification.</td></tr>
+<tr><td>XCP</td><td>Universal Measurement and Calibration Protocol (ASAM). Successor to CCP. Supports CAN FD and Ethernet transport layers.</td></tr>
+<tr><td>ZME</td><td>Zulaufmengensteuerelement (German for fuel metering unit). Valve controlling HDP pump inlet flow to regulate rail pressure.</td></tr></table></div>
+<h1>Appendix E: References &amp; Standards</h1>
+<p>This appendix lists the key references, standards, and documentation sources that underpin the calibration methodologies described in this guide.</p>
+<h2>E.1 Bosch Documentation</h2>
+<p>Bosch Funktionsrahmen MG1 / MG1CS / MG1CP — Function Framework Description. Internal Bosch document describing MG1 software architecture and function groups.</p>
+<p>Bosch Application Notes MG1 — Series of application notes covering specific calibration topics (torque model, boost control, OBD).</p>
+<p>Bosch MG1/MG1CS/MG1CP ECU Hardware Specification — Microcontroller, memory map, sensor/actuator interfaces, electrical characteristics.</p>
+<p>Bosch MED17/MG1 Migration Guide — Document detailing calibration parameter mapping between MED17 and MG1.</p>
+<p>Bosch OBD Calibration Guide MG1 — Internal guide for OBD monitor calibration on MG1 platform.</p>
+<p>Bosch Injection System HDP5/HDP5.2/HDP6 Technical Specifications — Injector characterization data, flow curves, and installation guidelines.</p>
+<p>Bosch Protokollbeschreibung MG1 — Protocol description for CCP/XCP communication on MG1 ECUs.</p>
+<h2>E.2 ETAS / Toolchain Documentation</h2>
+<p>ETAS INCA 7.x User Manual — Complete reference for INCA calibration tool operation. ETAS GmbH.</p>
+<p>ETAS INCA-MIP Manual — Model-in-the-Loop integration with MATLAB/Simulink.</p>
+<p>ETAS INCA-FLOW Manual — Automated calibration workflow and test sequence management.</p>
+<p>ETAS MDA (Measurement Data Analyzer) Manual — Post-processing and analysis of measurement data.</p>
+<p>ETAS EHANDBOOK User Guide — Navigation and visualization of MDX-format function documentation.</p>
+<h2>E.3 AVL Documentation</h2>
+<p>AVL CAMEO User Guide — DoE design, model building, and multi-objective optimization for engine calibration. AVL List GmbH.</p>
+<p>AVL CAMEO VALIDATOR Manual — Worst-case calibration analysis and robustness assessment.</p>
+<p>AVL-DRIVE User Guide — Drivability assessment system for subjective and objective vehicle evaluation.</p>
+<p>AVL PUMA / AVL INDICOM Manual — Dyno control and combustion analysis for calibration measurements.</p>
+<div class="note-box"><em>For practical dyno test bed setup and calibration procedures using these AVL tools, see <a href="ch58.html">Ch58</a> (Dyno Fundamentals &amp; Setup) and <a href="ch59.html">Ch59</a> (Dyno Calibration Procedures).</em></div>
+<h2>E.4 Standards</h2>
+<p>ISO 26262:2018 — Road vehicles - Functional safety. Relevant for MG1 ASIL-D torque monitoring path.</p>
+<p>ISO 14229 (UDS) — Unified Diagnostic Services. Diagnostic protocol for MG1 communication.</p>
+<p>ISO 15031 (SAE J1979) — Communication between vehicle and OBD scan tool. CVN reporting standard.</p>
+<p>ASAM MCD-2 MC (ASAM AE MCD-2 MC) — ECU calibration data exchange format (A2L).</p>
+<p>ASAM MCD-3 (ASAM AE MCD-3) — ECU function description format (MDX).</p>
+<p>ASAM XCP (ASAM AE MCD-1 XCP) — Universal measurement and calibration protocol.</p>
+<p>Euro 6d / Euro 6e / Euro 7 — European Commission regulations for light-duty vehicle emissions.</p>
+<p>UN ECE R83 / R154 — United Nations regulations for vehicle emissions type approval.</p>
+<p>CARB LEV III (Low Emission Vehicle III) — California Air Resources Board emissions standards.</p>
+<p>China 6a / 6b — Chinese emissions standards for light-duty vehicles. Equivalent to Euro 6d.</p>
+<p>GB 18352.6-2016 — Chinese standard for light-duty vehicle emissions (China 6).</p>
+<p>SAE J2012 — Diagnostic Trouble Code definitions for OBD systems.</p>
+<p>ISO 27145 — World-Wide Harmonized OBD (WWH-OBD) standard.</p>
+<h2>E.5 Academic and Industry References</h2>
+<p>Heywood, J. B. (2018). Internal Combustion Engine Fundamentals. 2nd Edition. McGraw-Hill. — Standard textbook for engine thermodynamics and combustion.</p>
+<p>Guillaume, P. et al. (2019). "Model-Based Calibration of a Gasoline Engine Using MG1 ECU." SAE Technical Paper 2019-01-1178.</p>
+<p>Müller, F. et al. (2020). "LSPI Mitigation Strategies for Modern Gasoline Direct Injection Engines." SAE Technical Paper 2020-01-1145.</p>
+<p>Zahdeh, A. et al. (2018). "Understanding LSPI in Boosted SI Engines." SAE International Journal of Engines.</p>
+<p>Hadler, J. et al. (2021). "The new 48V MHEV System with MG1: Calibration and Integration Challenges." MTZ Worldwide.</p>
+<p>Rothe, D. et al. (2022). "Real Driving Emissions Calibration for Euro 7 — Challenges and Solutions." VDI Verlag.</p>
+<p>Krieger, K. et al. (2020). "AURIX TC3xx for Next-Generation Engine Management." ATZelektronik.</p>
+<p>Pischinger, S. (2021). "Potential of AI-Based Calibration Methods for Future ECU Architectures." International Engine Congress.</p>
+<h2>E.6 Regulatory and Legal References</h2>
+<p>European Commission Regulation (EU) 2017/1151 — Euro 6d RDE requirements including CF, PEMS testing, and defeat device provisions.</p>
+<p>European Commission Regulation (EU) 2023/XXX (forthcoming) — Euro 7 RDE requirements (CF = 1.0, PN23 for all phases, cold start PN limits).</p>
+<p>EPA 40 CFR Part 86 — US EPA light-duty vehicle emissions testing procedures.</p>
+<p>California Code of Regulations Title 13 — CARB OBD II requirements including monitor completion and IUPR.</p>
+<p>────────────────────────────────────────────────────────────</p>
+<p><em>This document is a professional calibration engineering reference for Bosch MG1/MG1CS ECUs.
+All parameter names, values, and procedures are typical for MG1-series ECUs.
+Actual calibration must be validated against specific hardware, regulatory requirements,
+and manufacturer specifications. Always verify with dyno testing before production release.
+
+References: Bosch Funktionsrahmen MG1, ETAS INCA 7.x documentation, AVL CAMEO manuals,
+ASAM MCD-2 MC / MCD-3 MC standards, ISO 26262, Euro 6d/7 OBD requirements.</em></p>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Dependency order is law:</strong> air charge model → torque model → KFZWOP/KFLAMBTS → emissions — any deviation causes calibration churn that cascades through the entire project.</li>
+<li><strong>Critical path items:</strong> air charge model (3-4 weeks), KFMIOP (2-3 weeks), emission model coefficients (4-6 weeks) — delays here directly extend the project timeline.</li>
+<li><strong>Parallelization opportunities:</strong> VVT + boost can run in parallel (2 engineers, 2 dynos) saving 30-40% — but only after the air charge and torque models are frozen.</li>
+<li><strong>Risk mitigation:</strong> if upstream data is delayed, use placeholder values and label calibration "preliminary" — plan mandatory recalibration when actual data arrives.</li>
+</ul></div>
+</div>

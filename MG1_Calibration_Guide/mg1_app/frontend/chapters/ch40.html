@@ -1,0 +1,243 @@
+<div class="chapter" data-chapter="40">
+<h1 id="ch40" data-chapter="40" class="chapter-heading">40. Evaporative Emission System (Purge) Calibration</h1>
+<p>The evaporative emission (EVAP) system captures fuel vapors from the fuel tank and stores them in a charcoal canister. During engine operation, the purge valve opens and the stored vapors are drawn into the intake manifold for combustion. Evaporative purge calibration ensures proper canister purging while maintaining drivability (no purge-induced AFR disturbance) and meeting OBD leak detection requirements. In MG1, purge control is part of the FUEL function group, managed by the TANK SWC.</p>
+
+<h2>40.1 EVAP System Architecture</h2>
+<p>The EVAP system consists of the fuel tank (vapor source), charcoal canister (vapor storage), purge valve (solenoid-controlled flow), and vent valve (fresh air inlet to canister). The ECU controls purge flow to regenerate the canister without upsetting the air-fuel ratio control.</p>
+<div class="code-block"><pre><code>  EVAP system layout:
+    ┌──────────┐   fuel vapor    ┌─────────┐   purge flow    ┌──────────────┐
+    │ Fuel     │ ─────────────→  │ Charcoal│ ─────────────→  │ Engine       │
+    │ Tank     │   (tank vent)   │ Canister│   (TEV: Tank    │ Intake       │
+    │          │                 │         │    End Valve)   │ Manifold     │
+    └──────────┘                 └─────────┘                 └──────────────┘
+                                      ↑                            ↓
+                                 ┌─────────┐              ┌──────────────┐
+                                 │ Vent    │              │ Lambda       │
+                                 │ Valve   │              │ Sensor       │
+                                 │ (fresh  │              │ (feedback)   │
+                                 │  air)   │              │              │
+                                 └─────────┘              └──────────────┘
+
+  Key components and calibration parameters:
+    Component          │ Function                    │ Calibration Parameter
+    ───────────────────┼─────────────────────────────┼──────────────────────
+    TEV (Tank End Valve)│ Controls purge flow from    │ KFTEV_DC: duty cycle
+                        │ canister to intake manifold  │ KFTEV_DC_MAX: max DC
+                        │ PWM solenoid (10-50 Hz)     │ KFTEV_DC_MIN: min DC
+    ───────────────────┼─────────────────────────────┼──────────────────────
+    Vent Valve          │ Opens canister to fresh air │ KFVENT_CLOSE: close
+                        │ during purge (allow air in)  │   position for OBD
+                        │ Closed during OBD leak test │ KFVENT_OPEN: open
+                        │ NC (normally closed) solenoid│   position during purge
+    ───────────────────┼─────────────────────────────┼──────────────────────
+    Tank Pressure Sensor│ Monitors tank pressure for  │ KFTANK_P_ATM: atm.
+                        │ leak detection and purge    │   reference pressure
+                        │ control. ±50 mbar range.    │ KFTANK_P_LEAK_THR:
+                        │ Analog or digital output.   │   leak test threshold
+    ───────────────────┼─────────────────────────────┼──────────────────────
+    Fuel Level Sensor   │ Tank fuel level (affects    │ KFTANK_LEVEL:
+                        │ vapor generation rate,      │   fuel level [%]
+                        │ leak test volume)           │</code></pre></div>
+
+<h2>40.2 Purge Flow Control</h2>
+<p>The ECU modulates the TEV duty cycle to draw fuel vapor from the canister into the intake manifold. The purge flow rate is a function of duty cycle, intake manifold vacuum, and canister vapor loading. <span class="cal-note"><strong>KFTEV_DC_RAMP_IN:</strong> purge ramp rate is the most commonly misunderstood parameter — ramping too fast causes significant λ disturbance (drivability), too slow fails to purge the canister within the drive cycle. Calibrate for &lt;0.01 λ deviation during ramp-in.</span></p>
+<div class="code-block"><pre><code>  Purge flow model:
+    ṁ_purge = KFTEV_FLOW × DC × f(P_man, P_tank)
+    KFTEV_FLOW: purge valve flow coefficient [g/s per % DC]
+      Measured on flow bench: ṁ_purge vs DC at calibrated ΔP.
+      Typically 0.5-2.0 g/s at 100% DC and -500 mbar ΔP.
+
+  Purge control modes:
+    Mode 1: Purge OFF (cold start, idle, or fault)
+      DC = KFTEV_DC_MIN (typically 0%)
+      Reasons for inhibit:
+        - Coolant temp &lt; KFTEV_TCOOL_MIN (e.g., 40°C)
+        - IAT &lt; KFTEV_TINT_MIN (e.g., -10°C)
+        - Idle speed not stable (KFTEV_IDLE_STABLE)
+        - Lambda control not active (sensor cold)
+        - DTC active for purge system
+
+    Mode 2: Base purge (partial load, steady-state)
+      DC = KFTEV_DC_BASE(RPM, load, canister load)
+      Open-loop feed-forward purge flow based on canister
+      purge demand schedule.
+
+    Mode 3: Adaptive purge (closed-loop with lambda trim)
+      ECU adjusts DC based on lambda sensor feedback:
+      If λ_actual &gt; λ_target (lean): purge adds fuel vapor,
+        reduce DC to avoid lean spike
+      If λ_actual &lt; λ_target (rich): purge adds less fuel
+        than expected, increase DC slightly
+      KFTEV_ADAPT_RATE: adaptation rate for purge trim
+
+  Purge schedule calibration:
+    The canister is purged according to a schedule that
+    ensures complete regeneration within the expected
+    driving cycle:
+      KFTEV_SCHED_LOAD: purge demand vs canister load [%]
+      KFTEV_SCHED_TIME: minimum purge time per cycle [s]
+      KFTEV_SCHED_FLOW: target cumulative purge flow per cycle [g]</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Effect</th></tr>
+<tr><td>KFTEV_DC_MAX</td><td>Maximum purge duty cycle [%]</td><td>30-80%</td><td>Higher = faster canister purge but more AFR disturbance risk. Limited by intake manifold vacuum (low vacuum at WOT → low purge even at high DC).</td></tr>
+<tr><td>KFTEV_DC_RAMP_IN</td><td>Purge ramp-in rate [%/s]</td><td>1-5%/s</td><td>Slow ramp reduces lambda disturbance. Too slow = insufficient purge. Calibrate for &lt; 0.01 lambda deviation during ramp.</td></tr>
+<tr><td>KFTEV_DC_RAMP_OUT</td><td>Purge ramp-out rate [%/s]</td><td>2-10%/s</td><td>Faster ramp-out on tip-in to avoid rich spike.</td></tr>
+<tr><td>KFTEV_LAM_TRIM_MAX</td><td>Maximum lambda correction for purge [%]</td><td>5-15%</td><td>If purge requires more correction than this, reduce DC. Higher limit = more aggressive purge.</td></tr>
+<tr><td>KFTEV_TCOOL_MIN</td><td>Minimum coolant temp for purge [°C]</td><td>30-50°C</td><td>Cold inhibit: purge can cause misfire on cold engine. Higher = safer but less purge window.</td></tr>
+<tr><td>KFTEV_NMIN</td><td>Minimum engine speed for purge [RPM]</td><td>800-1200</td><td>Below this, purge flow may cause idle instability.</td></tr></table></div>
+
+<h2>40.3 Canister Load Model</h2>
+<p>The ECU estimates the canister's remaining vapor storage capacity to schedule purge events and detect system faults.</p>
+<div class="code-block"><pre><code>  Canister load model:
+    CAN_LOAD[n] = CAN_LOAD[n-1] + LOAD_RATE - PURGE_RATE
+
+    LOAD_RATE = diurnal vapor generation + hot-soak vapor + refueling vapor
+      Diurnal: fuel tank heats and cools with ambient temperature
+        KFTANK_DIURNAL_RATE: typical vapor generation rate [g/h]
+      Hot-soak: engine heat causes fuel in rail/tank to vaporize
+        after shutdown (10-30 minutes post key-off)
+        KFTANK_HOTSOAK_RATE: hot-soak vapor generation [g]
+      Refueling: displaced vapor during tank filling
+        KFTANK_REFUEL_VAPOR: vapor generated per refueling event [g]
+
+    PURGE_RATE = ∫ KFTEV_FLOW × DC × f(P_man) dt
+      Purge rate depends on:
+      - Duty cycle (commanded)
+      - Intake manifold vacuum (airflow driving force)
+      - Canister vapor concentration (hydrocarbon density of stored vapor)
+
+    CAN_LOAD is stored in NVRAM across drive cycles.
+    If NVRAM is lost, assume CAN_LOAD = 100% (conservative).
+
+  Purge quality estimation:
+    The ECU estimates the hydrocarbon concentration of the purge gas
+    using the lambda sensor response:
+      HC_CONC = (λ_commanded - λ_actual_with_purge) / λ_commanded
+      × stoichiometric AFR / purge_flow
+
+    Parameters:
+    KFTEV_HC_CONC_FILTER:  filter coefficient for HC estimate [-]
+    KFTEV_HC_CONC_MAX:     maximum expected HC concentration [%]
+      If HC_CONC &gt; threshold, canister is heavily loaded.
+      If HC_CONC &lt; threshold for prolonged purge, canister is empty.</code></pre></div>
+
+<h2>40.4 Purge During Idle & Transient</h2>
+<p>Purge at idle is particularly challenging because the AFR disturbance is more noticeable (lower air mass flow, higher relative purge contribution). Transient conditions require careful purge reduction to avoid drivability issues.</p>
+<div class="code-block"><pre><code>  Purge at idle:
+    During idle, purge flow is limited to avoid AFR oscillation
+    that causes RPM hunting:
+      KFTEV_IDLE_DC_MAX:  maximum purge DC at idle [%]
+        Typical: 5-15% (significantly lower than normal operation)
+      KFTEV_IDLE_LAM_DEV: maximum allowed lambda deviation at idle [-]
+        If lambda deviation exceeds threshold, reduce DC.
+
+    Purge-induced idle quality calibration:
+      1. Set purge DC to 0% at idle (baseline idle quality)
+      2. Increase DC by KFTEV_IDLE_DC_STEP (e.g., 2%)
+      3. Measure lambda deviation and RPM stability
+      4. Repeat until lambda deviation &gt; KFTEV_IDLE_LAM_DEV
+         or RPM variation &gt; KFTEV_IDLE_RPM_DEV
+      5. Set KFTEV_IDLE_DC_MAX = last stable DC - margin
+
+  Purge during transient:
+    On tip-in (accelerator press), purge ramp-out is triggered:
+      KFTEV_TIPIN_DC_REDUCE: DC reduction rate on tip-in [%/s]
+      KFTEV_TIPIN_LAM_DEV:   lambda threshold for tip-in reduction [-]
+      KFTEV_TIPIN_DC_MIN:    minimum DC during transient [%]
+
+    On tip-out (accelerator release), purge is maintained or
+    reduced based on engine speed and load:
+      - If transitioning to DFSO → purge OFF (no intake vacuum)
+      - If transitioning to idle → use idle purge limits
+      - If coasting → purge ON (intake vacuum available)</code></pre></div>
+
+<h2>40.5 OBD Leak Detection (DMTL / OBD II)</h2>
+<p>The EVAP system must be monitored for leaks of 0.5 mm diameter or larger (CARB OBD II requirement). MG1 uses engine-off natural vacuum (EONV) or DMTL (Diagnostic Module for Tank Leakage) methods for leak detection.</p>
+<div class="code-block"><pre><code>  Leak detection methods:
+
+    Method 1: Engine-Off Natural Vacuum (EONV)
+      Principle: As the fuel tank cools after engine shutdown,
+      the vapor inside contracts, creating a vacuum. A leak
+      prevents vacuum from building.
+      Sequence:
+        1. Engine OFF → close vent valve → seal system
+        2. Monitor tank pressure for KFTANK_EONV_MON_TIME (15-45 min)
+        3. If pressure drops by &lt; KFTANK_EONV_VAC_THR, leak detected
+      Calibration:
+        KFTANK_EONV_MON_TIME:  monitoring duration after key-off [s]
+        KFTANK_EONV_VAC_THR:   vacuum threshold for pass [mbar]
+        KFTANK_EONV_TEMP_THR:  minimum ambient temp change required
+          (EONV only works if tank temperature changes)
+        KFTANK_EONV_FUEL_THR:  minimum fuel level for test [%]
+          (empty tank has too little vapor for vacuum to build)
+
+    Method 2: DMTL (Diagnostic Module for Tank Leakage)
+      Principle: A small electric pump pressurizes the system
+      and measures the current draw (proportional to leak size).
+      Sequence:
+        1. Engine running or key-on → close system (vent valve closed)
+        2. Activate DMTL pump for KFTANK_DMTL_PUMP_TIME [s]
+        3. Measure pump current:
+           High current → large leak (pump working harder to maintain pressure)
+           Low current → system sealed (pump reaches target pressure quickly)
+        4. Classify leak size: 0.5 mm, 1.0 mm, or gross leak
+      Calibration:
+        KFTANK_DMTL_PUMP_TIME: pump activation time [s]
+        KFTANK_DMTL_CURRENT_PASS: current threshold for pass [mA]
+        KFTANK_DMTL_CURRENT_05MM: current for 0.5 mm leak [mA]
+        KFTANK_DMTL_CURRENT_1MM:  current for 1.0 mm leak [mA]
+        KFTANK_DMTL_TEMP_CORR:    temperature correction factor [-]
+
+    Method 3: Engine-running purge monitoring
+      During normal purge operation, the ECU monitors:
+      - Expected purge flow vs actual (via lambda correction)
+      - Tank pressure during purge (should be below atmospheric
+        if vent valve is open)
+      - Vent valve operation (tank pressure should not go
+        below -20 mbar with vent open)</code></pre></div>
+
+<h2>40.6 Cold Start Purge Strategy (Cold Canister Purge)</h2>
+<p>At cold start, the canister may be heavily loaded with fuel vapor. The vapor must be purged before the canister becomes saturated during the next hot-soak. However, cold purge can cause misfire (due to poor mixture formation with vapor). The calibration strategy for cold canister purge is critical for CARB compliance.</p>
+<div class="code-block"><pre><code>  Cold purge strategy:
+    Strategy A: Purge after catalyst light-off
+      Allow purge only after TWC has reached light-off
+      (i.e., catalyst is actively converting any HC from
+      purge-induced enrichment).
+      KFTEV_CAT_LIGHT_OFF:  minimum catalyst temp for cold purge [°C]
+
+    Strategy B: Purge with lambda trim enrichment
+      During cold purge, add a lambda enrichment offset to
+      compensate for the added fuel vapor. This avoids
+      additional HC emissions.
+      KFTEV_COLD_LAM_OFFS:   lambda enrichment for cold purge [-]
+      KFTEV_COLD_LAM_TIME:   enrichment duration [s]
+
+    Strategy C: Delayed purge
+      Delay purge until the engine has reached normal operating
+      temperature and lambda control is fully active.
+      KFTEV_COLD_DELAY:      cold purge delay [s]
+
+    Canister purge requirement:
+      The canister must be purged to &lt; KFTEV_CAN_LOAD_TARGET
+      (typically 20-40% load) at the end of each drive cycle
+      to ensure capacity for the next hot-soak.
+      If the drive cycle does not provide sufficient purge
+      opportunity, the ECU may extend purge duration at the
+      next opportunity.</code></div>
+
+<h2>40.7 EVAP OBD Monitoring Summary</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>Leak detection (0.5 mm)</td><td>EONV or DMTL: system sealed, pressure/vacuum measured</td><td>Vacuum &lt; threshold or current &gt; threshold</td><td>KFTANK_MON_LEAK_05MM</td></tr>
+<tr><td>Purge flow monitoring</td><td>Compare commanded purge DC to expected lambda deviation</td><td>Lambda deviation &lt; expected for given DC (blocked purge)</td><td>KFTEV_MON_FLOW_MIN</td></tr>
+<tr><td>Vent valve stuck closed</td><td>During purge, tank pressure goes below -30 mbar</td><td>P_tank &lt; KFTANK_MON_VENT_CLOSED (no fresh air entering canister)</td><td>KFTANK_MON_VENT_CLOSED</td></tr>
+<tr><td>Vent valve stuck open</td><td>During leak test, system cannot seal</td><td>P_tank does not change from atmospheric during seal phase</td><td>KFTANK_MON_VENT_OPEN</td></tr>
+<tr><td>Purge valve stuck open</td><td>Lambda deviates from target even at DC = 0%</td><td>Lambda deviation &gt; KFTEV_MON_STUCK_OPEN at DC=0%</td><td>KFTEV_MON_STUCK_OPEN</td></tr>
+<tr><td>Tank pressure sensor rationality</td><td>Compare P_tank to P_amb when vent is open</td><td>|P_tank - P_amb| &gt; KFTANK_MON_PRESS_DEV with vent open</td><td>KFTANK_MON_PRESS_DEV</td></tr></table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Purge Ramp Rate:</strong> Ramp-in rate (KFTEV_DC_RAMP_IN) must be slow enough to keep λ deviation &lt;0.01. Max DC is 30-80%, limited by intake manifold vacuum and AFR disturbance tolerance.</li>
+<li><strong>Canister Load Model:</strong> Stored in NVRAM across drive cycles. Includes diurnal vapor generation, hot-soak, and refueling vapor. If NVRAM is lost, assume 100% load as conservative default.</li>
+<li><strong>Purge at Idle:</strong> Limited to 5-15% max DC. Purge-induced idle quality issues are the most common EVAP calibration problem — validate lambda deviation and RPM stability at each idle DC step.</li>
+<li><strong>OBD Leak Detection:</strong> EONV requires 15-45 min cooling time and minimum fuel level. DMTL pump current correlates to leak size — calibrate thresholds for 0.5mm, 1.0mm, and gross leak.</li>
+</ul></div>
+
+</div>

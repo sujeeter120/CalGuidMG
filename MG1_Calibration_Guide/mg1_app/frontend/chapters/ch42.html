@@ -1,0 +1,161 @@
+<div class="chapter" data-chapter="42">
+<h1 id="ch42" data-chapter="42" class="chapter-heading">42. Intake Air Temperature &amp; Charge Air Cooling Model</h1>
+<p>The intake air temperature (IAT) and charge air cooling system directly affect volumetric efficiency, knock propensity, NOx formation, and torque limits. MG1 uses a physics-based model of the charge air path — from ambient intake through compressor, intercooler, and intake manifold — to predict the temperature and density of the air entering the cylinders. This model is essential for accurate air charge calculation, knock control, and component protection derating.</p>
+
+<h2>42.1 Charge Air Path Thermal Architecture</h2>
+<div class="code-block"><pre><code>  Charge air temperature chain:
+    T_amb → T_comp_out → T_intercooler_out → T_intake_manifold → T_cyl_in
+
+    Stage 1: Ambient → Compressor outlet
+      T_comp_out = T_amb × (P_boost/P_amb)^((γ-1)/γ) / η_comp
+      γ = 1.4 (specific heat ratio of air)
+      η_comp = compressor isentropic efficiency (KFIAT_COMP_EFF)
+
+    Stage 2: Compressor → Intercooler outlet
+      T_IC_out = T_comp_out - η_IC × (T_comp_out - T_coolant_IC)
+      η_IC = intercooler effectiveness (KFIAT_IC_EFF)
+      T_coolant_IC = coolant temperature at intercooler inlet
+        (air-cooled: use T_amb; water-cooled: use T_cool)
+
+    Stage 3: Intercooler → Intake manifold
+      T_man = T_IC_out + KFIAT_MAN_HEAT × (T_engine - T_IC_out)
+      KFIAT_MAN_HEAT: intake manifold heating factor [0-1]
+        At cold start (T_engine cold): manifold heats intake air.
+        At warm (T_engine hot): minimal heating.
+
+    Stage 4: Intake manifold → Cylinder
+      T_cyl_in = T_man + KFIAT_VALVE_HEAT × (T_valve - T_man)
+      KFIAT_VALVE_HEAT: intake valve heating factor [0-1]
+        Hot intake valves heat the incoming charge.</code></pre></div>
+<p><strong>Calibration significance: </strong>A 10°C error in T_cyl_in causes approximately 1.7% error in air mass calculation (from ideal gas law: ρ ∝ 1/T). This directly affects fuel mass calculation, lambda control, torque output, and NOx prediction. <span class="cal-note"><strong>KFMIOP:</strong> Always validate the full charge-air chain with thermocouples — the intercooler model is the most common source of error because KFIAT_IC_EFF varies 50-90% across the operating range.</span> Accurate charge temperature modeling is critical for all downstream calibration.</p>
+
+<h2>42.2 Compressor Outlet Temperature Model</h2>
+<p>The compressor outlet temperature depends on boost pressure ratio, ambient temperature, and compressor efficiency. MG1 models this from the compressor map or from a simplified polynomial fit.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFIAT_COMP_EFF</td><td>Compressor isentropic efficiency map [%] vs pressure ratio and corrected mass flow</td><td>55-78%</td><td>From compressor map (supplier data) or from dyno measurement: install T_amb and T_comp_out sensors, sweep boost from 1.0 to 2.5 PR, fit η_comp = (T_amb × (PR^0.286 - 1)) / (T_comp_out - T_amb).</td></tr>
+<tr><td>KFIAT_COMP_EFF_DIAG</td><td>Compressor efficiency degradation threshold [% below map value]</td><td>-10 to -15%</td><td>If measured T_comp_out deviates from model by &gt; KFIAT_COMP_EFF_DIAG for sustained period, set DTC for compressor degradation (boost system performance P0299).</td></tr></table></div>
+
+<h2>42.3 Intercooler Model</h2>
+<p>The intercooler reduces the temperature of the compressed air before it enters the intake manifold. Accurate intercooler modeling is essential for predicting charge density and knock suppression.</p>
+<div class="code-block"><pre><code>  Intercooler model:
+    Air-cooled intercooler:
+      η_IC = (T_comp_out - T_IC_out) / (T_comp_out - T_amb)
+      η_IC is a 2D function of mass flow and vehicle speed:
+        η_IC = KFIAT_IC_EFF(ṁ_air, v_veh)
+
+      At low flow / low speed: η_IC ≈ 50-65%
+      At high flow / high speed: η_IC ≈ 75-90%
+
+    Water-cooled intercooler (WCAC):
+      η_IC = (T_comp_out - T_IC_out) / (T_comp_out - T_coolant_IC)
+      T_coolant_IC = radiator outlet temperature (typically T_amb + 5-15°C)
+      WCAC effectiveness: 85-95% at steady state
+      WCAC thermal soak: after high-load operation, WCAC retains heat.
+        T_coolant_IC rises during sustained boost and takes 10-30 s to
+        recover after boost ends.
+
+  Key intercooler calibration parameters:
+    KFIAT_IC_EFF:       intercooler effectiveness map [0-1]
+                        Calibrate from dyno: sweep ṁ_air and vehicle speed
+                        (or cooling air flow), record T_comp_out and T_IC_out.
+    KFIAT_IC_THERMAL:   intercooler thermal mass time constant [s]
+                        Affects transient temperature response.
+                        Higher = slower response (larger IC core).
+                        Calibrate from step response: step boost from 0 to full,
+                        record T_IC_out rise time. Fit first-order lag.
+    KFIAT_IC_PRESS_DROP: intercooler pressure drop [hPa]
+                        ΔP_IC = KFIAT_IC_DP × ṁ_air² / ρ_air
+                        Calibrate from flow bench or dyno measurement.</code></pre></div>
+
+<h2>42.4 Intake Manifold Heating & Wall Temperature Effects</h2>
+<p>The intake manifold and runner walls heat or cool the intake air depending on thermal state. During cold start, the manifold heats the intake air (increasing charge temperature and improving mixture formation). During warm operation, the manifold may cool the charge slightly (if ambient is hot) or heat it slightly (if ambient is cold).</p>
+<div class="code-block"><pre><code>  Manifold heating model:
+    T_man_out = T_IC_out + KFIAT_MAN_HEAT × (T_cool - T_IC_out)
+
+    KFIAT_MAN_HEAT: manifold heat transfer coefficient [0-1]
+      At cold start: KFIAT_MAN_HEAT = 0.3-0.5
+        (cold manifold absorbs heat from intake air? NO —
+         actually cold start: hot engine block heats cold intake air)
+      At warm: KFIAT_MAN_HEAT = 0.05-0.10
+        (minimal heat transfer when engine and air are at similar temp)
+
+  Valve heating:
+    T_cyl_in = T_man_out + KFIAT_VALVE_HEAT × (T_valve - T_man_out)
+
+    KFIAT_VALVE_HEAT: intake valve heating factor [0-1]
+      Typical: 0.1-0.3 at warm condition.
+      Intake valves are cooled by the incoming charge,
+      so the steady-state valve temperature is influenced by
+      the mean charge temperature over the engine cycle.
+      KFIAT_VALVE_HEAT is calibrated from in-cylinder temperature
+      measurement or from matching predicted vs actual torque output.
+
+  Calibration procedure:
+    1. Instrument intake ports with thermocouples at runner exit
+    2. Run engine at 2000 RPM, 50% load, stabilized at 90°C coolant
+    3. Record T_IC_out, T_man_out, T_valve, T_cyl_in (from in-cylinder sensors)
+    4. Fit KFIAT_MAN_HEAT and KFIAT_VALVE_HEAT from measurement
+    5. Repeat at: cold start (+20°C), warm-up (+50°C), hot (+105°C coolant)
+    6. Verify: predicted T_cyl_in within ±3°C of measured</code></pre></div>
+
+<h2>42.5 Charge Temperature Effects on Calibration</h2>
+<p>Charge air temperature directly affects several critical calibration responses:</p>
+<div class="table-wrap"><table><tr><th>Effect</th><th>Physical Mechanism</th><th>Calibration Impact</th><th>Compensation Method</th></tr>
+<tr><td>Volumetric efficiency</td><td>Higher T_cyl_in = lower air density = less air mass per cycle at same boost</td><td>KFIAT_VE_CORR: VE correction factor. RL_W = RL_W_base × (T_base / T_cyl_in). Reduces torque by 0.3-0.5% per 10°C above reference.</td><td>Automatic via charge model: air charge calculation uses T_cyl_in directly. No separate compensation needed if model is accurate.</td></tr>
+<tr><td>Knock propensity</td><td>Higher charge temperature increases end-gas temperature before flame arrival → knock risk</td><td>KFIAT_KNOCK_CORR: IAT-based knock correction. Retard spark by 0.5-1.5° per 10°C above reference IAT (typically 25°C). Active at T_IAT &gt; KFIAT_KNOCK_THR (40-50°C).</td><td>KFIAT_ZW_CORR: ignition angle correction map [deg per °C]. Apply as additive offset to KFZWOP.</td></tr>
+<tr><td>NOx formation</td><td>Higher flame temperature (from higher charge temp) increases thermal NOx via Zeldovich mechanism</td><td>KFIAT_NOX_CORR: NOx model temperature correction. NOx ∝ exp(-T_activation / T_flame). A 10°C increase in charge temp increases NOx by 5-15%.</td><td>NOx model includes charge temperature as input (KFEM_NOX_A0..A5). No separate compensation; model inherently captures effect.</td></tr>
+<tr><td>Component protection derating</td><td>High IAT combined with high load → risk of turbo overspeed, EGT exceedance, CAT overheating</td><td>KFIAT_DERATE: torque limit derating vs IAT. At T_IAT &gt; 60°C, reduce max torque by 5-20%. At T_IAT &gt; 80°C, reduce by 20-40%.</td><td>IAT_DERATE_FAC: derating factor [0-1] applied to MDMAXNMOT. Map: KFIAT_DERATE(T_IAT, NMOT).</td></tr>
+<tr><td>Lambda enrichment</td><td>High IAT increases knock risk, requiring richer lambda for knock suppression</td><td>KFIAT_LAM_ENRICH: IAT-dependent lambda enrichment. At T_IAT &gt; 50°C, add 0.02-0.05 enrichment above LAM_PWR.</td><td>LAM_IAT: lambda enrichment vs IAT (see Ch11 §11.1). Additive to overall lambda target.</td></tr></table></div>
+
+<h2>42.6 IAT Sensor Dynamics & Response Compensation</h2>
+<p>The IAT sensor has significant thermal inertia. During transient events (tip-in from cruise, heat soak after stop), the sensor reading lags the actual charge temperature. MG1 compensates for this lag using a sensor dynamics model.</p>
+<div class="code-block"><pre><code>  IAT sensor dynamics:
+    IAT_sensor(t) = IAT_actual(t) - τ_sensor × d(IAT_sensor)/dt
+
+    τ_sensor = KFIAT_SENSOR_TC: sensor thermal time constant [s]
+      Typical: 5-20 seconds (varies with sensor type and airflow).
+
+    IAT sensor response time is affected by:
+      - Airflow over sensor: higher flow = shorter time constant
+        KFIAT_SENSOR_TC_FLOW: flow correction factor
+      - Sensor type: exposed thermistor (fast 3-5s) vs
+        housed sensor (slow 10-20s)
+
+  Heat soak compensation:
+    After engine shutdown, the IAT sensor heats up from
+    engine bay heat (soak). At next key-on, the sensor
+    reading may be 20-40°C above actual ambient.
+    The ECU applies KFIAT_SOAK_COMP: heat soak compensation.
+    This is a model that predicts the actual IAT from
+    sensor reading + engine-off time + underhood temperature.
+
+    KFIAT_SOAK_DECAY: heat soak decay time constant [s]
+      After restart, the sensor takes KFIAT_SOAK_DECAY seconds
+      to return to actual IAT as fresh air flows over it.
+      Typical: 10-30 seconds.
+
+  Calibration procedure:
+    1. Install fast-response thermocouple at same location as IAT sensor
+    2. Apply step change in intake air temperature (e.g., switch from
+       cold to hot air source at constant flow)
+    3. Record sensor response T_sensor(t) vs reference T_actual(t)
+    4. Fit τ_sensor from 63% response time: τ = t(63% response)
+    5. Repeat at 3 flow rates: low (idle, 10 kg/h), mid (200 kg/h),
+       high (600 kg/h) — fit KFIAT_SENSOR_TC_FLOW
+    6. Install sensor in vehicle. Let engine heat soak for 10 min.
+       Record key-on IAT and T_actual from thermocouple.
+       Fit KFIAT_SOAK_DECAY from recovery time.</code></pre></div>
+
+<h2>42.7 Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>IAT sensor range</td><td>Compare IAT to expected ambient + heating model</td><td>IAT &lt; -40°C or &gt; 120°C or deviation &gt; KFIAT_MON_RANGE_DEV from modeled T_IC_out</td><td>KFIAT_MON_RANGE_DEV</td></tr>
+<tr><td>IAT sensor stuck</td><td>Monitor IAT variation during driving. If IAT changes by &lt; KFIAT_MON_STUCK_DELTA over KFIAT_MON_STUCK_TIME (indicating no airflow sensitivity), sensor may be stuck.</td><td>IAT change &lt; 2°C during acceleration from idle to 80 km/h</td><td>KFIAT_MON_STUCK_DELTA, KFIAT_MON_STUCK_TIME</td></tr>
+<tr><td>Intercooler efficiency degradation</td><td>Compare modeled T_IC_out to sensor. If actual &gt; modeled by threshold for sustained period, intercooler may be blocked or damaged.</td><td>T_IC_out - T_modeled &gt; KFIAT_MON_IC_EFF_DROP for &gt; KFIAT_MON_IC_TIME</td><td>KFIAT_MON_IC_EFF_DROP, KFIAT_MON_IC_TIME</td></tr>
+<tr><td>Charge air temperature sensor (if separate from IAT)</td><td>Compare charge air sensor to IAT + compressor heating model. Plausibility check.</td><td>Deviation &gt; KFIAT_MON_CAT_DEV from expected</td><td>KFIAT_MON_CAT_DEV</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Accuracy matters:</strong> A 10°C error in T_cyl_in causes ~1.7% air-mass error, which propagates to fuel, torque, lambda, and NOx models. Validate the full charge-air chain within ±3°C.</li>
+<li><strong>IC effectiveness varies:</strong> KFIAT_IC_EFF ranges from 50-65% at low flow/speed to 75-90% at high flow/speed. Never treat it as a constant. Calibrate as a 2D map of mass flow vs vehicle speed.</li>
+<li><strong>IAT sensor lag:</strong> The sensor time constant (5-20 s) masks true charge temp during tip-in and heat-soak events. Compensate with KFIAT_SENSOR_TC and KFIAT_SOAK_DECAY or torque will be mispredicted on transients.</li>
+<li><strong>Derating cascade:</strong> IAT > 60°C triggers torque derating; IAT > 80°C cuts 20-40% max torque. Coordinate KFIAT_DERATE thresholds with KFIAT_LAM_ENRICH to avoid simultaneous power loss and enrichment.</li>
+</ul></div>
+</div>

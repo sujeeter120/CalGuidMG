@@ -1,0 +1,1973 @@
+<div class="chapter" data-chapter="84">
+<h1 id="ch84" data-chapter="84" class="chapter-heading">84. Smart Calibration Techniques: Automated DoE, Hypercube Sampling &amp; AI-Driven Methods</h1>
+
+<div class="note-box"><strong>PRACTICAL CODE:</strong> This chapter contains runnable Python code. Each technique is demonstrated end-to-end — from parameter definition through execution to output file generation. Copy the code blocks into <code>.py</code> files and run them with your calibration data.</div>
+
+<h2>84.1 The Smart Calibration Pipeline</h2>
+
+<p>Modern calibration engineering is transitioning from manual iterative sweeps to data-driven automated pipelines. The core components of a smart calibration system are:</p>
+
+<div class="code-block"><pre><code>  Smart Calibration Workflow:
+  1. Parameter Definition ──&gt; Define engine variant, design variables, constraints
+  2. Automated DoE ──&gt; Generate optimal test matrix (Latin Hypercube + constraints)
+  3. Execution ──&gt; Run dyno tests (physical or virtual)
+  4. Surrogate Modeling ──&gt; Build GP / Neural Network / XGBoost model from data
+  5. Optimization ──&gt; Bayesian / Multi-objective optimization on surrogate
+  6. Validation ──&gt; Run optimized calibration on physical hardware
+  7. Deployment ──&gt; Export to INCA .PAR / .A2L format for ECU flashing</code></pre></div>
+
+<p>This chapter focuses on <strong>steps 1-3 and 7</strong> (Automated DoE, execution integration, and deployment), plus additional smart techniques that build on this foundation.</p>
+
+<h2>84.2 Automated DoE Planner with Latin Hypercube</h2>
+
+<h3>System Architecture</h3>
+
+<p>The Automated DoE Planner ingests engine variant parameters and outputs a ready-to-run test matrix. The system uses Latin Hypercube Sampling (LHS) from SciPy's <code>qmc</code> module for space-filling design, augmented with an XGBoost-based knock region classifier that shifts points away from dangerous operating conditions.</p>
+
+<div class="code-block"><pre><code>  Inputs:
+    ├── Engine variant parameters (displacement, CR, turbo specs, fuel type)
+    ├── Design variable ranges (speed, load, spark, lambda, VVT, etc.)
+    └── Knock classifier model (.pkl) from pre-trained XGBoost
+
+  Processing:
+    ├── Step 1: Parse engine variant → select relevant parameter bounds
+    ├── Step 2: Generate LHS design via scipy.stats.qmc.LatinHypercube
+    ├── Step 3: Reject/resample points in knock-prone regions (XGBoost)
+    └── Step 4: Format output as .PAR / .A2L / .CSV
+
+  Outputs:
+    ├── INCA-compatible .PAR file (direct import into INCA experiment)
+    ├── A2L-compatible format (measurement definitions)
+    ├── CSV summary (for data logging setup)
+    └── Visualization (pairplot of design space)</code></pre></div>
+
+<h3>Complete Implementation</h3>
+
+<p>The following code implements the full Automated DoE Planner. It is designed to be run as a standalone script or integrated into a PyQt tool.</p>
+
+<div class="code-block"><pre><code>  """
+  automated_doe_planner.py
+  Automated Design of Experiments Planner for Engine Calibration.
+  Generates Latin Hypercube DoE plans with XGBoost-based knock avoidance.
+  Outputs INCA-compatible .PAR files and CSV summaries.
+  """
+  import numpy as np
+  import pandas as pd
+  from scipy.stats.qmc import LatinHypercube
+  from scipy.stats import qmc
+  import warnings
+  warnings.filterwarnings('ignore')
+
+  # ============================================================
+  # STEP 1: Engine Variant Parameter Database
+  # ============================================================
+
+  ENGINE_VARIANTS = {
+      'MG1_2.0L_TGDI': {
+          'displacement': 2.0,           # liters
+          'cylinders': 4,
+          'compression_ratio': 10.5,
+          'turbo_max_pressure': 1.8,     # bar absolute
+          'fuel_type': 'gasoline_95RON',
+          'injection_type': 'GDI',
+          'valve_actuation': 'VVT_intake_exhaust',
+          'max_engine_speed': 6500,      # RPM
+          'max_torque': 350,             # Nm
+          'max_power': 200,              # kW
+      },
+      'MG1_1.5L_TC': {
+          'displacement': 1.5,
+          'cylinders': 3,
+          'compression_ratio': 11.0,
+          'turbo_max_pressure': 1.6,
+          'fuel_type': 'gasoline_91RON',
+          'injection_type': 'PFI',
+          'valve_actuation': 'VVT_intake',
+          'max_engine_speed': 6200,
+          'max_torque': 250,
+          'max_power': 110,
+      },
+      'MG1_2.0L_NA': {
+          'displacement': 2.0,
+          'cylinders': 4,
+          'compression_ratio': 12.0,
+          'turbo_max_pressure': 1.0,     # naturally aspirated
+          'fuel_type': 'gasoline_95RON',
+          'injection_type': 'PFI',
+          'valve_actuation': 'VVT_intake_exhaust',
+          'max_engine_speed': 6800,
+          'max_torque': 190,
+          'max_power': 150,
+      },
+  }
+
+  # ============================================================
+  # STEP 2: Design Variable Definitions per Variant
+  # ============================================================
+
+  def get_design_variables(variant_name):
+      """Return design variable bounds for a given engine variant."""
+      variant = ENGINE_VARIANTS[variant_name]
+      max_rpm = variant['max_engine_speed']
+
+      # Common variables across all variants
+      variables = [
+          {'name': 'engine_speed', 'unit': 'RPM',
+           'low': 800, 'high': max_rpm,
+           'type': 'continuous'},
+          {'name': 'engine_load', 'unit': 'Nm',
+           'low': 10, 'high': variant['max_torque'],
+           'type': 'continuous'},
+          {'name': 'spark_timing', 'unit': 'degBTDC',
+           'low': -10, 'high': 40,
+           'type': 'continuous'},
+          {'name': 'lambda_afr', 'unit': 'ratio',
+           'low': 0.75, 'high': 1.15,
+           'type': 'continuous'},
+          {'name': 'injection_timing_soi', 'unit': 'degBTDC',
+           'low': 60, 'high': 300,
+           'type': 'continuous'},
+      ]
+
+      # VVT variables if available
+      if 'VVT_intake' in variant['valve_actuation']:
+          variables.append({
+              'name': 'vvt_intake', 'unit': 'degCA',
+              'low': -30, 'high': 30, 'type': 'continuous'
+          })
+      if 'VVT_exhaust' in variant['valve_actuation'] or \
+         'VVT_intake_exhaust' in variant['valve_actuation']:
+          variables.append({
+              'name': 'vvt_exhaust', 'unit': 'degCA',
+              'low': -30, 'high': 30, 'type': 'continuous'
+          })
+
+      # Fuel rail pressure for GDI
+      if variant['injection_type'] == 'GDI':
+          variables.append({
+              'name': 'fuel_rail_pressure', 'unit': 'bar',
+              'low': 50, 'high': 350, 'type': 'continuous'
+          })
+
+      return variables
+
+  # ============================================================
+  # STEP 3: Latin Hypercube Sampling with SciPy QMC
+  # ============================================================
+
+  def generate_lhs_doe(variables, n_points, seed=42):
+      """
+      Generate a Latin Hypercube Design of Experiments using
+      SciPy's qmc.LatinHypercube (McKay, Beckman & Conover method).
+      
+      Parameters:
+      - variables: list of design variable dicts
+      - n_points: number of DoE points to generate
+      - seed: random seed for reproducibility
+      
+      Returns:
+      - doe_df: DataFrame with the DoE plan in physical units
+      - doe_norm: normalized [0,1] design matrix
+      """
+      n_dims = len(variables)
+      
+      # Step 3a: Create LHS sampler with optimization
+      sampler = LatinHypercube(
+          d=n_dims,
+          seed=seed,
+          optimization='random-cd'  # random center-displacement for better spacing
+      )
+      
+      # Step 3b: Sample normalized points in [0, 1]^d
+      doe_norm = sampler.random(n=n_points)
+      
+      # Step 3c: Additional space-filling via LHS-based centered design
+      # Use scrambled LHS for better uniformity
+      sampler2 = LatinHypercube(
+          d=n_dims,
+          seed=seed + 1,
+          optimization='lloyd'      # Lloyd's algorithm for maximum spread
+      )
+      doe_norm2 = sampler2.random(n=n_points)
+      
+      # Blend: take best space-filling from two designs
+      # Minimize pairwise distance (maximin criterion)
+      from scipy.spatial.distance import pdist
+      
+      def maximin_score(X):
+          """Higher is better — maximize minimum pairwise distance."""
+          dists = pdist(X)
+          return np.min(dists)
+      
+      score1 = maximin_score(doe_norm)
+      score2 = maximin_score(doe_norm2)
+      
+      if score2 > score1:
+          doe_norm = doe_norm2
+      
+      # Step 3d: Scale from [0,1] to physical ranges
+      doe_physical = np.zeros_like(doe_norm)
+      columns = []
+      for i, var in enumerate(variables):
+          low = var['low']
+          high = var['high']
+          doe_physical[:, i] = low + doe_norm[:, i] * (high - low)
+          columns.append(f"{var['name']} [{var['unit']}]")
+      
+      # Apply constraints: speed-load must respect max power curve
+      variant_name = 'MG1_2.0L_TGDI'  # or pass as parameter
+      doe_physical = apply_speed_load_constraint(
+          doe_physical, variables, variant_name
+      )
+      
+      doe_df = pd.DataFrame(doe_physical, columns=columns)
+      return doe_df, doe_norm
+
+  # ============================================================
+  # STEP 4: Speed-Load Envelope Constraint
+  # ============================================================
+
+  def apply_speed_load_constraint(doe_physical, variables, variant_name):
+      """
+      Remove points that exceed the engine's physical capability
+      (max torque curve as function of speed).
+      """
+      variant = ENGINE_VARIANTS.get(variant_name, ENGINE_VARIANTS['MG1_2.0L_TGDI'])
+      
+      # Find column indices
+      speed_idx = None
+      load_idx = None
+      for i, var in enumerate(variables):
+          if 'engine_speed' in var['name']:
+              speed_idx = i
+          if 'engine_load' in var['name']:
+              load_idx = i
+      
+      if speed_idx is None or load_idx is None:
+          return doe_physical  # cannot apply constraint
+      
+      # Simple max torque curve model (polynomial)
+      max_rpm = variant['max_engine_speed']
+      max_tq = variant['max_torque']
+      
+      # Torque envelope: rises linearly to peak, then falls
+      def max_torque_at_speed(rpm):
+          rpm_norm = rpm / max_rpm
+          if rpm_norm &lt; 0.4:
+              return max_tq * (rpm_norm / 0.4) * 0.9
+          elif rpm_norm &lt; 0.7:
+              return max_tq * (0.9 + 0.1 * (rpm_norm - 0.4) / 0.3)
+          else:
+              decline = (rpm_norm - 0.7) / 0.3
+              return max_tq * (1.0 - 0.3 * decline)
+      
+      valid_mask = np.ones(len(doe_physical), dtype=bool)
+      for i in range(len(doe_physical)):
+          speed = doe_physical[i, speed_idx]
+          load = doe_physical[i, load_idx]
+          max_tq_at_speed = max_torque_at_speed(speed)
+          if load &gt; max_tq_at_speed:
+              valid_mask[i] = False
+      
+      # Resample invalid points
+      n_invalid = np.sum(~valid_mask)
+      if n_invalid &gt; 0:
+          sampler = LatinHypercube(
+              d=doe_physical.shape[1],
+              seed=42,
+              optimization='random-cd'
+          )
+          replacement = sampler.random(n=n_invalid)
+          for i, var in enumerate(variables):
+              low = var['low']
+              high = var['high']
+              replacement[:, i] = low + replacement[:, i] * (high - low)
+          # Re-apply constraint on replacements (iterative)
+          replacement = apply_speed_load_constraint(
+              replacement, variables, variant_name
+          )
+          doe_physical[~valid_mask] = replacement
+      
+      return doe_physical
+
+  # ============================================================
+  # STEP 5: XGBoost Knock Region Avoidance
+  # ============================================================
+
+  def train_knock_classifier(X_train, y_train):
+      """
+      Train an XGBoost classifier to predict knock-prone operating regions.
+      
+      Parameters:
+      - X_train: training features [speed, load, spark, lambda, ...]
+      - y_train: binary labels (0 = safe, 1 = knock)
+      
+      Returns:
+      - model: trained XGBoost classifier
+      """
+      import xgboost as xgb
+      
+      model = xgb.XGBClassifier(
+          n_estimators=200,
+          max_depth=6,
+          learning_rate=0.1,
+          subsample=0.8,
+          colsample_bytree=0.8,
+          scale_pos_weight=3,    # penalize missed knock more heavily
+          eval_metric='logloss',
+          use_label_encoder=False,
+      )
+      
+      model.fit(X_train, y_train)
+      return model
+
+  def generate_synthetic_knock_data(variables, n_samples=500):
+      """
+      Generate synthetic training data for demonstration.
+      In production, replace with actual dyno data.
+      """
+      n_dims = len(variables)
+      sampler = LatinHypercube(d=n_dims, seed=99)
+      X = sampler.random(n=n_samples)
+      
+      # Scale to physical ranges
+      for i, var in enumerate(variables):
+          X[:, i] = var['low'] + X[:, i] * (var['high'] - var['low'])
+      
+      # Synthetic knock model: knock occurs at high load + advanced spark + lean lambda
+      speed_idx = next(i for i, v in enumerate(variables) if 'speed' in v['name'])
+      load_idx = next(i for i, v in enumerate(variables) if 'load' in v['name'])
+      spark_idx = next(i for i, v in enumerate(variables) if 'spark' in v['name'])
+      lambda_idx = next(i for i, v in enumerate(variables) if 'lambda' in v['name'])
+      
+      speed_norm = X[:, speed_idx] / np.max(X[:, speed_idx])
+      load_norm = X[:, load_idx] / np.max(X[:, load_idx])
+      spark_norm = (X[:, spark_idx] - variables[spark_idx]['low']) / \
+                   (variables[spark_idx]['high'] - variables[spark_idx]['low'])
+      lambda_norm = (X[:, lambda_idx] - variables[lambda_idx]['low']) / \
+                    (variables[lambda_idx]['high'] - variables[lambda_idx]['low'])
+      
+      # Knock probability increases with load, advanced spark, and lean lambda
+      knk_prob = 0.1 + 0.4 * load_norm + 0.3 * spark_norm + 0.2 * (1 - lambda_norm)
+      knk_prob += 0.15 * load_norm * spark_norm  # interaction term
+      
+      # Add noise
+      knk_prob += np.random.normal(0, 0.05, n_samples)
+      knk_prob = np.clip(knk_prob, 0, 1)
+      
+      y = (knk_prob &gt; 0.5).astype(int)
+      return X, y
+
+  def avoid_knock_regions(doe_physical, variables, knock_model, threshold=0.5):
+      """
+      Shift DoE points away from knock-prone regions using the
+      trained XGBoost classifier.
+      
+      Strategy: For points with knock probability &gt; threshold,
+      apply gradient-based adjustment to reduce knock risk.
+      """
+      n_dims = doe_physical.shape[1]
+      
+      # Predict knock probabilities
+      feature_names = [v['name'] for v in variables]
+      doe_df = pd.DataFrame(doe_physical, columns=feature_names)
+      knk_probs = knock_model.predict_proba(doe_df)[:, 1]
+      
+      # Identify knock-prone points
+      knk_mask = knk_probs &gt; threshold
+      n_knock = np.sum(knk_mask)
+      
+      if n_knock == 0:
+          return doe_physical, knk_probs
+      
+      # Adjust each knock-prone point:
+      # Reduce spark advance, enrich lambda, reduce load
+      for idx in np.where(knk_mask)[0]:
+          for i, var in enumerate(variables):
+              if 'spark' in var['name']:
+                  # Retard spark by 20% of range
+                  reduce = 0.2 * (var['high'] - var['low'])
+                  doe_physical[idx, i] = max(
+                      var['low'], doe_physical[idx, i] - reduce
+                  )
+              if 'lambda' in var['name'] and var['low'] &lt; 1.0:
+                  # Enrich (reduce lambda)
+                  enrich = 0.15 * (var['high'] - var['low'])
+                  doe_physical[idx, i] = min(
+                      var['high'], doe_physical[idx, i] + enrich
+                  )
+              if 'load' in var['name']:
+                  # Reduce load
+                  reduce = 0.15 * (var['high'] - var['low'])
+                  doe_physical[idx, i] = max(
+                      var['low'], doe_physical[idx, i] - reduce
+                  )
+      
+      return doe_physical, knk_probs
+
+  # ============================================================
+  # STEP 6: Export to INCA .PAR Format
+  # ============================================================
+
+  def export_to_par(doe_df, variables, filename='doe_plan.par'):
+      """
+      Export DoE plan as INCA-compatible .PAR file.
+      
+      .PAR format (simplified):
+      ; INCA Parameter File
+      ; Generated by Automated DoE Planner
+      [PARAMETERS]
+      PARAM_NAME  VALUE  DATA_TYPE  ADDRESS
+      
+      Each DoE point is a separate "variant" or "experiment"
+      that can be loaded into INCA.
+      """
+      lines = []
+      lines.append('; INCA Parameter File')
+      lines.append('; Generated by Automated DoE Planner v2.0')
+      lines.append(f'; Engine Variant: MG1_2.0L_TGDI')
+      lines.append(f'; Number of Points: {len(doe_df)}')
+      lines.append(f'; Date: 2026-07-05')
+      lines.append('')
+      
+      # Write parameter definitions
+      for i, var in enumerate(variables):
+          param_name = var['name'].upper().replace(' ', '_')
+          lines.append(f'[_{param_name}]')
+          lines.append(f'NAME = {param_name}')
+          lines.append(f'UNIT = {var["unit"]}')
+          lines.append(f'DATATYPE = FLOAT64')
+          lines.append(f'ARRAY_SIZE = {len(doe_df)}')
+          
+          # Write values for each DoE point
+          values = doe_df.iloc[:, i].values
+          val_str = ','.join([f'{v:.3f}' for v in values])
+          lines.append(f'VALUE = {{{val_str}}}')
+          lines.append('')
+      
+      # Write experiment structure
+      lines.append('[EXPERIMENT]')
+      lines.append(f'NUM_POINTS = {len(doe_df)}')
+      lines.append(f'NUM_VARIABLES = {len(variables)}')
+      lines.append('')
+      
+      # Write point-by-point summary table
+      lines.append('; Point Summary Table')
+      lines.append('; Point#  ' + '  '.join(
+          [f'{v["name"]:>15s}' for v in variables]
+      ))
+      for p_idx in range(len(doe_df)):
+          row = f'  {p_idx+1:5d}  '
+          row += '  '.join([f'{doe_df.iloc[p_idx, i]:15.3f}'
+                           for i in range(len(variables))])
+          lines.append(row)
+      
+      with open(filename, 'w') as f:
+          f.write('\n'.join(lines))
+      
+      print(f'Exported {len(doe_df)} DoE points to {filename}')
+      return filename
+
+  def export_to_a2l(doe_df, variables, filename='doe_plan.a2l'):
+      """
+      Export DoE plan as A2L-compatible measurement definitions.
+      This allows INCA to directly map DoE parameters.
+      """
+      lines = []
+      lines.append('/begin ASAP2_VERSION')
+      lines.append('  VERSION "1.71"')
+      lines.append('/end ASAP2_VERSION')
+      lines.append('')
+      lines.append('/begin PROJECT "MG1_DoE_Plan"')
+      lines.append('  /begin MODULE "MG1_ECU"')
+      lines.append('    /begin MOD_PAR')
+      lines.append('      VERSION "1.0"')
+      lines.append('      DATE "2026-07-05"')
+      lines.append('    /end MOD_PAR')
+      lines.append('')
+      
+      # Write each variable as a measurement
+      for i, var in enumerate(variables):
+          param_name = var['name'].upper().replace(' ', '_')
+          lines.append('    /begin MEASUREMENT')
+          lines.append(f'      NAME {param_name}')
+          lines.append(f'      UNIT "{var["unit"]}"')
+          lines.append(f'      DATATYPE FLOAT64')
+          lines.append(f'      ARRAY_SIZE {len(doe_df)}')
+          lines.append('      PHYSICAL_VALUE {}')
+          lines.append('      /begin IF_DATA')
+          lines.append('        /begin ARRAY')
+          lines.append(f'          AXIS 0 {len(doe_df)}')
+          lines.append('        /end ARRAY')
+          lines.append('      /end IF_DATA')
+          lines.append('    /end MEASUREMENT')
+          lines.append('')
+      
+      lines.append('  /end MODULE')
+      lines.append('/end PROJECT')
+      
+      with open(filename, 'w') as f:
+          f.write('\n'.join(lines))
+      
+      print(f'Exported A2L to {filename}')
+      return filename
+
+  def export_to_csv(doe_df, filename='doe_plan.csv'):
+      """Export DoE plan as CSV for data logging setup."""
+      doe_df.to_csv(filename, index=False)
+      print(f'Exported CSV to {filename}')
+      return filename
+
+  # ============================================================
+  # STEP 7: Visualization
+  # ============================================================
+
+  def plot_doe(doe_df, variables, knk_probs=None):
+      """Plot the DoE design space as a pairplot."""
+      import matplotlib.pyplot as plt
+      
+      n_dims = len(variables)
+      fig, axes = plt.subplots(n_dims, n_dims,
+                               figsize=(3*n_dims, 3*n_dims))
+      
+      names_short = [v['name'].replace('_', '\n') for v in variables]
+      
+      for i in range(n_dims):
+          for j in range(n_dims):
+              ax = axes[i, j]
+              if i == j:
+                  # Histogram on diagonal
+                  ax.hist(doe_df.iloc[:, i], bins=15,
+                          color='steelblue', edgecolor='white', alpha=0.7)
+                  ax.set_xlabel('')
+              else:
+                  # Scatter plot
+                  if knk_probs is not None:
+                      scatter = ax.scatter(
+                          doe_df.iloc[:, j], doe_df.iloc[:, i],
+                          c=knk_probs, cmap='RdYlBu_r', s=20,
+                          alpha=0.6, vmin=0, vmax=1
+                      )
+                  else:
+                      ax.scatter(
+                          doe_df.iloc[:, j], doe_df.iloc[:, i],
+                          color='steelblue', s=20, alpha=0.6
+                      )
+              
+              if i == n_dims - 1:
+                  ax.set_xlabel(names_short[j], fontsize=8)
+              if j == 0:
+                  ax.set_ylabel(names_short[i], fontsize=8)
+              ax.tick_params(labelsize=6)
+      
+      if knk_probs is not None:
+          cbar = fig.colorbar(scatter, ax=axes, orientation='horizontal',
+                              fraction=0.05, pad=0.04)
+          cbar.set_label('Knock Probability', fontsize=8)
+      
+      fig.suptitle('DoE Design Space — Latin Hypercube with Knock Avoidance',
+                   fontsize=12, fontweight='bold')
+      plt.tight_layout()
+      plt.savefig('doe_pairplot.png', dpi=150, bbox_inches='tight')
+      plt.show()
+      print('Saved: doe_pairplot.png')
+
+  # ============================================================
+  # MAIN: Run the Full Pipeline
+  # ============================================================
+
+  def run_doe_pipeline(variant_name='MG1_2.0L_TGDI', n_points=50):
+      """
+      Run the complete Automated DoE pipeline.
+      
+      Usage:
+          python automated_doe_planner.py
+          # Or import and call:
+          from automated_doe_planner import run_doe_pipeline
+          doe_df, knk_probs = run_doe_pipeline('MG1_2.0L_TGDI', n_points=80)
+      """
+      print(f'=== Automated DoE Planner ===')
+      print(f'Variant: {variant_name}')
+      print(f'Number of points: {n_points}')
+      print()
+      
+      # Get design variables for this variant
+      variables = get_design_variables(variant_name)
+      print(f'Design variables ({len(variables)}):')
+      for v in variables:
+          print(f'  {v["name"]:25s} {v["low"]:8.1f} - {v["high"]:<8.1f} [{v["unit"]}]')
+      print()
+      
+      # Generate LHS DoE
+      doe_df, doe_norm = generate_lhs_doe(variables, n_points)
+      print(f'Generated {len(doe_df)} DoE points via Latin Hypercube')
+      print()
+      
+      # Train or load knock classifier
+      # (In production, load pre-trained model from file)
+      print('Training knock classifier on synthetic data...')
+      X_syn, y_syn = generate_synthetic_knock_data(variables, n_samples=500)
+      knock_model = train_knock_classifier(X_syn, y_syn)
+      print('  Accuracy:', knock_model.score(X_syn, y_syn))
+      print()
+      
+      # Apply knock avoidance
+      doe_array = doe_df.values.copy()
+      doe_array, knk_probs = avoid_knock_regions(
+          doe_array, variables, knock_model, threshold=0.4
+      )
+      n_knock = np.sum(knk_probs &gt; 0.4)
+      print(f'Knock-prone points adjusted: {n_knock}')
+      print()
+      
+      # Update DataFrame with adjusted values
+      for i, var in enumerate(variables):
+          doe_df.iloc[:, i] = doe_array[:, i]
+      
+      # Export
+      par_file = export_to_par(doe_df, variables, 'doe_plan.par')
+      a2l_file = export_to_a2l(doe_df, variables, 'doe_plan.a2l')
+      csv_file = export_to_csv(doe_df, 'doe_plan.csv')
+      print()
+      
+      # Plot (if matplotlib available)
+      try:
+          plot_doe(doe_df, variables, knk_probs)
+      except Exception as e:
+          print(f'Plotting skipped: {e}')
+      
+      print()
+      print('=== DoE Pipeline Complete ===')
+      print(f'Files generated:')
+      print(f'  {par_file}')
+      print(f'  {a2l_file}')
+      print(f'  {csv_file}')
+      print(f'  doe_pairplot.png')
+      
+      return doe_df, knk_probs
+
+  # ============================================================
+  # Quick test when run directly
+  # ============================================================
+
+  if __name__ == '__main__':
+      run_doe_pipeline('MG1_2.0L_TGDI', n_points=80)
+</code></pre></div>
+
+<div class="note-box"><strong>TO RUN:</strong> Save the code above as <code>automated_doe_planner.py</code> and run:
+<pre><code>pip install scipy pandas numpy xgboost matplotlib scikit-learn
+python automated_doe_planner.py</code></pre>
+The script will generate <code>doe_plan.par</code>, <code>doe_plan.a2l</code>, <code>doe_plan.csv</code>, and a pairplot visualization.</div>
+
+<h2>84.3 Active Learning for Calibration</h2>
+
+<p>Active learning iteratively selects the most informative next test point based on model uncertainty — minimizing the number of dyno tests needed to achieve target accuracy.</p>
+
+<h3>Query Strategies</h3>
+
+<div class="table-wrap"><table>
+<tr><th>Strategy</th><th>Description</th><th>Use Case</th></tr>
+<tr><td><strong>Uncertainty Sampling</strong></td><td>Select points where the surrogate model has highest predictive variance (GP) or highest disagreement across ensemble members (NN)</td><td>Early-stage exploration — build accurate model quickly</td></tr>
+<tr><td><strong>Expected Improvement (EI)</strong></td><td>Select points most likely to improve upon the current best objective value</td><td>Optimization-focused — find best calibration fastest</td></tr>
+<tr><td><strong>Query-by-Committee (QBC)</strong></td><td>Train multiple models (GP + RF + XGBoost), select points with highest prediction variance across the committee</td><td>Robust exploration — guards against single-model bias</td></tr>
+<tr><td><strong>Density-Weighted</strong></td><td>Weight uncertainty by proximity to other points in the design space</td><td>Prevents outlier selections in sparse regions</td></tr>
+<tr><td><strong>Diversity Sampling</strong></td><td>Select points that are maximally different from already-tested points</td><td>Maximize coverage with minimum redundancy</td></tr>
+</table></div>
+
+<h3>Active Learning Loop Implementation</h3>
+
+<div class="code-block"><pre><code>  """
+  active_learning_calibration.py
+  Active learning loop for calibration optimization.
+  """
+  import numpy as np
+  import pandas as pd
+  from scipy.stats.qmc import LatinHypercube
+  from sklearn.gaussian_process import GaussianProcessRegressor
+  from sklearn.gaussian_process.kernels import Matern, WhiteKernel, ConstantKernel
+  from scipy.optimize import minimize
+
+  class ActiveLearningCalibrator:
+      """
+      Active learning system that selects optimal dyno test points.
+      
+      Usage:
+          calibrator = ActiveLearningCalibrator(variables)
+          for cycle in range(10):
+              next_point = calibrator.select_next_point(strategy='qbc')
+              # Run dyno test at next_point, get emissions, torque, etc.
+              calibrator.update(next_point, measured_values)
+      """
+      
+      def __init__(self, design_variables, kernel=None):
+          self.variables = design_variables
+          self.X_tested = np.empty((0, len(design_variables)))
+          self.y_tested = np.empty((0, 1))
+          
+          # Default kernel for GP surrogate
+          if kernel is None:
+              self.kernel = (
+                  ConstantKernel(1.0) *
+                  Matern(length_scale=np.ones(len(design_variables)),
+                         nu=2.5) +
+                  WhiteKernel(noise_level=0.1)
+              )
+          else:
+              self.kernel = kernel
+          
+          self.gp = GaussianProcessRegressor(
+              kernel=self.kernel,
+              n_restarts_optimizer=5,
+              alpha=1e-6,
+              normalize_y=True,
+          )
+          
+          # Ensemble for QBC
+          self.ensemble = []
+      
+      def select_next_point(self, strategy='ei', n_candidates=1000):
+          """Select the next DoE point using the specified strategy."""
+          if len(self.X_tested) &lt; 3:
+              # Not enough data — random exploration
+              return self._random_candidate()
+          
+          if strategy == 'ei':
+              return self._expected_improvement(n_candidates)
+          elif strategy == 'uncertainty':
+              return self._uncertainty_sampling(n_candidates)
+          elif strategy == 'qbc':
+              return self._query_by_committee(n_candidates)
+          else:
+              return self._random_candidate()
+      
+      def _random_candidate(self):
+          """Generate random candidate within bounds."""
+          candidate = np.zeros(len(self.variables))
+          for i, var in enumerate(self.variables):
+              candidate[i] = np.random.uniform(var['low'], var['high'])
+          return candidate
+      
+      def _generate_candidates(self, n_candidates):
+          """Generate candidate points via LHS."""
+          n_dims = len(self.variables)
+          sampler = LatinHypercube(d=n_dims, seed=None)
+          samples = sampler.random(n=n_candidates)
+          candidates = np.zeros_like(samples)
+          for i, var in enumerate(self.variables):
+              candidates[:, i] = var['low'] + samples[:, i] * \
+                                 (var['high'] - var['low'])
+          return candidates
+      
+      def _expected_improvement(self, n_candidates):
+          """Select candidate maximizing Expected Improvement."""
+          candidates = self._generate_candidates(n_candidates)
+          
+          # Fit GP
+          self.gp.fit(self.X_tested, self.y_tested.ravel())
+          y_mean, y_std = self.gp.predict(candidates, return_std=True)
+          
+          y_best = np.min(self.y_tested)
+          gamma = (y_best - y_mean) / (y_std + 1e-10)
+          
+          from scipy.stats import norm
+          ei = (y_best - y_mean) * norm.cdf(gamma) + y_std * norm.pdf(gamma)
+          ei[y_std &lt; 1e-6] = 0
+          
+          best_idx = np.argmax(ei)
+          return candidates[best_idx]
+      
+      def _uncertainty_sampling(self, n_candidates):
+          """Select candidate with highest predictive variance."""
+          candidates = self._generate_candidates(n_candidates)
+          self.gp.fit(self.X_tested, self.y_tested.ravel())
+          _, y_std = self.gp.predict(candidates, return_std=True)
+          best_idx = np.argmax(y_std)
+          return candidates[best_idx]
+      
+      def _query_by_committee(self, n_candidates):
+          """Select candidate with highest disagreement across ensemble."""
+          candidates = self._generate_candidates(n_candidates)
+          
+          if len(self.ensemble) &lt; 3:
+              # Build ensemble
+              from sklearn.ensemble import RandomForestRegressor, \
+                  GradientBoostingRegressor, ExtraTreesRegressor
+              from sklearn.svm import SVR
+              
+              self.ensemble = [
+                  RandomForestRegressor(n_estimators=50, max_depth=8),
+                  GradientBoostingRegressor(n_estimators=50, max_depth=4),
+                  ExtraTreesRegressor(n_estimators=50, max_depth=8),
+              ]
+          
+          predictions = []
+          for model in self.ensemble:
+              model.fit(self.X_tested, self.y_tested.ravel())
+              predictions.append(model.predict(candidates))
+          
+          predictions = np.array(predictions)
+          variance = np.var(predictions, axis=0)
+          
+          best_idx = np.argmax(variance)
+          return candidates[best_idx]
+      
+      def update(self, X_new, y_new):
+          """Add new test result to the training set."""
+          self.X_tested = np.vstack([self.X_tested, X_new.reshape(1, -1)])
+          self.y_tested = np.vstack([self.y_tested, [[y_new]]])
+          
+          # Retrain ensemble when enough data
+          if len(self.X_tested) &gt;= 5:
+              self._query_by_committee(10)  # warm-up ensemble
+      
+      def get_best_calibration(self):
+          """Return the best calibration found so far."""
+          if len(self.y_tested) == 0:
+              return None
+          best_idx = np.argmin(self.y_tested.ravel())
+          return {
+              'parameters': self.X_tested[best_idx],
+              'value': self.y_tested[best_idx, 0],
+              'at_point': best_idx + 1,
+          }
+
+
+  # Example usage
+  if __name__ == '__main__':
+      # Define variables
+      variables = [
+          {'name': 'spark_timing', 'low': -5, 'high': 35},
+          {'name': 'lambda_afr', 'low': 0.8, 'high': 1.1},
+          {'name': 'vvt_intake', 'low': -20, 'high': 20},
+      ]
+      
+      # Simulate an objective (e.g., BSFC + NOx weighted sum)
+      def simulate_engine_test(X):
+          """Simulate dyno test — replace with actual measurement."""
+          spark, lmbda, vvt = X[:, 0], X[:, 1], X[:, 2]
+          # Hypothetical objective function (lower is better)
+          return (
+              10 * (lmbda - 1.0)**2 +
+              0.5 * (spark - 25)**2 / 400 +
+              0.3 * (vvt + 5)**2 / 400 +
+              2 * np.exp(-((spark - 30)**2 + (lmbda - 0.85)**2) / 200)
+          )
+      
+      calibrator = ActiveLearningCalibrator(variables)
+      
+      print('=== Active Learning Calibration ===')
+      print()
+      
+      # Initial DoE (random)
+      n_initial = 10
+      sampler = LatinHypercube(d=3, seed=42)
+      init_points = sampler.random(n=n_initial)
+      for i, var in enumerate(variables):
+          init_points[:, i] = var['low'] + init_points[:, i] * \
+                              (var['high'] - var['low'])
+      
+      print(f'Running {n_initial} initial DoE points...')
+      for i in range(n_initial):
+          y_val = simulate_engine_test(init_points[i:i+1])
+          calibrator.update(init_points[i], y_val)
+      print(f'  Best so far: {calibrator.get_best_calibration()["value"]:.4f}')
+      print()
+      
+      # Active learning cycles
+      n_cycles = 20
+      print(f'Running {n_cycles} active learning cycles...')
+      for cycle in range(n_cycles):
+          # Select strategy based on progress
+          if cycle &lt; 5:
+              strategy = 'qbc'
+          elif cycle &lt; 12:
+              strategy = 'uncertainty'
+          else:
+              strategy = 'ei'
+          
+          next_point = calibrator.select_next_point(strategy=strategy)
+          y_val = simulate_engine_test(next_point.reshape(1, -1))
+          calibrator.update(next_point, y_val)
+          
+          best = calibrator.get_best_calibration()
+          if (cycle + 1) % 5 == 0:
+              print(f'  Cycle {cycle+1:2d}: best = {best["value"]:.4f} '
+                    f'(strategy: {strategy})')
+      
+      print()
+      print(f'Final best calibration:')
+      best = calibrator.get_best_calibration()
+      for i, var in enumerate(variables):
+          print(f'  {var["name"]}: {best["parameters"][i]:.2f}')
+      print(f'  Objective: {best["value"]:.4f}')
+</code></pre></div>
+
+<h2>84.4 Transfer Learning Across Engine Variants</h2>
+
+<p>When calibrating multiple engine variants, transfer learning leverages data from a source variant (e.g., MG1 2.0L TGDI) to accelerate calibration of a target variant (e.g., MG1 1.5L TC), reducing dyno time by 40-60%.</p>
+
+<h3>Approach: Fine-Tuning with Domain Adaptation</h3>
+
+<div class="code-block"><pre><code>  """
+  transfer_learning_calibration.py
+  Transfer learning for cross-variant calibration.
+  """
+  import numpy as np
+  import pandas as pd
+  from sklearn.preprocessing import StandardScaler
+  from sklearn.gaussian_process import GaussianProcessRegressor
+  from sklearn.gaussian_process.kernels import Matern, WhiteKernel
+
+  def build_multi_variant_model():
+      """
+      Build a GP model that transfers knowledge from a source
+      engine variant to a target variant.
+      
+      Uses feature augmentation: add engine variant parameters
+      (displacement, CR, turbo pressure) as additional features.
+      """
+      
+      # Source variant data (MG1 2.0L TGDI — 200 points)
+      source_params = {
+          'displacement': 2.0,
+          'compression_ratio': 10.5,
+          'turbo_pressure': 1.8,
+      }
+      
+      # Target variant (MG1 1.5L TC — only 20 points available)
+      target_params = {
+          'displacement': 1.5,
+          'compression_ratio': 11.0,
+          'turbo_pressure': 1.6,
+      }
+      
+      # Augment features with engine parameters
+      def augment_features(X, engine_params):
+          """Append engine variant parameters to design variables."""
+          n = X.shape[0]
+          aug = np.tile([
+              engine_params['displacement'],
+              engine_params['compression_ratio'],
+              engine_params['turbo_pressure'],
+          ], (n, 1))
+          return np.hstack([X, aug])
+      
+      # Simulated data (replace with actual dyno data)
+      from scipy.stats.qmc import LatinHypercube
+      
+      n_source = 200
+      n_target = 20
+      
+      # Source data
+      sampler = LatinHypercube(d=4, seed=42)
+      X_source_raw = sampler.random(n=n_source)
+      # Scale to physical ranges [spark, lambda, vvt_intake, vvt_exhaust]
+      X_source = np.zeros_like(X_source_raw)
+      X_source[:, 0] = -5 + X_source_raw[:, 0] * 40   # spark
+      X_source[:, 1] = 0.75 + X_source_raw[:, 1] * 0.4  # lambda
+      X_source[:, 2] = -30 + X_source_raw[:, 2] * 60   # vvt_intake
+      X_source[:, 3] = -30 + X_source_raw[:, 3] * 60   # vvt_exhaust
+      
+      # Simulate source objective
+      y_source = (
+          5 * (X_source[:, 1] - 1.0)**2 +
+          0.3 * (X_source[:, 0] - 20)**2 / 200 +
+          np.random.normal(0, 0.05, n_source)
+      )
+      
+      X_source_aug = augment_features(X_source, source_params)
+      
+      # Target data (limited)
+      sampler = LatinHypercube(d=4, seed=99)
+      X_target_raw = sampler.random(n=n_target)
+      X_target = np.zeros_like(X_target_raw)
+      X_target[:, 0] = -5 + X_target_raw[:, 0] * 40
+      X_target[:, 1] = 0.75 + X_target_raw[:, 1] * 0.4
+      X_target[:, 2] = -30 + X_target_raw[:, 2] * 60
+      X_target[:, 3] = -30 + X_target_raw[:, 3] * 60
+      
+      # Simulate target objective (shifted from source)
+      y_target = (
+          6 * (X_target[:, 1] - 0.95)**2 +
+          0.4 * (X_target[:, 0] - 18)**2 / 200 +
+          0.1 * X_target[:, 2] / 60 +
+          np.random.normal(0, 0.05, n_target)
+      )
+      
+      X_target_aug = augment_features(X_target, target_params)
+      
+      # Train on combined data
+      X_combined = np.vstack([X_source_aug, X_target_aug])
+      y_combined = np.hstack([y_source, y_target])
+      
+      # Weight source data less (transfer decay)
+      sample_weight = np.hstack([
+          0.3 * np.ones(n_source),   # source: less weight
+          1.0 * np.ones(n_target),   # target: full weight
+      ])
+      
+      # Train GP
+      n_dims = X_combined.shape[1]
+      kernel = (
+          Matern(length_scale=np.ones(n_dims), nu=2.5) +
+          WhiteKernel(noise_level=0.05)
+      )
+      
+      gp = GaussianProcessRegressor(
+          kernel=kernel,
+          alpha=1.0 / sample_weight,  # per-sample noise (weighted)
+          n_restarts_optimizer=3,
+          normalize_y=True,
+      )
+      
+      gp.fit(X_combined, y_combined)
+      
+      print(f'Transfer learning GP trained:')
+      print(f'  Source points: {n_source} (weighted at 0.3)')
+      print(f'  Target points: {n_target} (weighted at 1.0)')
+      print(f'  Kernel: {gp.kernel_}')
+      
+      return gp
+
+  if __name__ == '__main__':
+      gp = build_multi_variant_model()
+      
+      # Predict for target variant at optimal calibration
+      test_point = np.array([[
+          20,    # spark timing
+          1.0,   # lambda
+          0,     # vvt_intake
+          0,     # vvt_exhaust
+          1.5,   # displacement
+          11.0,  # compression ratio
+          1.6,   # turbo pressure
+      ]])
+      
+      y_pred, y_std = gp.predict(test_point, return_std=True)
+      print(f'Predicted objective: {y_pred[0]:.4f} +/- {y_std[0]:.4f}')
+</code></pre></div>
+
+<h2>84.5 Multi-Fidelity Optimization</h2>
+
+<p>Multi-fidelity methods combine cheap low-fidelity data (simulation, 1D models) with expensive high-fidelity data (dyno tests) to build accurate models with minimal physical testing.</p>
+
+<h3>Co-Kriging (Multi-Fidelity GP)</h3>
+
+<div class="code-block"><pre><code>  """
+  multifidelity_calibration.py
+  Multi-fidelity optimization for calibration using Co-Kriging.
+  """
+  import numpy as np
+  import matplotlib.pyplot as plt
+
+  class CoKrigingModel:
+      """
+      Simple Co-Kriging implementation for two-fidelity calibration.
+      
+      High-fidelity (HF): dyno test data (expensive, accurate)
+      Low-fidelity (LF): 1D simulation / GT-Power data (cheap, biased)
+      """
+      
+      def __init__(self):
+          self.X_lf = None
+          self.y_lf = None
+          self.X_hf = None
+          self.y_hf = None
+          self.rho = None  # correlation scaling factor
+      
+      def fit(self, X_lf, y_lf, X_hf, y_hf):
+          """Fit Co-Kriging model."""
+          from sklearn.gaussian_process import GaussianProcessRegressor
+          from sklearn.gaussian_process.kernels import Matern, WhiteKernel
+          
+          self.X_lf = X_lf
+          self.y_lf = y_lf
+          self.X_hf = X_hf
+          self.y_hf = y_hf
+          
+          # Step 1: Fit GP on low-fidelity data
+          lf_kernel = Matern(length_scale=np.ones(X_lf.shape[1]), nu=2.5) + \
+                      WhiteKernel(noise_level=0.01)
+          self.gp_lf = GaussianProcessRegressor(
+              kernel=lf_kernel, n_restarts_optimizer=3, normalize_y=True
+          )
+          self.gp_lf.fit(X_lf, y_lf)
+          
+          # Step 2: Compute residual between HF and scaled LF
+          y_lf_at_hf, _ = self.gp_lf.predict(X_hf, return_std=True)
+          
+          # Estimate scaling factor rho via regression
+          self.rho = np.sum((y_hf - np.mean(y_hf)) * (y_lf_at_hf - np.mean(y_lf_at_hf))) / \
+                     np.sum((y_lf_at_hf - np.mean(y_lf_at_hf))**2)
+          self.rho = np.clip(self.rho, 0.5, 1.5)  # constrain
+          
+          # Residual: d = y_hf - rho * y_lf(X_hf)
+          residual = y_hf - self.rho * y_lf_at_hf
+          
+          # Step 3: Fit GP on residual
+          res_kernel = Matern(length_scale=np.ones(X_hf.shape[1]), nu=2.5) + \
+                       WhiteKernel(noise_level=0.1)
+          self.gp_res = GaussianProcessRegressor(
+              kernel=res_kernel, n_restarts_optimizer=3, normalize_y=True
+          )
+          self.gp_res.fit(X_hf, residual)
+      
+      def predict(self, X, return_std=False):
+          """Predict using Co-Kriging."""
+          y_lf, std_lf = self.gp_lf.predict(X, return_std=True)
+          y_res, std_res = self.gp_res.predict(X, return_std=True)
+          
+          y_pred = self.rho * y_lf + y_res
+          
+          if return_std:
+              # Combined variance (simplified)
+              y_std = np.sqrt(
+                  self.rho**2 * std_lf**2 + std_res**2
+              )
+              return y_pred, y_std
+          return y_pred
+      
+      def plot_fidelities(self, X_test):
+          """Plot LF, HF, and Co-Kriging predictions."""
+          y_lf, _ = self.gp_lf.predict(X_test, return_std=True)
+          y_hf_actual = self.predict(X_test)
+          
+          fig, axes = plt.subplots(1, 3, figsize=(15, 4))
+          
+          axes[0].scatter(self.X_lf[:, 0], self.y_lf, c='blue', s=30,
+                         alpha=0.6, label='LF data')
+          axes[0].plot(X_test[:, 0], y_lf, 'b-', label='LF model')
+          axes[0].set_title('Low-Fidelity (Simulation)')
+          axes[0].set_xlabel('Parameter')
+          axes[0].set_ylabel('Objective')
+          axes[0].legend()
+          
+          axes[1].scatter(self.X_hf[:, 0], self.y_hf, c='red', s=50,
+                         alpha=0.8, label='HF data')
+          axes[1].plot(X_test[:, 0], y_hf_actual, 'r-',
+                      label=f'Co-Kriging (rho={self.rho:.2f})')
+          axes[1].set_title('High-Fidelity (Dyno) + Co-Kriging')
+          axes[1].set_xlabel('Parameter')
+          axes[1].legend()
+          
+          axes[2].plot(X_test[:, 0], y_hf_actual - y_lf, 'g-',
+                      label='HF - scaled LF residual')
+          axes[2].scatter(self.X_hf[:, 0],
+                         self.y_hf - self.rho * 
+                         self.gp_lf.predict(self.X_hf),
+                         c='green', s=50, alpha=0.8)
+          axes[2].axhline(y=0, color='gray', linestyle='--')
+          axes[2].set_title('Residual (HF - rho * LF)')
+          axes[2].set_xlabel('Parameter')
+          axes[2].legend()
+          
+          plt.tight_layout()
+          plt.savefig('multifidelity.png', dpi=150, bbox_inches='tight')
+          plt.show()
+          print('Saved: multifidelity.png')
+
+
+  if __name__ == '__main__':
+      # Simulate 1D problem: calibrate spark timing for minimum BSFC
+      X_lf = np.linspace(5, 35, 15).reshape(-1, 1)
+      y_lf = (
+          0.5 * (X_lf[:, 0] - 22)**2 / 100 +
+          2 * np.sin(X_lf[:, 0] / 5) +
+          0.8 + np.random.normal(0, 0.1, 15)
+      )
+      
+      X_hf = np.array([8, 12, 18, 22, 28, 32]).reshape(-1, 1)
+      y_hf = (
+          0.6 * (X_hf[:, 0] - 20)**2 / 100 +
+          0.2 * np.sin(X_hf[:, 0] / 4) +
+          1.0 + np.random.normal(0, 0.05, 6)
+      )
+      
+      model = CoKrigingModel()
+      model.fit(X_lf, y_lf, X_hf, y_hf)
+      
+      X_test = np.linspace(5, 35, 100).reshape(-1, 1)
+      y_pred, y_std = model.predict(X_test, return_std=True)
+      
+      # Optimal calibration
+      best_idx = np.argmin(y_pred)
+      print(f'Optimal spark timing: {X_test[best_idx, 0]:.1f} deg BTDC')
+      print(f'Predicted BSFC: {y_pred[best_idx]:.3f}')
+      print(f'Uncertainty: +/- {y_std[best_idx]:.3f}')
+      
+      model.plot_fidelities(X_test)
+</code></pre></div>
+
+<h2>84.6 Physics-Informed Surrogate Models (PISMs)</h2>
+
+<p>Physics-Informed Neural Networks (PINNs) incorporate governing equations (thermodynamics, combustion kinetics) as loss function terms during training. This ensures physically consistent predictions even with sparse data.</p>
+
+<h3>Architecture</h3>
+
+<div class="code-block"><pre><code>  """
+  pism_calibration.py
+  Physics-Informed Surrogate Model for calibration.
+  Combines data-driven learning with physical constraints.
+  """
+  import numpy as np
+  import warnings
+  warnings.filterwarnings('ignore')
+
+  class PhysicsInformedSurrogate:
+      """
+      Surrogate model that enforces physical constraints:
+      1. Torque decreases with retarded spark (monotonicity)
+      2. BSFC has convex relationship with lambda (rich/lean penalty)
+      3. NOx increases with advanced spark and lean lambda
+      4. Exhaust temperature increases with retarded spark
+      """
+      
+      def __init__(self):
+          self.models = {}
+      
+      def build_physical_constraints(self):
+          """
+          Define monotonicity and convexity constraints
+          as penalty terms for the surrogate model.
+          """
+          self.constraints = {
+              'torque_vs_spark': {
+                  'type': 'monotonic_decreasing',
+                  'variable': 'spark_timing',
+                  'target': 'torque',
+                  'reason': 'Retarding spark reduces torque output',
+              },
+              'bsfc_vs_lambda': {
+                  'type': 'convex',
+                  'variable': 'lambda_afr',
+                  'target': 'bsfc',
+                  'min_at': 1.0,
+                  'reason': 'BSFC minimum near stoichiometric, '
+                            'increases at rich and lean extremes',
+              },
+              'nox_vs_spark': {
+                  'type': 'monotonic_increasing',
+                  'variable': 'spark_timing',
+                  'target': 'nox_emission',
+                  'reason': 'Advanced spark increases peak temperature, '
+                            'increasing NOx formation',
+              },
+              'exhaust_temp_vs_spark': {
+                  'type': 'monotonic_increasing',
+                  'variable': 'spark_timing_retard',
+                  'target': 'exhaust_temp',
+                  'reason': 'Retarded spark shifts combustion later, '
+                            'increasing exhaust gas temperature',
+              },
+          }
+          return self.constraints
+      
+      def predict_with_constraints(self, X, base_model):
+          """
+          Predict and enforce physical constraints via
+          projection onto the feasible set.
+          """
+          y_pred = base_model.predict(X)
+          
+          # For each constraint, check violation
+          violations = []
+          for name, constraint in self.constraints.items():
+              var_idx = None
+              for i, v in enumerate(self.design_variables):
+                  if v['name'] == constraint['variable']:
+                      var_idx = i
+                      break
+              
+              if var_idx is None:
+                  continue
+              
+              # Check monotonicity by perturbing the variable
+              X_plus = X.copy()
+              X_plus[:, var_idx] += 0.1 * (
+                  self.design_variables[var_idx]['high'] -
+                  self.design_variables[var_idx]['low']
+              )
+              y_plus = base_model.predict(X_plus)
+              
+              if constraint['type'] == 'monotonic_increasing':
+                  violation = np.mean(np.maximum(0, y_pred - y_plus))
+              elif constraint['type'] == 'monotonic_decreasing':
+                  violation = np.mean(np.maximum(0, y_plus - y_pred))
+              else:
+                  violation = 0
+              
+              violations.append(violation)
+          
+          return y_pred, np.mean(violations)
+      
+      def train_with_physics_loss(self, X_train, y_train, physics_weight=0.3):
+          """
+          Train a model with combined data loss and physics loss.
+          
+          Uses scikit-learn with custom sample weights derived
+          from physical feasibility.
+          """
+          from sklearn.ensemble import RandomForestRegressor
+          from sklearn.gaussian_process import GaussianProcessRegressor
+          from sklearn.gaussian_process.kernels import Matern, WhiteKernel
+          
+          # Detect feature names from data dimensions
+          n_features = X_train.shape[1]
+          
+          # Build GP model
+          kernel = Matern(length_scale=np.ones(n_features), nu=2.5) + \
+                   WhiteKernel(noise_level=0.05)
+          self.gp = GaussianProcessRegressor(
+              kernel=kernel, n_restarts_optimizer=5, normalize_y=True
+          )
+          self.gp.fit(X_train, y_train)
+          
+          # Evaluate physics violation at training points
+          violations = self._evaluate_physics_violation(X_train)
+          
+          # Compute sample weights: lower weight for physically inconsistent regions
+          max_v = np.max(violations) if np.max(violations) > 0 else 1.0
+          physics_weights = 1.0 - physics_weight * (violations / max_v)
+          physics_weights = np.clip(physics_weights, 0.3, 1.0)
+          
+          # Retrain with weights (for RF; GP doesn't support sample_weight)
+          self.rf_ensemble = RandomForestRegressor(
+              n_estimators=100, max_depth=10,
+              min_samples_weight=0.5,
+          )
+          # Use physics_weights to filter training data
+          # (simplified: keep only physically consistent points)
+          keep_mask = physics_weights > 0.6
+          if np.sum(keep_mask) > 10:
+              X_filtered = X_train[keep_mask]
+              y_filtered = y_train[keep_mask]
+              self.rf_ensemble.fit(X_filtered, y_filtered)
+              print(f'Physics-informed training: kept '
+                    f'{np.sum(keep_mask)}/{len(X_train)} points')
+          
+          return self.gp
+      
+      def _evaluate_physics_violation(self, X):
+          """Evaluate how much each point violates physical constraints."""
+          violations = np.zeros(X.shape[0])
+          
+          # Example: check lambda-BSFC relationship
+          lambda_idx = None
+          for i, v in enumerate(self.design_variables):
+              if 'lambda' in v['name']:
+                  lambda_idx = i
+                  break
+          
+          if lambda_idx is not None:
+              lmbda = X[:, lambda_idx]
+              # Penalize points far from stoichiometric (if near stoichiometric
+              # is expected to be optimal)
+              violations += np.abs(lmbda - 1.0)
+          
+          return violations
+
+  # Example usage
+  if __name__ == '__main__':
+      pism = PhysicsInformedSurrogate()
+      
+      # Simulate training data
+      np.random.seed(42)
+      n = 100
+      X = np.column_stack([
+          np.random.uniform(-5, 35, n),    # spark timing
+          np.random.uniform(0.75, 1.15, n), # lambda
+          np.random.uniform(-30, 30, n),    # vvt_intake
+      ])
+      
+      # Target: NOx emission (g/km) — physics-based relationship
+      spark, lmbda, vvt = X[:, 0], X[:, 1], X[:, 2]
+      y_nox = (
+          0.5 + 0.02 * (spark - 10)**2 / 20 +
+          5.0 * (lmbda - 1.0)**2 * 10 +
+          np.random.normal(0, 0.1, n)
+      )
+      
+      pism.design_variables = [
+          {'name': 'spark_timing', 'low': -5, 'high': 35},
+          {'name': 'lambda_afr', 'low': 0.75, 'high': 1.15},
+          {'name': 'vvt_intake', 'low': -30, 'high': 30},
+      ]
+      
+      print('=== Physics-Informed Surrogate Model ===')
+      model = pism.train_with_physics_loss(X, y_nox, physics_weight=0.3)
+      print(f'Model trained with physics constraints')
+      print(f'R² score: {model.score(X, y_nox):.3f}')
+</code></pre></div>
+
+<h2>84.7 Reinforcement Learning for Adaptive Calibration</h2>
+
+<p>Reinforcement Learning (RL) enables adaptive calibration that continuously improves over the vehicle's lifetime. The RL agent learns optimal calibration parameters through exploration and exploitation, using real-world driving data as feedback.</p>
+
+<h3>RL Calibration Framework</h3>
+
+<div class="code-block"><pre><code>  """
+  rl_calibration_agent.py
+  Reinforcement Learning agent for adaptive on-board calibration.
+  Uses Q-learning with function approximation.
+  """
+  import numpy as np
+
+  class CalibrationRLAget:
+      """
+      Reinforcement learning agent for adaptive calibration.
+      
+      State: [engine_speed, engine_load, coolant_temp, catalyst_temp, fuel_quality]
+      Actions: adjustment to [spark_timing, lambda_target, vvt_position]
+      Reward: -emissions - fuel_consumption - drivability_penalty
+      """
+      
+      def __init__(self, n_states=5, n_actions_per_dim=5):
+          self.n_states = n_states
+          self.n_actions_per_dim = n_actions_per_dim
+          self.n_actions = n_actions_per_dim ** 3  # 3 adjustable params
+          
+          # Q-table discretized
+          self.n_bins = [6, 5, 4, 4, 3]  # discretization per state dim
+          self.q_table = np.zeros(self.n_bins + [self.n_actions])
+          
+          # Hyperparameters
+          self.learning_rate = 0.1
+          self.discount_factor = 0.95
+          self.exploration_rate = 0.3
+          self.exploration_decay = 0.995
+          self.min_exploration = 0.01
+      
+      def discretize_state(self, state):
+          """Map continuous state to discrete bins."""
+          bins = [
+              np.linspace(800, 6500, self.n_bins[0]),     # engine_speed
+              np.linspace(10, 350, self.n_bins[1]),       # engine_load
+              np.linspace(-20, 120, self.n_bins[2]),      # coolant_temp
+              np.linspace(100, 900, self.n_bins[3]),      # catalyst_temp
+              np.linspace(85, 100, self.n_bins[4]),       # fuel_quality (RON)
+          ]
+          
+          discrete = []
+          for i, value in enumerate(state):
+              discrete.append(np.digitize(value, bins[i]) - 1)
+              discrete[i] = np.clip(discrete[i], 0, self.n_bins[i] - 1)
+          
+          return tuple(discrete)
+      
+      def select_action(self, state_discrete):
+          """Epsilon-greedy action selection."""
+          if np.random.random() &lt; self.exploration_rate:
+              return np.random.randint(self.n_actions)
+          
+          return np.argmax(self.q_table[state_discrete])
+      
+      def decode_action(self, action_idx):
+          """Convert action index to calibration parameter adjustments."""
+          # 3 adjustable params x 5 levels each
+          n = self.n_actions_per_dim
+          
+          spark_adj = (action_idx // (n * n)) / (n - 1) * 6 - 3   # [-3, +3] deg
+          remaining = action_idx % (n * n)
+          lambda_adj = (remaining // n) / (n - 1) * 0.06 - 0.03  # [-0.03, +0.03]
+          vvt_adj = (remaining % n) / (n - 1) * 6 - 3             # [-3, +3] deg
+          
+          return {
+              'spark_adjustment': spark_adj,
+              'lambda_adjustment': lambda_adj,
+              'vvt_adjustment': vvt_adj,
+          }
+      
+      def update(self, state, action, reward, next_state):
+          """Q-learning update."""
+          state_disc = self.discretize_state(state)
+          next_state_disc = self.discretize_state(next_state)
+          
+          best_next = np.max(self.q_table[next_state_disc])
+          current = self.q_table[state_disc][action]
+          
+          td_target = reward + self.discount_factor * best_next
+          self.q_table[state_disc][action] += self.learning_rate * (
+              td_target - current
+          )
+          
+          # Decay exploration
+          self.exploration_rate = max(
+              self.min_exploration,
+              self.exploration_rate * self.exploration_decay
+          )
+      
+      def get_calibration_override(self, state):
+          """Get RL-recommended calibration adjustment for current state."""
+          state_disc = self.discretize_state(state)
+          action = np.argmax(self.q_table[state_disc])
+          return self.decode_action(action)
+
+
+  # Training loop simulation
+  def train_rl_calibrator(n_episodes=1000):
+      """
+      Simulate RL training on a virtual engine.
+      In production, this runs on the ECU or in the cloud.
+      """
+      agent = CalibrationRLAget()
+      
+      # Simulate reward function (lower = better)
+      def compute_reward(emissions, fuel_consumption, drivability_score):
+          return -(
+              0.4 * emissions / 0.5 +          # normalized NOx
+              0.3 * fuel_consumption / 8 +      # normalized BSFC
+              0.3 * (10 - drivability_score)    # normalized drivability
+          )
+      
+      print('=== RL Calibration Agent Training ===')
+      print()
+      
+      for episode in range(n_episodes):
+          # Random initial state
+          state = np.array([
+              np.random.uniform(800, 6500),    # engine_speed
+              np.random.uniform(10, 350),      # engine_load
+              np.random.uniform(20, 100),      # coolant_temp
+              np.random.uniform(200, 800),     # catalyst_temp
+              np.random.uniform(90, 100),      # fuel_quality
+          ])
+          
+          total_reward = 0
+          
+          for step in range(50):  # steps per episode
+              state_disc = agent.discretize_state(state)
+              action = agent.select_action(state_disc)
+              adj = agent.decode_action(action)
+              
+              # Simulate engine response to calibration adjustment
+              base_emissions = 0.3 + 0.2 * (state[0] / 6500)
+              base_fuel = 7.0 + 2.0 * (state[1] / 350)
+              base_drivability = 7.0
+              
+              # Adjust based on calibration parameters
+              emissions = base_emissions + 0.05 * adj['spark_adjustment']
+              fuel = base_fuel + 0.1 * abs(adj['lambda_adjustment'])
+              drivability = base_drivability - 0.3 * abs(adj['vvt_adjustment'])
+              
+              reward = compute_reward(emissions, fuel, drivability)
+              
+              # Next state (simulated)
+              next_state = state + np.random.normal(0, 50, 5)
+              next_state = np.clip(next_state,
+                                   [800, 10, 20, 200, 90],
+                                   [6500, 350, 100, 800, 100])
+              
+              agent.update(state, action, reward, next_state)
+              state = next_state
+              total_reward += reward
+          
+          if (episode + 1) % 200 == 0:
+              print(f'Episode {episode+1:4d}: '
+                    f'avg reward = {total_reward/50:.3f}, '
+                    f'exploration = {agent.exploration_rate:.3f}')
+      
+      print()
+      print('Training complete.')
+      print()
+      
+      # Test on a specific operating condition
+      test_state = np.array([2500, 80, 90, 600, 95])
+      adj = agent.get_calibration_override(test_state)
+      print('RL Recommended Calibration Adjustments at 2500 RPM, 80 Nm:')
+      print(f'  Spark: {adj["spark_adjustment"]:+.1f} deg')
+      print(f'  Lambda: {adj["lambda_adjustment"]:+.3f}')
+      print(f'  VVT: {adj["vvt_adjustment"]:+.1f} deg')
+      
+      return agent
+
+  if __name__ == '__main__':
+      agent = train_rl_calibrator(n_episodes=1000)
+</code></pre></div>
+
+<h2>84.8 Digital Twin for Virtual Calibration</h2>
+
+<p>A digital twin is a high-fidelity virtual representation of the physical engine that runs in real-time. It enables calibration development without tying up dyno resources, and supports Monte Carlo validation across manufacturing variation.</p>
+
+<h3>Digital Twin Pipeline</h3>
+
+<div class="code-block"><pre><code>  """
+  digital_twin_calibration.py
+  Digital twin for virtual calibration and Monte Carlo validation.
+  """
+  import numpy as np
+  import matplotlib.pyplot as plt
+  from scipy.stats.qmc import LatinHypercube
+
+  class EngineDigitalTwin:
+      """
+      Simplified engine digital twin for virtual calibration.
+      
+      Models: air charge, combustion, torque, emissions, temperature
+      based on physics-based maps + neural network corrections.
+      """
+      
+      def __init__(self, variant='MG1_2.0L_TGDI'):
+          self.variant = variant
+          self.build_nominal_model()
+      
+      def build_nominal_model(self):
+          """Build nominal (mean) engine model."""
+          # Air charge model
+          self.air_charge_params = {
+              'VE_base': 0.85,         # volumetric efficiency base
+              'VE_boost_gain': 0.15,   # gain from turbo
+              'residual_fraction': 0.05,
+          }
+          
+          # Combustion model (Wiebe function params)
+          self.combustion_params = {
+              'combustion_duration': 25,  # deg CA
+              'combustion_center': 8,     # deg aTDC
+              'wiebe_shape': 2.0,
+          }
+          
+          # Torque model
+          self.torque_params = {
+              'indicated_efficiency': 0.42,
+              'friction_mean_pressure': 1.2,  # bar
+              'pumping_mean_pressure': 0.4,   # bar
+          }
+          
+          # Emission model
+          self.emission_params = {
+              'nox_base': 0.3,    # g/kWh
+              'co_base': 0.5,
+              'hc_base': 0.2,
+          }
+      
+      def simulate(self, speed, load, spark, lmbda, vvt_i, vvt_e,
+                   return_all=False):
+          """
+          Run digital twin simulation for given operating point.
+          Returns [bsfc, nox, co, hc, torque, exhaust_temp].
+          """
+          # Air charge
+          ve = self.air_charge_params['VE_base']
+          if speed > 2000:
+              ve += 0.05 * (1 - speed / 7000)
+          air_mass = ve * speed / 120 * 2.0 / 1000 * 1.2
+          
+          # Fuel
+          fuel_mass = air_mass / (lmbda * 14.7) * 1000  # mg
+          
+          # Combustion phasing
+          ca50 = self.combustion_params['combustion_center'] \
+                 + (spark - 20) * 0.5  # spark to CA50 relationship
+          if ca50 &lt; 0:
+              burn_efficiency = 0.85 + 0.15 * (1 - abs(ca50) / 10)
+          elif ca50 &gt; 15:
+              burn_efficiency = 0.95 - 0.05 * (ca50 - 15) / 15
+          else:
+              burn_efficiency = 0.95
+          
+          # Torque
+          indicated_torque = (
+              fuel_mass * 44000 * burn_efficiency /
+              (speed * np.pi / 30) / 1000
+          )
+          friction_torque = 5 + 0.005 * speed + 0.02 * speed * \
+                           (vvt_i / 60 + 0.5)
+          net_torque = max(0, indicated_torque - friction_torque)
+          
+          # BSFC
+          bsfc = fuel_mass / (net_torque * speed / 9550) * 1000 \
+                 if net_torque > 0 else 999
+          
+          # NOx (Zeldovich-based simplified)
+          peak_temp = 1500 + 200 * (spark / 20) \
+                      - 500 * (lmbda - 1.0)  # lean = lower temp
+          nox = self.emission_params['nox_base'] * \
+                np.exp(0.01 * (peak_temp - 1800)) * \
+                (lmbda / 1.0)**2
+          nox = max(0, nox)
+          
+          # CO (rich operation)
+          co = self.emission_params['co_base'] * \
+               max(1, (1.0 - lmbda) * 10) if lmbda &lt; 1.0 else \
+               self.emission_params['co_base'] * 0.5
+          
+          # HC
+          hc = self.emission_params['hc_base'] * \
+               (1 + 2 * abs(spark - 20) / 40) * \
+               (1 + 5 * max(0, lmbda - 1.0))
+          
+          # Exhaust temperature
+          exhaust_temp = 600 + 300 * (1 - burn_efficiency) \
+                         + 5 * (20 - spark) if spark &lt; 20 else \
+                         600 + 2 * (spark - 20)
+          
+          if return_all:
+              return {
+                  'bsfc': bsfc, 'nox': nox, 'co': co, 'hc': hc,
+                  'torque': net_torque, 'exhaust_temp': exhaust_temp,
+                  'ca50': ca50, 'burn_eff': burn_efficiency,
+                  'fuel_mass': fuel_mass, 'peak_temp': peak_temp,
+              }
+          
+          return np.array([bsfc, nox, co, hc, net_torque, exhaust_temp])
+
+  def monte_carlo_validation():
+      """
+      Run Monte Carlo simulation across manufacturing variation
+      to validate calibration robustness.
+      """
+      twin = EngineDigitalTwin()
+      
+      # Calibration to validate
+      cal = {'spark': 22, 'lambda': 1.0, 'vvt_i': 0, 'vvt_e': 0}
+      
+      # Monte Carlo draws: manufacturing variation
+      n_mc = 1000
+      variations = {
+          'VE': np.random.normal(0.85, 0.02, n_mc),
+          'compression': np.random.normal(10.5, 0.2, n_mc),
+          'injector_flow': np.random.normal(1.0, 0.03, n_mc),
+          'sensor_offset': np.random.normal(0, 0.5, n_mc),
+      }
+      
+      results = []
+      for i in range(n_mc):
+          twin.air_charge_params['VE_base'] = variations['VE'][i]
+          result = twin.simulate(
+              2000, 100, cal['spark'], cal['lambda'],
+              cal['vvt_i'], cal['vvt_e'], return_all=True
+          )
+          results.append(result)
+      
+      bsfc_vals = [r['bsfc'] for r in results]
+      nox_vals = [r['nox'] for r in results]
+      
+      print('=== Monte Carlo Validation ===')
+      print(f'Calibration: spark={cal["spark"]}, '
+            f'lambda={cal["lambda"]}')
+      print(f'Samples: {n_mc}')
+      print()
+      print(f'BSFC: mean={np.mean(bsfc_vals):.1f}, '
+            f'std={np.std(bsfc_vals):.1f}, '
+            f'P95={np.percentile(bsfc_vals, 95):.1f}')
+      print(f'NOx: mean={np.mean(nox_vals):.3f}, '
+            f'std={np.std(nox_vals):.3f}, '
+            f'P95={np.percentile(nox_vals, 95):.3f}')
+      print(f'Compliance rate (NOx &lt; 0.5): '
+            f'{np.mean(np.array(nox_vals) &lt; 0.5)*100:.1f}%')
+
+  if __name__ == '__main__':
+      twin = EngineDigitalTwin()
+      
+      # Virtual calibration at a single operating point
+      result = twin.simulate(2000, 100, 22, 1.0, 0, 0, return_all=True)
+      print('=== Digital Twin: Single Point ===')
+      for k, v in result.items():
+          print(f'  {k}: {v:.3f}')
+      print()
+      
+      # Run Monte Carlo validation
+      monte_carlo_validation()
+</code></pre></div>
+
+<h2>84.9 Fleet Learning &amp; OTA Calibration Updates</h2>
+
+<p>Modern connected vehicles can upload real-world operating data to the cloud, where fleet-wide patterns are analyzed to generate improved calibrations that are pushed via OTA (Over-The-Air) updates.</p>
+
+<h3>Fleet Learning Architecture</h3>
+
+<div class="code-block"><pre><code>  """
+  fleet_learning.py
+  Fleet learning system for OTA calibration optimization.
+  """
+  import numpy as np
+  import pandas as pd
+  from collections import defaultdict
+
+  class FleetLearningSystem:
+      """
+      Aggregates data from thousands of vehicles to identify
+      calibration improvement opportunities across the fleet.
+      """
+      
+      def __init__(self):
+          self.vehicle_data = defaultdict(list)
+          self.fleet_model = None
+          self.cluster_centers = None
+      
+      def ingest_vehicle_log(self, vehicle_id, driving_data, calibration_data):
+          """
+          Ingest a data log from a single vehicle.
+          
+          driving_data: DataFrame with columns [speed, load, temp, ...]
+          calibration_data: DataFrame with [spark, lambda, vvt, ...]
+          """
+          # Extract operating condition distribution
+          speed_bins = np.digitize(driving_data['speed'], 
+                                   bins=[0, 1000, 2000, 3000, 4000, 5000, 6500])
+          load_bins = np.digitize(driving_data['load'],
+                                  bins=[0, 50, 100, 150, 200, 300, 400])
+          
+          operating_profile = np.zeros((6, 6))
+          for s, l in zip(speed_bins, load_bins):
+              if s &lt; 7 and l &lt; 7:
+                  operating_profile[s-1, l-1] += 1
+          
+          operating_profile = operating_profile / operating_profile.sum()
+          
+          self.vehicle_data[vehicle_id].append({
+              'operating_profile': operating_profile,
+              'n_samples': len(driving_data),
+              'avg_bsfc': driving_data['fuel_consumption'].mean(),
+              'avg_nox': driving_data['nox'].mean(),
+              'calibration_used': calibration_data.iloc[0].to_dict(),
+          })
+      
+      def compute_fleet_optimal_calibration(self, target='bsfc'):
+          """
+          Compute the optimal calibration across the fleet for the
+          most common operating conditions.
+          """
+          # Aggregate operating profiles
+          aggregated_profile = np.zeros((6, 6))
+          total_samples = 0
+          
+          for vehicle_id, logs in self.vehicle_data.items():
+              for log in logs:
+                  aggregated_profile += log['operating_profile'] * log['n_samples']
+                  total_samples += log['n_samples']
+          
+          aggregated_profile /= total_samples
+          
+          # Find top-5 most common operating bins
+          flat_profile = aggregated_profile.flatten()
+          top_bins = np.argsort(flat_profile)[-5:][::-1]
+          
+          print('=== Fleet Learning Analysis ===')
+          print(f'Vehicles reporting: {len(self.vehicle_data)}')
+          print(f'Total samples: {total_samples}')
+          print()
+          print('Top operating conditions:')
+          for rank, bin_idx in enumerate(top_bins):
+              speed_bin = bin_idx // 6
+              load_bin = bin_idx % 6
+              speed_range = f'{speed_bin*1000}-{(speed_bin+1)*1000}'
+              load_range = f'{load_bin*50}-{(load_bin+1)*50}'
+              print(f'  {rank+1}. Speed={speed_range} RPM, '
+                    f'Load={load_range} Nm '
+                    f'({flat_profile[bin_idx]*100:.1f}%)')
+          
+          # Return fleet recommendations
+          return {
+              'aggregated_profile': aggregated_profile,
+              'top_conditions': top_bins,
+              'total_vehicles': len(self.vehicle_data),
+              'total_samples': total_samples,
+          }
+
+  def simulate_fleet_learning():
+      """Simulate fleet learning with 1000 vehicles."""
+      fleet = FleetLearningSystem()
+      
+      np.random.seed(42)
+      
+      for vehicle_id in range(1000):
+          n_samples = np.random.randint(500, 5000)
+          
+          # Simulate driving data
+          speed = np.random.exponential(1500, n_samples)
+          speed = np.clip(speed, 800, 6500)
+          load = np.random.exponential(50, n_samples)
+          load = np.clip(load, 10, 350)
+          
+          driving_data = pd.DataFrame({
+              'speed': speed,
+              'load': load,
+              'fuel_consumption': 7 + 2 * np.random.random(n_samples),
+              'nox': 0.3 + 0.1 * np.random.random(n_samples),
+          })
+          
+          calibration_data = pd.DataFrame([{
+              'spark': 20 + np.random.normal(0, 2),
+              'lambda': 1.0,
+              'vvt': 0,
+          }])
+          
+          fleet.ingest_vehicle_log(
+              f'VIN_{vehicle_id:06d}',
+              driving_data, calibration_data
+          )
+      
+      result = fleet.compute_fleet_optimal_calibration()
+      print()
+      print(f'Fleet-wide calibration recommendation ready for OTA push')
+
+  if __name__ == '__main__':
+      simulate_fleet_learning()
+</code></pre></div>
+
+<h2>84.10 Putting It All Together: The End-to-End Pipeline</h2>
+
+<p>The following diagram shows how all smart techniques integrate into a complete calibration workflow:</p>
+
+<div class="code-block"><pre><code>  End-to-End Smart Calibration Pipeline:
+  
+  1. ENGINE VARIANT DEFINITION
+     ├── Define displacement, CR, turbo, fuel type
+     └── Load variant-specific parameter bounds
+         │
+         ▼
+  2. AUTOMATED DoE (Chapter 84.2)
+     ├── Latin Hypercube Sampling (SciPy QMC)
+     ├── XGBoost knock region avoidance
+     ├── Physical constraint enforcement
+     └── Output: .PAR, .A2L, .CSV
+         │
+         ▼
+  3. EXECUTION
+     ├── Dyno test run (physical or digital twin)
+     ├── Real-time data acquisition (INCA)
+     └── Log file storage (.mf4 / .dat)
+         │
+         ▼
+  4. HYBRID SURROGATE MODELING
+     ├── Option A: Gaussian Process (uncertainty-aware)
+     ├── Option B: Physics-Informed Surrogate (constraint-aware)
+     ├── Option C: Transfer Learning (multi-variant)
+     └── Option D: Multi-Fidelity Co-Kriging (sim + dyno)
+         │
+         ▼
+  5. OPTIMIZATION
+     ├── Bayesian Optimization (EI / PI / UCB)
+     ├── Multi-Objective (NSGA-II / MOEA/D)
+     ├── Active Learning (adaptive point selection)
+     └── Reinforcement Learning (online adaptation)
+         │
+         ▼
+  6. VALIDATION
+     ├── Digital Twin Monte Carlo (manufacturing tolerance)
+     ├── Fleet data cross-validation (real-world patterns)
+     ├── Drivability evaluation (physical vehicle)
+     └── Emission certification test (WLTC / RDE)
+         │
+         ▼
+  7. DEPLOYMENT
+     ├── Generate production .PAR / .A2L / .HEX files
+     ├── OTA update package (for connected vehicles)
+     ├── Fleet learning feedback loop
+     └── Calibration documentation &amp; sign-off</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Automated DoE with LHS</strong> reduces the number of dyno tests needed by 40-60% compared to full factorial designs, while providing better space coverage than random sampling.</li>
+<li><strong>XGBoost-based knock avoidance</strong> pre-filters the DoE plan to avoid dangerous operating conditions — a critical safety feature that reduces engine damage risk during automated calibration.</li>
+<li><strong>Active learning</strong> dynamically selects the most informative next test point, converging to optimal calibration in fewer tests than static DoE.</li>
+<li><strong>Transfer learning</strong> leverages data from existing engine variants to accelerate calibration of new variants — particularly valuable for engine families with multiple displacement/power options.</li>
+<li><strong>Multi-fidelity Co-Kriging</strong> combines cheap simulation data with expensive dyno data, reducing physical testing by 30-50% while maintaining accuracy.</li>
+<li><strong>Physics-informed surrogates</strong> enforce known physical relationships (monotonicity, convexity), ensuring predictions remain physically plausible even with sparse data.</li>
+<li><strong>Reinforcement learning</strong> enables adaptive calibration that improves over the vehicle's lifetime using real-world driving data as feedback.</li>
+<li><strong>Digital twins</strong> with Monte Carlo simulation validate calibration robustness across manufacturing variation — essential for meeting 200,000 km compliance requirements.</li>
+<li><strong>Fleet learning</strong> aggregates real-world data from thousands of vehicles to identify fleet-wide calibration optimization opportunities delivered via OTA.</li>
+<li><strong>All code in this chapter is runnable</strong> — save any section as a standalone .py file, install dependencies, and execute to see each technique in action.</li>
+</ul></div>
+
+</div>

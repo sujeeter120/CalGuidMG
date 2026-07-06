@@ -1,0 +1,645 @@
+<div class="chapter" data-chapter="104">
+<h1 id="ch104" data-chapter="104" class="chapter-heading">104. Statistics Foundation with Inference for Calibration Engineers</h1>
+
+<div class="note-box"><strong>PURPOSE:</strong> This chapter builds statistical intuition from absolute zero — no prior statistics knowledge required. Every concept is introduced through everyday analogies and connected to engine calibration. Statistical inference (drawing conclusions from data) is the single most important skill for a calibration engineer: it tells you whether your calibration change actually made a difference, whether a measurement is trustworthy, and how much data you need to be confident. If you are new to statistics, start here before tackling Chapter 93.</div>
+
+<h2>104.1 What Is Statistics?</h2>
+
+<h3>Two Types of Statistics</h3>
+
+<p><strong>Descriptive statistics:</strong> Summarizing data you have. "The average NOx emission across 10 dyno runs was 12.3 mg/km." This tells you what happened in those 10 specific runs.</p>
+
+<p><strong>Inferential statistics:</strong> Drawing conclusions about a larger population from a sample. "Based on these 10 dyno runs, we are 95% confident the true NOx emission of this calibration is between 10.1 and 14.5 mg/km." This tells you what you can expect from all engines with this calibration.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Everyday Analogy</th><th>Descriptive</th><th>Inferential</th></tr>
+<tr><td>Soup tasting</td><td>"This spoonful is salty"</td><td>"The whole pot is salty" (inference from one spoonful)</td></tr>
+<tr><td>Election poll</td><td>"47 of 100 people surveyed prefer candidate A"</td><td>"Candidate A has 47% support ± 3%" (inference about all voters)</td></tr>
+<tr><td>Dyno test</td><td>"Average power = 150.2 kW over 3 runs"</td><td>"True power of this calibration is 150.2 ± 1.5 kW" (inference about the calibration)</td></tr>
+</table></div>
+
+<div class="qa-pair">
+<h3>Why does a calibration engineer need inferential statistics?</h3>
+<p><strong>Because every measurement is a sample.</strong> You test one engine (or a few engines) and need to draw conclusions about all production engines. You measure one drive cycle but need to predict all drive cycles. You take 5 steady-state data points at one operating point and need to know if the mean is truly different from the target. Without statistics, you are guessing. With statistics, you quantify your uncertainty.</p>
+</div>
+
+<h2>104.2 Descriptive Statistics — Summarizing Data</h2>
+
+<h3>Measures of Central Tendency</h3>
+
+<div class="code-block"><pre><code>  Data: 10 torque measurements at 2000 RPM, 60 Nm target
+  [58.2, 61.5, 59.8, 60.1, 62.3, 59.5, 60.8, 57.9, 61.0, 59.2]
+  
+  Mean (average):        Σx / n = 600.3 / 10 = 60.03 Nm
+  Median (middle value): 59.95 Nm (average of 5th and 6th sorted values)
+  Mode (most frequent):  No clear mode
+  
+  When to use which:
+  ─────────────────
+  Mean:  Most common. Sensitive to outliers (one bad measurement pulls it)
+  Median: Robust to outliers. Use when data has extreme values
+  Mode:  Useful for categorical data or finding the most common value
+  
+  Example: If one measurement is 90 Nm (sensor glitch):
+    Mean = 690.3 / 10 = 69.03 Nm ← pulled by the outlier
+    Median = 60.05 Nm ← unaffected by the outlier</code></pre></div>
+
+<h3>Measures of Spread</h3>
+
+<div class="code-block"><pre><code>  Using the same torque data:
+  
+  Range:          62.3 - 57.9 = 4.4 Nm (simple but uses only extremes)
+  
+  Variance (s²):   Σ(xi - x̄)² / (n-1)
+                  = [(58.2-60.03)² + ... + (59.2-60.03)²] / 9
+                  = 1.82 Nm² (units are squared — hard to interpret)
+  
+  Standard deviation (s):  √variance = √1.82 = 1.35 Nm
+                  = typical deviation from the mean
+  
+  Interquartile Range (IQR):
+                  Q3 - Q1 = 60.8 - 59.2 = 1.6 Nm
+                  = range of the middle 50% of data
+                  = robust to outliers
+  
+  Interpretation of standard deviation:
+  ────────────────────────────────────
+  If the data is normally distributed:
+    ±1σ contains  68% of measurements  → 60.03 ± 1.35 Nm
+    ±2σ contains  95% of measurements  → 60.03 ± 2.70 Nm
+    ±3σ contains  99.7% of measurements → 60.03 ± 4.05 Nm
+  
+  For calibration: if your torque target is 60 Nm and σ = 1.35 Nm,
+  you expect 95% of measurements between 57.33 and 62.73 Nm.
+  If the customer spec is 60 ± 3 Nm, this barely passes.</code></pre></div>
+
+<h3>The Problem with Outliers</h3>
+<p>Outliers are extreme values that do not represent the typical process. In calibration, outliers come from: sensor glitches (electrical noise), transient conditions (measurement taken during RPM change), operator error (wrong gear, wrong pedal position), or engine anomalies (misfire, knock).</p>
+
+<p><strong>Never delete outliers without investigation.</strong> An outlier might be the most important data point — it could indicate a real problem (imminent component failure, calibration limit reached). Always investigate the root cause before excluding data.</p>
+
+<h2>104.3 Probability — The Language of Uncertainty</h2>
+
+<h3>What Probability Really Means</h3>
+<p>Probability quantifies uncertainty on a scale from 0 (impossible) to 1 (certain). There are two interpretations:</p>
+
+<div class="table-wrap"><table>
+<tr><th>Interpretation</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><strong>Frequentist</strong></td><td>Long-run relative frequency. If you repeat an experiment infinitely many times, the probability is the proportion of times an event occurs.</td><td>"The probability of heads is 0.5" means if you flip a coin 1 million times, about 500,000 will be heads.</td></tr>
+<tr><td><strong>Bayesian</strong></td><td>Degree of belief. Probability quantifies how much you believe something is true, given your current knowledge.</td><td>"The probability that this calibration passes emissions is 0.9" means you are 90% confident, based on evidence so far.</td></tr>
+</table></div>
+
+<h3>Basic Rules (Intuition)</h3>
+
+<div class="code-block"><pre><code>  Rule 1: All probabilities are between 0 and 1.
+           P(event) = 0 means it never happens
+           P(event) = 1 means it always happens
+  
+  Rule 2: The sum of all possible outcomes = 1.
+           P(rain) + P(no rain) = 1
+           P(pass) + P(fail) = 1
+  
+  Rule 3 (Multiplication): P(A and B) = P(A) × P(B|A)
+           "Probability of two things both happening"
+           Example: P(knock AND high load) = P(knock | high load) × P(high load)
+           Independent events: P(A and B) = P(A) × P(B)
+  
+  Rule 4 (Addition): P(A or B) = P(A) + P(B) - P(A and B)
+           "Probability of at least one happening"
+           Example: P(sensor fail OR wiring fail) = P(sensor) + P(wiring) - P(both)
+  
+  Conditional probability:
+    P(A | B) = P(A and B) / P(B)
+    "Probability of A GIVEN that B happened"
+    
+    Example: P(high NOx | catalyst aged) = P(high NOx AND catalyst aged) / P(catalyst aged)
+    → Knowing the catalyst is aged increases the probability of high NOx</code></pre></div>
+
+<h3>The Probability Density Function — What It Really Means</h3>
+<p>A probability density function (PDF) describes how probability is distributed across different values. Think of it as a "probability landscape" — areas where the curve is high correspond to likely values, areas where it is low correspond to unlikely values.</p>
+
+<div class="code-block"><pre><code>  PDF of Normal Distribution:
+  
+                   ▲
+                   │
+                   │   ▄█▄
+                   │  ████▌
+                   │ ▐█████▌
+    Probability    │ ███████
+    density        │█████████▌
+                   ├───────────→ Value
+                        μ
+  
+  - The total area under the curve = 1 (total probability)
+  - The area between two values = probability of being in that range
+  - The height at any point is NOT probability — it is probability DENSITY
+  - Higher curve = more probability concentrated in that region
+  
+  Example: Engine torque distribution
+    PDF of torque measurements at fixed operating point
+    Area under curve between 59 and 61 Nm = P(59 ≤ torque ≤ 61) ≈ 0.54
+    → 54% probability that a single measurement falls between 59 and 61 Nm</code></pre></div>
+
+<h2>104.4 The Normal Distribution — Why It Is Everywhere</h2>
+
+<h3>The Bell Curve</h3>
+<p>The normal (Gaussian) distribution is the most important distribution in statistics. It describes: measurement noise (sensors, dyno), manufacturing variation (component tolerances), natural variation in biological/mechanical systems, and — most importantly — the <strong>distribution of sample means</strong> (Central Limit Theorem).</p>
+
+<div class="code-block"><pre><code>  Normal distribution: N(μ, σ²)
+  
+  PDF:  f(x) = (1 / σ√(2π)) × exp(-½((x - μ)/σ)²)
+  
+  The 68-95-99.7 Rule:
+  ────────────────────
+  μ ± 1σ:   68% of data     (1 in 3 points outside)
+  μ ± 2σ:   95% of data     (1 in 20 points outside)
+  μ ± 3σ:   99.7% of data   (1 in 370 points outside)
+  
+  Calibration application:
+  If torque measurement has σ = 1.0 Nm:
+    ±1σ = ±1.0 Nm → 68% of runs within this range
+    ±2σ = ±2.0 Nm → 95% within this range  <-- typical spec
+    ±3σ = ±3.0 Nm → 99.7% within this range
+  
+  If customer spec is ±2.5 Nm, and σ = 1.0 Nm:
+    2.5 / 1.0 = 2.5 standard deviations to spec limit
+    → about 98.8% of engines meet the spec
+    → 1.2% failures = 12,000 engines per million — too many!
+    → Need σ ≤ 0.83 Nm for 3σ quality (99.7% pass rate)</code></pre></div>
+
+<h3>The Central Limit Theorem — The Most Important Theorem in Statistics</h3>
+
+<div class="note-box"><strong>The Central Limit Theorem (CLT):</strong> Regardless of the shape of the population distribution, the distribution of sample means approaches a normal distribution as the sample size increases. "The average of many measurements is normally distributed, even if the individual measurements are not."</div>
+
+<p><strong>Why this matters for calibration:</strong> Individual torque measurements may have a non-normal distribution (skewed due to knock limit, clipped by torque limiters). But the <strong>average of 30 measurements</strong> will be approximately normally distributed. This means you can use normal-based statistics (t-tests, confidence intervals) even when individual data is not normal — as long as you average enough samples.</p>
+
+<div class="code-block"><pre><code>  CLT in action:
+  
+  Population distribution        Distribution of sample means
+  (individual measurements)      (n = 30)
+  
+      ██                               ▄▄▄
+    ▄████▄                           ▄█████▄
+  ██████████                        █████████
+  (skewed, non-normal)             (approximately normal!)
+  
+  Rule of thumb: n ≥ 30 is enough for the CLT to work
+  For heavily skewed data: n ≥ 50 or more
+  
+  Calibration application:
+  You measure NOx on 3 consecutive WLTC cycles:
+    12.1, 13.8, 11.5 mg/km
+  NOx measurements are log-normally distributed (skewed right).
+  BUT: the average of these 3 measurements (12.47 mg/km) is
+  approximately normally distributed.
+  
+  → You can use a t-test or confidence interval even with
+    non-normal individual NOx measurements!</code></pre></div>
+
+<h2>104.5 Sampling and Estimation</h2>
+
+<h3>Why We Sample</h3>
+<p>You cannot test every engine that comes off the production line (that would be 100% inspection — too expensive). You cannot run infinite dyno tests (time and cost constraints). You must take a <strong>sample</strong> and use it to <strong>estimate</strong> the true population value.</p>
+
+<div class="code-block"><pre><code>  Population vs Sample:
+  
+  Population: ALL engines that will ever be produced with this calibration
+    True mean = μ (unknown — we want to estimate this)
+    True std  = σ (unknown)
+  
+  Sample: The N engines we actually test on the dyno
+    Sample mean = x̄ = Σxi / n  (our best estimate of μ)
+    Sample std  = s             (our best estimate of σ)
+  
+  Standard Error (SE):
+    SE = s / √n
+    
+    The standard error tells us how precise our estimate of the mean is.
+    It decreases as sample size increases.
+    
+    Example: torque measurement with s = 1.35 Nm
+      n = 1:   SE = 1.35 Nm   (single measurement — very uncertain)
+      n = 5:   SE = 0.60 Nm   (average of 5 — better)
+      n = 30:  SE = 0.25 Nm   (average of 30 — quite precise)
+      n = 100: SE = 0.14 Nm   (average of 100 — very precise)
+    
+    Critical insight: SE decreases with √n, not n.
+    To halve the SE, you need 4× the sample size!
+    → There is a diminishing return on more data</code></pre></div>
+
+<h3>The t-Distribution — For Small Samples</h3>
+<p>When sample size is small (n &lt; 30) or population standard deviation is unknown, the t-distribution replaces the normal distribution. It has heavier tails (more uncertainty) but converges to normal as n increases.</p>
+
+<div class="code-block"><pre><code>  t-distribution vs Normal:
+  
+                   ▲ Normal (n=∞)
+                   │    ▄▄▄
+                   │   █████▄
+                   │  ▐██████▄    t (n=5)
+                   │  ████████▄  ▄▄
+                   │ ████████████▌
+                   └───────────────────→
+  
+  - t has heavier tails = more extreme values expected
+  - Degrees of freedom: df = n - 1
+  - As df increases (more data), t → normal
+  
+  Critical values for 95% confidence:
+    n = 5  (df=4):   t = 2.78  (wider interval)
+    n = 10 (df=9):   t = 2.26
+    n = 30 (df=29):  t = 2.04
+    n = ∞ (normal):  z = 1.96  (narrower interval)
+  
+  Calibration impact:
+  With only 3 dyno runs, your uncertainty is HUGE.
+  t(2) at 95% → multiplier of 4.30 vs normal's 1.96
+  → Confidence interval is more than twice as wide</code></pre></div>
+
+<h2>104.6 Confidence Intervals — Quantifying Uncertainty</h2>
+
+<h3>What a Confidence Interval Really Means</h3>
+<p>A 95% confidence interval does NOT mean "there is a 95% probability the true value is in this interval." The correct interpretation: "If we repeated this experiment 100 times and calculated a confidence interval each time, 95 of those intervals would contain the true population mean."</p>
+
+<p><strong>The intuitive meaning:</strong> The confidence interval tells you how precisely you know the true value. A narrow interval means you have a precise estimate. A wide interval means you need more data.</p>
+
+<div class="code-block"><pre><code>  Confidence Interval for the Mean:
+  
+    CI = x̄ ± t(α/2, n-1) × (s / √n)
+  
+    x̄     = sample mean
+    t     = t-critical value (depends on confidence level and sample size)
+    s/√n  = standard error
+    α     = 1 - confidence level (α = 0.05 for 95% confidence)
+  
+  Example: Torque measurements
+    Data: 58.2, 61.5, 59.8, 60.1, 62.3
+    n = 5, x̄ = 60.38, s = 1.60
+    95% CI: 60.38 ± 2.78 × (1.60 / √5)
+           = 60.38 ± 1.99
+           = [58.39, 62.37]
+  
+  Interpretation: We are 95% confident the true mean torque is
+  between 58.39 and 62.37 Nm. This is quite wide because n=5.
+  
+  With n = 30:  60.03 ± 2.04 × (1.35 / √30) = 60.03 ± 0.50 = [59.53, 60.53]
+  Much narrower!
+  
+  Three factors determine CI width:
+  ──────────────────────────────────
+  1. Confidence level (higher → wider): 90% vs 95% vs 99%
+  2. Sample variability (more scatter → wider): larger s
+  3. Sample size (more data → narrower): larger n</code></pre></div>
+
+<div class="qa-pair">
+<h3>How many dyno runs do I need?</h3>
+<p>This is the most common question. The answer depends on the <strong>margin of error</strong> you can tolerate:</p>
+<p>n = (t × s / ME)², where ME = desired margin of error</p>
+<p><strong>Example:</strong> You want to estimate mean torque within ±1.0 Nm with 95% confidence. From past data, s ≈ 1.5 Nm.</p>
+<p>n = (2.04 × 1.5 / 1.0)² ≈ (3.06)² ≈ 9.4 → need 10 runs</p>
+<p>If you need ±0.5 Nm: n = (2.04 × 1.5 / 0.5)² = (6.12)² ≈ 37.5 → need 38 runs</p>
+</div>
+
+<h2>104.7 Hypothesis Testing — The Core of Inference</h2>
+
+<h3>The Logic of Hypothesis Testing</h3>
+<p>Hypothesis testing answers the question: "Is the observed effect real, or just random chance?"</p>
+
+<div class="code-block"><pre><code>  The four steps:
+  ──────────────
+  Step 1: State two hypotheses
+    H₀ (null): "There is no effect. The true mean equals the target."
+               Any observed difference is due to random chance.
+    H₁ (alternative): "There IS an effect. The true mean differs from target."
+  
+  Step 2: Choose a significance level (α)
+    α = 0.05 is standard (5% risk of false positive)
+    α = 0.01 for stricter (1% risk — use for safety-critical decisions)
+    α = 0.10 for looser (10% risk — use for screening)
+  
+  Step 3: Calculate a test statistic and p-value
+    The p-value answers: "If H₀ were true, how likely is it that we would
+    see data this extreme (or more extreme) by random chance alone?"
+  
+  Step 4: Make a decision
+    If p-value < α:  Reject H₀ → "Statistically significant effect"
+    If p-value ≥ α:  Fail to reject H₀ → "Not enough evidence to conclude an effect"
+  
+  The analogy — criminal trial:
+    H₀: Defendant is innocent
+    H₁: Defendant is guilty
+    Evidence: The data
+    "Beyond reasonable doubt" ≈ p < 0.05
+    "Acquitted" ≠ "innocent" — just "not enough evidence to convict"
+    
+    Similarly: "fail to reject H₀" ≠ "H₀ is true"
+    It means "not enough evidence to conclude otherwise"</code></pre></div>
+
+<h3>Type I and Type II Errors</h3>
+
+<div class="table-wrap"><table>
+<tr><th></th><th>H₀ is actually true</th><th>H₀ is actually false</th></tr>
+<tr><td><strong>We reject H₀</strong></td><td><span class="cal-note">Type I Error (False Positive)</span> α = probability of this "Crying wolf" — declaring an effect that isn't real</td><td><strong>Correct!</strong> Power = 1 - β We detected a real effect</td></tr>
+<tr><td><strong>We fail to reject H₀</strong></td><td><strong>Correct!</strong> We correctly concluded no effect</td><td><span class="cal-note">Type II Error (False Negative)</span> β = probability of this "Missing a real effect" — concluding no effect when one exists</td></tr>
+</table></div>
+
+<div class="qa-pair">
+<h3>Calibration example of Type I vs Type II:</h3>
+<p><strong>Type I (α):</strong> You change a calibration parameter, run 3 tests, see a 2% torque improvement, declare success. But the improvement was just random variation — the calibration change actually did nothing. Cost: wasted time implementing a change that does nothing.</p>
+<p><strong>Type II (β):</strong> You change a calibration parameter, run 3 tests, see a 2% difference, declare "not significant" and discard the change. But the change WAS real — you just didn't run enough tests to detect it. Cost: missed improvement opportunity.</p>
+<p><strong>Trade-off:</strong> Reducing α (fewer false positives) requires larger sample size or accepting more false negatives (higher β). This is why α=0.05 is a compromise.</p>
+</div>
+
+<h3>p-values — What They Are and Are NOT</h3>
+
+<div class="note-box"><strong>Common misconception:</strong> A p-value is NOT the probability that H₀ is true. It is NOT the probability that the result is due to chance. It is: P(data or more extreme | H₀ is true). The difference is subtle but critical. If you want the probability that H₀ is true given the data, you need Bayesian statistics (Section 104.11).</div>
+
+<h3>Statistical Significance vs Practical Significance</h3>
+<p>With enough data, even trivially small effects become "statistically significant." A 0.1% fuel consumption improvement might be statistically significant with 1000 test cycles, but is it <strong>practically</strong> significant? Does it justify the calibration effort?</p>
+
+<p>Always ask: "Is the effect size large enough to matter?" Not just "is it statistically significant?"</p>
+
+<h2>104.8 Common Hypothesis Tests for Calibration</h2>
+
+<h3>One-Sample t-Test</h3>
+<p><strong>Question:</strong> Is the mean of my calibration different from the target value?</p>
+
+<div class="code-block"><pre><code>  Example: Does this calibration meet the torque target of 60 Nm?
+  
+  Data:  [58.2, 61.5, 59.8, 60.1, 62.3, 59.5, 60.8, 57.9, 61.0, 59.2]
+  n = 10, x̄ = 60.03, s = 1.35, target = 60.0
+  
+  t = (x̄ - target) / (s / √n) = (60.03 - 60.0) / (1.35 / √10) = 0.03 / 0.427 = 0.07
+  
+  t-critical (α=0.05, df=9) = 2.26
+  Since |t| = 0.07 &lt; 2.26, we FAIL to reject H₀.
+  
+  Conclusion: Not enough evidence to say the mean differs from 60 Nm.
+  The calibration appears to meet the target. (But with n=10, we can only
+  detect differences larger than about 1.0 Nm.)</code></pre></div>
+
+<h3>Two-Sample t-Test (Independent)</h3>
+<p><strong>Question:</strong> Do two different calibrations produce different results?</p>
+
+<div class="code-block"><pre><code>  Example: Compare calibration A vs calibration B for fuel consumption
+  
+  Cal A:  [7.2, 7.5, 7.0, 7.3, 7.1]    n₁=5, x̄₁=7.22, s₁=0.19
+  Cal B:  [6.8, 7.0, 6.5, 6.9, 6.7]    n₂=5, x̄₂=6.78, s₂=0.19
+  
+  t = (x̄₁ - x̄₂) / (sp × √(1/n₁ + 1/n₂))
+    where sp = pooled standard deviation
+  
+  t = (7.22 - 6.78) / (0.19 × √(0.2 + 0.2)) = 0.44 / 0.12 = 3.67
+  
+  t-critical (α=0.05, df=8) = 2.31
+  Since |t| = 3.67 > 2.31, we REJECT H₀.
+  
+  Conclusion: Calibration A has statistically significantly higher
+  fuel consumption than calibration B. The difference is about 0.44 L/100km.</code></pre></div>
+
+<h3>Paired t-Test (Dependent)</h3>
+<p><strong>Question:</strong> Does a change affect the SAME engine (before/after)?</p>
+
+<div class="code-block"><pre><code>  Example: Does adding an ethanol fuel correction reduce NOx?
+  
+  Engine    Before    After    Difference
+  1         45.2      42.1     3.1
+  2         48.7      44.3     4.4
+  3         42.5      40.2     2.3
+  4         46.1      44.8     1.3
+  5         44.8      41.6     3.2
+  
+  d̄ = 2.86, sd = 1.14, n = 5
+  
+  t = d̄ / (sd / √n) = 2.86 / (1.14 / √5) = 2.86 / 0.51 = 5.61
+  
+  t-critical (α=0.05, df=4) = 2.78
+  Since |t| = 5.61 > 2.78, we REJECT H₀.
+  
+  Conclusion: The ethanol correction significantly reduces NOx.
+  Note: Paired test is more powerful than independent because it removes
+  engine-to-engine variation. If we had used an independent test, the
+  large variation between engines would have masked the effect.</code></pre></div>
+
+<h2>104.9 ANOVA — Comparing Multiple Groups</h2>
+
+<h3>Why Not Just Do Many t-Tests?</h3>
+<p>If you compare 3 calibration methods (A, B, C) using pairwise t-tests (A vs B, A vs C, B vs C), you have 3 tests. With α=0.05 each, the chance of at least one false positive is: 1 - (0.95)³ = 14.3%. This is the <strong>multiple comparison problem</strong>.</p>
+
+<p>ANOVA (Analysis of Variance) tests ALL groups simultaneously with a single test, controlling the overall false positive rate.</p>
+
+<div class="code-block"><pre><code>  One-Way ANOVA:
+  
+  Question: Do calibration methods A, B, and C produce different NOx values?
+  
+  Data:
+    A: [45, 47, 43, 46, 44]    x̄₁ = 45.0
+    B: [42, 44, 41, 43, 40]    x̄₂ = 42.0
+    C: [48, 50, 46, 49, 47]    x̄₃ = 48.0
+  
+  Grand mean: x̄ = 45.0
+  
+  The F-statistic:
+    F = Between-group variance / Within-group variance
+    
+    Between:  How far each group mean is from the grand mean
+              = 5 × [(45-45)² + (42-45)² + (48-45)²] / 2 = 90.0
+              
+    Within:   How far individual points are from their group mean
+              = [(45-45)² + ... + (47-48)²] / 12 = 14.0
+    
+    F = 90.0 / 14.0 = 6.43
+  
+  F-critical (α=0.05, df₁=2, df₂=12) = 3.89
+  Since F = 6.43 > 3.89, we REJECT H₀.
+  
+  Conclusion: At least one calibration method produces significantly
+  different NOx values.
+  
+  Post-hoc test (Tukey HSD) tells us which pairs differ:
+    A vs B: significant (45.0 vs 42.0)
+    A vs C: NOT significant (45.0 vs 48.0)
+    B vs C: significant (42.0 vs 48.0)
+  
+  → Calibration B is significantly lower than both A and C</code></pre></div>
+
+<h2>104.10 Correlation and Simple Regression</h2>
+
+<h3>Correlation — Measuring Association</h3>
+<p>Correlation quantifies how strongly two variables are related. It ranges from -1 (perfect negative) through 0 (none) to +1 (perfect positive).</p>
+
+<div class="code-block"><pre><code>  Pearson correlation coefficient r:
+  
+    r = Σ((xi - x̄)(yi - ȳ)) / √(Σ(xi - x̄)² × Σ(yi - ȳ)²)
+  
+  r = +1:         r = -1:         r = 0:
+  ████████        ████████        ████████
+  ████████        ████████        ████████
+  ████████        ████████        ████████
+  ↑ both ↑        ↑ one ↑,        ↑ no pattern
+  together         other ↓
+  
+  Calibration examples:
+  - Spark advance vs torque: r ≈ +0.9 (strong positive)
+  - RPM vs injection time: r ≈ +0.8 (strong positive)
+  - Intake temp vs air density: r ≈ -0.95 (strong negative)
+  - Spark advance vs NOx: r ≈ +0.6 (moderate positive)
+  - EGR rate vs lambda: r ≈ -0.05 (no correlation)
+  
+  WARNING: Correlation ≠ Causation!
+  Ice cream sales and drowning deaths are correlated (r ≈ 0.9).
+  Does ice cream cause drowning? No — both are caused by summer heat.
+  In calibration: spark advance correlates with EGT, but reducing spark
+  does NOT directly reduce EGT in all conditions.</code></pre></div>
+
+<h3>Simple Linear Regression — Predicting One Thing from Another</h3>
+
+<div class="code-block"><pre><code>  Linear regression model:
+    y = β₀ + β₁ × x + ε
+    
+    y   = dependent variable (what we want to predict)
+    x   = independent variable (what we know)
+    β₀  = intercept (value of y when x=0)
+    β₁  = slope (change in y per unit change in x)
+    ε   = residual (error — what the model cannot explain)
+  
+  Example: Predict torque (y) from spark advance (x)
+    Torque = 120.5 + 2.3 × Spark + ε
+    
+    Interpretation:
+    - At zero spark advance (relative to MBT), torque = 120.5 Nm
+    - Each degree of spark advance adds 2.3 Nm
+    - The model explains R² of the variation in torque
+  
+  R² (coefficient of determination):
+    R² = 1 - SS_residual / SS_total
+    
+    R² = 0.85 means "85% of the variation in torque is explained
+    by spark advance. 15% is due to other factors or noise."
+  
+  Residuals (ε = y - ŷ):
+  ─────────────────────
+  Good residuals:   Bad residuals:
+  ████████          ████████
+  ████████          ████████
+  ████████          ████████
+  (random scatter)  (curved pattern → nonlinearity)
+  
+  Always check residuals! If they show a pattern, a linear model
+  is inappropriate — you need a nonlinear model or transformation.</code></pre></div>
+
+<h2>104.11 Bayesian Inference — Incorporating Prior Knowledge</h2>
+
+<h3>The Bayesian Philosophy</h3>
+<p>Bayesian statistics treats probability as a <strong>degree of belief</strong> that you update as new evidence arrives. This is how humans naturally learn: you start with a prior belief, see new data, and update your belief to a posterior.</p>
+
+<div class="code-block"><pre><code>  Bayes' Theorem (conceptual):
+  
+    P(θ | data) = P(data | θ) × P(θ) / P(data)
+    
+    Posterior   =   Likelihood   ×   Prior   / Evidence
+    
+    Posterior:  What you believe AFTER seeing the data
+    Likelihood: How likely the data is, given a specific hypothesis
+    Prior:      What you believed BEFORE seeing the data
+    Evidence:   How likely the data is, averaged over all hypotheses
+  
+  Calibration example — catalyst efficiency:
+  
+  Prior: Before testing, you believe catalyst efficiency is about 98%
+         based on past experience with similar catalysts.
+         Prior: Normal(98%, 1%) → "I'm 95% sure it's between 96% and 100%"
+  
+  Data: You test 5 catalysts and measure: [97.2, 98.5, 96.8, 97.9, 98.1]
+        Sample mean = 97.7%, SE = 0.3%
+  
+  Posterior: Combines prior (98%) with data (97.7%)
+             Weighted average: 97.8% (if prior and data agree)
+             The posterior is narrower than either prior or data alone
+             → More precise estimate!</code></pre></div>
+
+<h3>Why Bayesian Statistics Matters for Calibration</h3>
+<p>Calibration engineers have enormous prior knowledge: previous engine programs, similar calibrations, physics models, simulation results. Bayesian methods let you USE this knowledge systematically — not discard it and start from scratch with every new program.</p>
+
+<div class="table-wrap"><table>
+<tr><th>Scenario</th><th>Frequentist Approach</th><th>Bayesian Approach</th></tr>
+<tr><td>New engine program, similar to previous</td><td>Start fresh — ignore prior data. Need 50+ dyno hours for statistically significant results.</td><td>Use prior from previous engine. Need only 10-20 dyno hours to update prior. Same accuracy with 60% less testing.</td></tr>
+<tr><td>Cold start calibration — only 3 tests possible</td><td>Cannot even compute a meaningful confidence interval (t-distribution with df=2 gives huge intervals).</td><td>Prior from simulation + 3 tests gives useful posterior. Uncertainty is quantified.</td></tr>
+<tr><td>Fleet data — thousands of vehicles</td><td>Powerful analysis, but cannot incorporate engineering judgment about which effects are plausible.</td><td>Prior constrains effects to physically plausible ranges. Avoids detecting "significant" effects that are physically impossible.</td></tr>
+</table></div>
+
+<div class="note-box"><strong>Rule of thumb:</strong> Use Bayesian inference when (1) prior knowledge is strong and data is limited, or (2) you need to quantify uncertainty in a decision. Use frequentist methods when (1) sample sizes are large, (2) you need a standardized analysis accepted by regulators, or (3) there is no prior information (or you want to be "objective").</div>
+
+<h2>104.12 Common Pitfalls in Statistical Inference</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Pitfall</th><th>Description</th><th>Calibration Example</th><th>How to Avoid</th></tr>
+<tr><td><strong>p-hacking</strong></td><td>Testing many hypotheses until one is significant. With 20 tests, you expect 1 false positive at α=0.05.</td><td>Trying 50 different spark advance tables and picking the one that shows 1% improvement — that one "significant" result is likely random noise.</td><td>Pre-register your test plan. Use Bonferroni correction: α/number_of_tests.</td></tr>
+<tr><td><strong>Small sample size</strong></td><td>Drawing strong conclusions from 3 dyno runs. The t-distribution with df=2 gives very wide intervals.</td><td>"I tested 3 engines and all passed → the calibration is perfect." With n=3, you could have 20% failure rate and still see 0 failures by chance.</td><td>Always report confidence intervals, not just point estimates. Calculate required sample size before testing.</td></tr>
+<tr><td><strong>Confusing correlation with causation</strong></td><td>Assuming because X and Y are correlated, changing X will change Y.</td><td>Higher coolant temperature correlates with lower friction → reducing coolant temperature will NOT reduce friction (it increases viscosity → increases friction).</td><td>Use physics understanding. Do controlled experiments (change one variable at a time).</td></tr>
+<tr><td><strong>Survivorship bias</strong></td><td>Only looking at the "survivors" and ignoring failures.</td><td>"All catalysts that passed the durability test were fine" → ignores the ones that failed and were replaced. True durability is worse than reported.</td><td>Track ALL tests, including failures. Report pass rates, not just successful cases.</td></tr>
+<tr><td><strong>Ignoring base rates</strong></td><td>Not accounting for how rare or common an event is.</td><td>A knock detection test is 99% accurate. If 1% of engine cycles have knock, a positive test means 50% chance of knock (not 99%). Common problem with rare events.</td><td>Use Bayes' theorem. Always consider the base rate (how common is the event in the population).</td></tr>
+<tr><td><strong>Multiple comparisons</strong></td><td>Running many tests without adjusting significance thresholds.</td><td>Comparing 10 emissions components before and after a calibration change → by chance, 0.5 components will show "significance" at α=0.05.</td><td>Bonferroni, Tukey HSD, or false discovery rate (FDR) correction.</td></tr>
+</table></div>
+
+<h2>104.13 Practical Workflow — Using Statistics in Calibration</h2>
+
+<div class="code-block"><pre><code>  Step-by-step statistical workflow for calibration decisions:
+  
+  1. DEFINE THE QUESTION
+     - What exactly are you trying to determine?
+     - "Does calibration A produce lower NOx than calibration B?"
+     - What is the practically significant effect size?
+  
+  2. DESIGN THE EXPERIMENT
+     - How many tests? (power analysis)
+     - What variability do you expect? (from past data)
+     - What confidence level? (95% standard, 99% for safety)
+     - Randomize test order to avoid confounding
+     - Block known sources of variation (same dyno, same day)
+  
+  3. COLLECT DATA
+     - Record everything, including "failed" tests
+     - Check for outliers (but do not delete without cause)
+     - Document test conditions
+  
+  4. VISUALIZE
+     - Histogram: shape, outliers, gaps
+     - Box plot: compare groups visually
+     - Scatter plot: relationships between variables
+     - Run chart: trends over time
+  
+  5. TEST
+     - Check assumptions (normality, equal variance)
+     - Run appropriate test (t-test, ANOVA, etc.)
+     - Compute effect size and confidence interval
+     - p-value alone is not enough!
+  
+  6. INTERPRET
+     - Is the effect practically significant?
+     - Could there be confounding factors?
+     - Does the result make physical sense?
+     - What would change if you collected 3× more data?
+  
+  7. DOCUMENT AND DECIDE
+     - Report: effect size, confidence interval, p-value, sample size
+     - State limitations clearly
+     - Make recommendation based on evidence + engineering judgment</code></pre></div>
+
+<h2>104.14 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<ul>
+<li><strong>Statistics has two branches:</strong> descriptive (summarizing data) and inferential (drawing conclusions beyond the data). Calibration engineers need both — descriptive for reporting test results, inferential for making decisions from limited tests.</li>
+<li><strong>The Central Limit Theorem is the foundation:</strong> sample means are approximately normally distributed regardless of the population distribution, provided n ≥ 30. This is why normal-based statistics work for calibration data even when individual measurements are not normal.</li>
+<li><strong>Confidence intervals quantify uncertainty:</strong> they are always preferred over point estimates. "The torque is 150.2 Nm" is useless. "The torque is 150.2 ± 1.5 Nm with 95% confidence" tells you the precision of your estimate.</li>
+<li><strong>The p-value answers one specific question:</strong> "If there is truly no effect, how likely is this data?" It does NOT tell you the probability that your hypothesis is correct. Always report effect size and confidence interval alongside p-values.</li>
+<li><strong>Small samples are dangerous:</strong> with n &lt; 10, the t-distribution has very heavy tails. A confidence interval is so wide as to be almost useless. Plan your sample size before testing, not after.</li>
+<li><strong>Correlation does not imply causation:</strong> two variables can be correlated without one causing the other. Always use physical understanding to interpret statistical relationships. Controlled experiments (varying one factor at a time) are the gold standard.</li>
+<li><strong>Bayesian methods shine when data is scarce:</strong> prior knowledge from previous engine programs is valuable. Bayesian inference lets you combine prior knowledge with new data systematically, reducing required test time by 50-60%.</li>
+<li><strong>Avoid p-hacking:</strong> testing many hypotheses until one is significant produces unreliable results. Pre-register test plans, correct for multiple comparisons, and replicate significant findings.</li>
+<li><strong>Statistical significance is not practical significance:</strong> large samples can detect trivially small effects. Always ask: "Is the effect size large enough to matter for the customer, the regulation, or the product?"</li>
+<li><strong>Statistics is a tool, not a substitute for thinking:</strong> no statistical test can fix a poorly designed experiment, bad measurements, or missing data. Statistical analysis complements — but does not replace — engineering judgment.</li>
+</ul>
+</div>
+
+</div>

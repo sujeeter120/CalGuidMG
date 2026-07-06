@@ -1,0 +1,276 @@
+<div class="chapter" data-chapter="100">
+<h1 id="ch100" data-chapter="100" class="chapter-heading">100. Physics-Informed &amp; Hybrid Machine Learning</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Pure machine learning models (neural networks, GPs, tree-based) learn entirely from data. Pure physics models (GT-Power, Simulink) encode known physical laws. Physics-Informed and Hybrid ML combines both — using physical knowledge to constrain, guide, or augment data-driven models. This chapter covers: Physics-Informed Neural Networks (PINNs) that embed PDEs into the loss function, physics-constrained training (conservation laws, monotonicity, symmetry), grey-box modeling (combining physical structure with ML residuals), hybrid virtual sensing (physics model + ML correction for sensor fault tolerance), and model reduction using physical priors. These methods are critical when calibration data is sparse but physical knowledge is abundant.</div>
+
+<h2>100.1 Why Hybrid? The Data vs. Physics Trade-Off</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Approach</th><th>Data Required</th><th>Physics Knowledge</th><th>Extrapolation</th><th>Calibration Use Case</th></tr>
+<tr><td><strong>Pure Physics (GT-Power)</strong></td><td>None (first principles)</td><td>Required (full)</td><td>Excellent</td><td>Initial calibration, what-if analysis</td></tr>
+<tr><td><strong>Physics-Informed ML</strong></td><td>Low to moderate</td><td>Required (partial)</td><td>Good</td><td>When physics is known but some parameters are uncertain</td></tr>
+<tr><td><strong>Grey-Box (Serial/Parallel)</strong></td><td>Low</td><td>Required (structure)</td><td>Good to moderate</td><td>Physical model + ML correction for unmodeled effects</td></tr>
+<tr><td><strong>Pure ML (XGBoost, NN)</strong></td><td>High</td><td>None needed</td><td>Poor</td><td>When physics is unknown or too complex</td></tr>
+<tr><td><strong>Pure Data (Lookup Table)</strong></td><td>Very high</td><td>None</td><td>Very poor</td><td>Standard MG1 calibration tables</td></tr>
+</table></div>
+
+<h2>100.2 Physics-Informed Neural Networks (PINNs)</h2>
+
+<h3>Core Idea</h3>
+<p>PINNs embed the governing physical equations (differential equations, conservation laws) into the neural network loss function. The network learns to satisfy BOTH the data AND the physics.</p>
+
+<div class="code-block"><pre><code>  PINN loss function:
+  
+  L = L_data + λ_physics × L_physics + λ_bc × L_boundary
+  
+  L_data = (1/N) × Σ(y_i - NN(x_i))²
+    → Standard supervised loss: match measured data
+  
+  L_physics = (1/M) × Σ ‖PDE(NN(x_j))‖²
+    → Physics loss: satisfy governing equations at collocation points
+    
+  L_boundary = (1/B) × Σ ‖BC(NN(x_b)) - bc_value‖²
+    → Boundary/initial condition loss
+  
+  λ_physics: weight for physics constraint
+    λ_physics = 0: standard NN (no physics)
+    λ_physics → ∞: physics strictly enforced (may ignore data noise)
+    Typical initialization: λ_physics = 0.1-1.0, increase during training</code></pre></div>
+
+<h3>PINN Example — Manifold Filling Dynamics</h3>
+
+<div class="code-block"><pre><code>  Governing equation (manifold filling, ch08):
+  
+  dP_m/dt = (R×T/V_m) × (m_dot_throttle - m_dot_cylinder)
+  
+  PINN formulation:
+    NN(t) → predicts P_m(t) (manifold pressure over time)
+    
+    Automatic differentiation gives d(NN)/dt
+    Physical residual: r(t) = d(NN)/dt - (R×T/V_m)×(m_dot_th - m_dot_cyl)
+    
+    L_physics = (1/M) × Σ r(t_j)²  (physics must hold at M time points)
+    L_data = (1/N) × Σ (P_measured(t_i) - NN(t_i))²  (match sparse sensor data)
+    
+  Key advantage:
+    - Can predict manifold pressure with VERY few sensor measurements
+      (physics interpolates between sparse data points)
+    - Guarantees physically plausible behavior between measurements
+    - Works even when sensor data is noisy (physics acts as regularizer)
+  
+  Practical calibration benefit:
+    - Characterize manifold dynamics with 10 seconds of step test data
+    - Instead of 60+ seconds of PRBS for system identification
+    → 80% less dyno time for manifold model calibration!</code></pre></div>
+
+<h3>PINN for Catalyst Temperature Prediction</h3>
+
+<div class="code-block"><pre><code>  Governing physics (ch34, ch33):
+  
+  Energy balance on catalyst:
+    m_cat × c_p_cat × dT_cat/dt = m_dot_exh × c_p_exh × (T_in - T_out)
+                                    - Q_loss(ambient)
+                                    + Q_reaction(exothermic)
+  
+  PINN captures:
+    - Known physics: energy balance, heat transfer
+    - Unknown: exothermic reaction heat (depends on catalyst state,
+      oxygen storage, aging — hard to model from first principles)
+  
+  Hybrid approach:
+    NN = NN_physics + NN_unknown
+    
+    NN_physics: known heat transfer terms (coded, fixed weights)
+    NN_unknown: learned residual (reaction heat, aging effects)
+    
+    Total model: Predicts dT_cat/dt accurately even as catalyst ages
+    → Retrain NN_unknown periodically from fleet data
+    → Physical part remains valid for entire lifetime</code></pre></div>
+
+<h2>100.3 Physics-Constrained Training</h2>
+
+<h3>Hard Constraints via Network Architecture</h3>
+
+<div class="code-block"><pre><code>  Instead of soft physics loss (which can still be violated),
+  encode physics directly into the network architecture.
+  
+  1. Monotonicity constraint:
+     "Torque must INCREASE with spark advance toward MBT"
+     
+     Use min() or max() layers to enforce monotonicity:
+       NN(x) = g(monotone_layer(x))
+       monotone_layer: weights constrained to be non-negative
+       
+     After training: verify d(NN)/d(spark) &gt; 0 everywhere
+     → Physically impossible for torque to decrease with advancing spark
+     → Ensures calibration table is physically valid
+  
+  2. Symmetry/antisymmetry:
+     "VVT advance and retard have symmetric effects on BSFC"
+     
+     Encode via equal weights for symmetric inputs:
+       NN([VVT_adv, VVT_ret]) = NN(VVT_adv) + NN(-VVT_ret)
+       
+  3. Bounded output:
+     "Efficiency must be between 0 and 1"
+     
+     Use sigmoid output: NN_out = σ(final_layer) × (max - min) + min
+     
+  4. Conservation law:
+     "Air mass in = air mass out + air mass accumulated"
+     
+     Network predicts residual, conservation is hard-coded:
+       m_out = NN(x)     (learned)
+       m_acc = m_in - m_out  (conservation enforced exactly)</code></pre></div>
+
+<h3>Training with Physics-Based Regularization</h3>
+
+<div class="code-block"><pre><code>  Physics-based regularization = adding physically motivated
+  penalty terms to the loss function:
+  
+  L = L_data + λ₁ × smoothness + λ₂ × monotonicity + λ₃ × bounds
+  
+  Smoothness penalty:
+    L_smooth = ‖∂²NN/∂x²‖²  (penalize high curvature)
+    → Produces smooth calibration tables (no oscillations)
+    → Equivalent to cubic spline regularization
+  
+  Monotonicity penalty:
+    L_mono = Σ max(0, -∂NN/∂x_i)²  (penalize wrong direction)
+    → Enforces that torque increases with load (physical)
+    → Avoids physically impossible calibration table shapes
+  
+  Bounds penalty:
+    L_bounds = Σ max(0, NN(x) - max_val)² + max(0, min_val - NN(x))²
+    → Keeps predictions within physically possible range</code></pre></div>
+
+<h2>100.4 Grey-Box Modeling — Serial &amp; Parallel Hybrids</h2>
+
+<h3>Parallel (Residual) Grey-Box</h3>
+
+<div class="code-block"><pre><code>  Total model = Physics model + ML correction
+  
+  y_total(x) = y_physics(x) + ML_residual(x)
+  
+  ML_residual learns the ERROR of the physics model:
+    ML_residual(x) = y_measured(x) - y_physics(x)
+  
+  Example — NOx prediction:
+    y_physics = GT-Power NOx model (simplified, fast)
+    ML_residual = neural network that corrects GT-Power errors
+    
+    Training:
+      Target: y_measured - y_physics(GT-Power)
+      Input features: [RPM, load, spark, lambda, VVT, EGR, ...]
+      → NN learns: "GT-Power under-predicts NOx by 10% at high
+        load, over-predicts by 5% at low load"
+    
+    Final model:
+      NOx_pred = GT-Power(x) + NN_correction(x)
+      → More accurate than GT-Power alone
+      → More robust than NN alone (physics handles extrapolation)</code></pre></div>
+
+<h3>Serial Grey-Box (Physics + ML Parameter Estimation)</h3>
+
+<div class="code-block"><pre><code>  Physics model has UNKNOWN parameters that ML estimates:
+  
+  y_physics(x, θ)  (θ = unknown physical parameters)
+  θ_est = ML(x, measurements)  (ML estimates parameters)
+  
+  Example — wall-wetting model (ch86):
+    Fuel dynamics: m_fuel_cyl = (1-α) × m_inj + α × m_wall_prev
+    
+    Unknown parameters:
+    α = fraction of fuel that deposits on wall (depends on
+        injector temperature, port geometry, fuel volatility)
+    
+    ML predicts α from:
+      Input: [T_injector, time_since_start, fuel_temp, RPM, load]
+      Output: α ∈ [0, 1] (wall-wetting fraction)
+    
+    → ML provides the physical parameter that the physics model needs
+    → Physics model provides the correct dynamic response
+    → Together: accurate transient fuel compensation over full
+      temperature range, without calibrating α at every condition</code></pre></div>
+
+<h2>100.5 Hybrid Virtual Sensing — Physics + ML for Sensor Fault Tolerance</h2>
+
+<div class="code-block"><pre><code>  Virtual sensors estimate unmeasured quantities from available
+  measurements. Hybrid virtual sensors combine physics (known
+  relationships) with ML (learned corrections).
+  
+  Architecture:
+  
+  ┌────────────────────────────────────────────────────────┐
+  │  Hybrid Virtual Sensor for Cylinder Pressure           │
+  │                                                        │
+  │  Inputs: [RPM, load, spark, lambda, MAF, MAP, VVT]    │
+  │                                                        │
+  │  Physics path:                                         │
+  │    P_cyl_phys = ideal_otto_cycle(x)                    │
+  │    → Simple thermodynamic model (fast, approximate)    │
+  │                                                        │
+  │  ML correction path:                                   │
+  │    ΔP = NN(x)                                          │
+  │    → Neural network trained on measured pressure data  │
+  │    → Learns: heat transfer, blow-by, burn rate effects │
+  │                                                        │
+  │  Fusion:                                               │
+  │    P_cyl_hybrid = P_cyl_phys + ΔP                      │
+  │    → More accurate than physics alone                  │
+  │    → More robust than ML alone when sensors fail       │
+  │                                                        │
+  │  Fault tolerance:                                      │
+  │    If MAF sensor fails → physics path degrades         │
+  │    → ML path detects: MAF signal is anomalous          │
+  │    → Switch to ML-only mode using remaining sensors    │
+  │    → Graceful degradation, no single point of failure  │
+  └────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>100.6 Model Reduction Using Physical Priors</h2>
+
+<div class="code-block"><pre><code>  Physical priors can reduce neural network size — critical
+  for ECU deployment.
+  
+  Example — torque model:
+    Physical knowledge: torque = air_charge × efficiency(lambda)
+                                                 × efficiency(spark)
+                                                 × efficiency(VVT)
+    
+    Instead of: NN(RPM, load, lambda, spark, VVT) → torque
+    
+    Use: NN_torque = NN_charge(RPM, load) × NN_lam(lambda)
+                                        × NN_spk(spark)
+                                        × NN_vvt(VVT)
+    
+    Each sub-network is much SMALLER:
+    - NN_charge: 10 parameters (3 features × 2 layers)
+    - NN_lam: 5 parameters
+    - NN_spk: 5 parameters
+    - NN_vvt: 5 parameters
+    Total: 25 vs 500+ for a monolithic network!
+    
+    → 20× smaller, easier to train, better extrapolation
+    → Physical structure is embedded in the architecture
+  
+  This is EXACTLY how MG1's torque model works!
+    KFMIOP(charge) × ETAZW(spark) × ETALAM(lambda)
+    → MG1 uses lookup tables, but the principle is identical
+    → The "efficiency multiplication" structure is a physical prior</code></pre></div>
+
+<h2>100.7 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>PINNs embed physics into the loss function</strong> — the network learns to satisfy governing differential equations AND match data. Use when physics is known but some parameters are uncertain. Reduces data requirements by 80% for manifold and thermal models.</li>
+<li><strong>Physics loss acts as a regularizer</strong> — forces physically plausible interpolations between sparse data points. Prevents overfitting to sensor noise. The λ_physics weight controls the trade-off.</li>
+<li><strong>Hard constraints via architecture are better than soft losses</strong> — monotonicity, symmetry, bounds, and conservation laws can be encoded directly into the network design. Guarantees physical validity, unlike penalty methods which can still be violated.</li>
+<li><strong>Parallel grey-box = physics model + ML correction</strong> — the ML model learns the residual error of the physics model. More accurate than physics alone, more robust than ML alone. The physics handles extrapolation, the ML handles accuracy.</li>
+<li><strong>Serial grey-box = ML estimates physics parameters</strong> — ML predicts unknown physical coefficients (wall-wetting α, heat transfer coefficients) from available data. The physics model uses these parameters for correct dynamic response.</li>
+<li><strong>Hybrid virtual sensors provide graceful degradation</strong> — when sensors fail, the physics path continues (less accurate) while ML detects the fault. No single point of failure — critical for production OBD compliance.</li>
+<li><strong>Physical priors reduce model size by 10-20×</strong> — the MG1 torque structure (KFMIOP × ETAZW × ETALAM) is a physical prior. Decomposing the problem using physics knowledge produces smaller, more interpretable, and better-extrapolating models.</li>
+<li><strong>Hybrid ML is the practical sweet spot</strong> — pure physics requires too many assumptions, pure ML requires too much data. Hybrid methods use physical knowledge to reduce data requirements while using ML to capture unmodeled effects. This is the production-relevant approach for calibration.</li>
+</ul>
+</div>
+</div>

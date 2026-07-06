@@ -1,0 +1,330 @@
+<div class="chapter" data-chapter="101">
+<h1 id="ch101" data-chapter="101" class="chapter-heading">101. Transfer Learning, Domain Adaptation &amp; Multi-Task Learning</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> In calibration, labeled data from one engine program is expensive (months of dyno time) but often reusable for related programs. Transfer learning enables knowledge from a source task (e.g., a 2.0L TGDI calibration) to improve learning on a related target task (e.g., a 2.3L TGDI variant). Domain adaptation handles distribution shifts between training data and deployment conditions. Multi-task learning improves individual task performance by learning shared representations across related tasks. This chapter covers: transfer learning workflows (fine-tuning, feature extraction, progressive networks), domain adaptation (covariate shift, adversarial domain adaptation, CORAL), multi-task learning architectures (hard/soft parameter sharing), and practical calibration applications (cross-engine transfer, sim-to-real, aging adaptation).</div>
+
+<h2>101.1 The Motivation — Why Transfer Learning for Calibration?</h2>
+
+<div class="code-block"><pre><code>  Calibration data costs:
+    - Full DoE on a new engine: 500-2000 dyno hours
+    - Cost: €500k-€2M per engine program
+    - Time: 6-12 months
+  
+  But: engine variants share significant physics.
+    Same family: 2.0L → 2.3L stroke increase (15% change)
+    Sensors: identical (same MAF, MAP, lambda sensor)
+    Actuators: similar (same throttle, injector family)
+    Control logic: identical (same MG1 function groups)
+    
+  → 80% of the calibration knowledge transfers directly!
+  → Only 20% needs re-calibration (stroke-dependent effects)
+  
+  Transfer learning can reduce dyno time by 50-70% for
+  engine variants within the same family.</code></pre></div>
+
+<h2>101.2 Transfer Learning Strategies</h2>
+
+<h3>Fine-Tuning — The Most Practical Approach</h3>
+
+<div class="code-block"><pre><code>  Fine-tuning starts with a pre-trained model (source engine)
+  and adapts it to the target engine with a small amount of
+  target data.
+  
+  Protocol:
+    1. Pre-train model on SOURCE engine data (1000+ points)
+       → Model learns general engine behavior: torque response,
+         NOx formation, knock characteristics
+    2. Freeze early layers (general features)
+       → Early layers: "how spark affects torque"
+       → These are SHARED across engines
+    
+    3. Fine-tune later layers on TARGET engine data (50-200 points)
+       → Later layers: "specific torque level of this engine"
+       → These are ENGINE-SPECIFIC
+    4. Optionally: unfreeze and fine-tune ALL layers with very
+       small learning rate (1/10 of original)
+  
+  What to fine-tune:
+    ┌────────────────────┬────────────────────┬────────────────────┐
+    │ Layer Position     │ Learns              │ Transfer?          │
+    ├────────────────────┼────────────────────┼────────────────────┤
+    │ Early (input)      │ Basic features:     │ YES — same physics │
+    │                    │ RPM, load scales    │ → Keep frozen      │
+    ├────────────────────┼────────────────────┼────────────────────┤
+    │ Middle             │ Interactions:       │ PARTIAL — same     │
+    │                    │ spark × lambda      │ trends, different  │
+    │                    │ effect              │ magnitudes         │
+    │                    │                    │ → Fine-tune        │
+    ├────────────────────┼────────────────────┼────────────────────┤
+    │ Late (output)      │ Output levels:      │ NO — magnitude     │
+    │                    │ torque, NOx values  │ differs per engine │
+    │                    │                    │ → Retrain/adapt    │
+    └────────────────────┴────────────────────┴────────────────────┘
+  
+  Learning rates for fine-tuning:
+    Frozen layers: lr = 0 (no update)
+    Fine-tuning layers: lr = 1e-4 (lower than initial training)
+    New layers (if added): lr = 1e-3 (normal)</code></pre></div>
+
+<h3>Feature Extraction — When Target Data Is Very Limited</h3>
+
+<div class="code-block"><pre><code>  When target engine has &lt; 50 data points:
+    - Can't fine-tune (too few points, will overfit)
+    - Instead: use pre-trained model as FIXED feature extractor
+  
+  Method:
+    1. Take pre-trained source model
+    2. REMOVE the output layer
+    3. Use the penultimate layer activations as features
+    4. Train a SIMPLE model (linear regression, shallow RF)
+       on target data using extracted features
+  
+  Why this works:
+    The pre-trained network has learned useful representations:
+    - "high RPM + high load + retarded spark → hot exhaust"
+    - These representations are valid for ANY engine of similar type
+    - Simple model on top maps representations to engine-specific outputs
+  
+  Example — cross-engine NOx model:
+    Source: 2.0L engine, 2000 data points → pre-trained NN (6→64→32→1)
+    Target: 1.5L engine, 30 data points
+    
+    Step 1: Remove output layer → features: 32-dim vector
+    Step 2: Train Ridge regression on 30 target points with 32 features
+    Step 3: Evaluate → R² = 0.85 (vs. 0.45 for training from scratch)
+    
+    → Feature extraction enables NOx modeling with only 30 dyno points
+      instead of 500+ for a full DoE!</code></pre></div>
+
+<h3>Progressive Neural Networks</h3>
+
+<div class="code-block"><pre><code>  When transferring across significantly different engines
+  (e.g., naturally aspirated → turbocharged), fine-tuning may
+  cause catastrophic forgetting — the model "forgets" useful
+  source knowledge.
+  
+  Progressive networks maintain SEPARATE columns per task:
+  
+  Task 1 (NA engine)    Task 2 (Turbo engine)
+  ┌───────────┐         ┌───────────┐
+  │ Layer 3   │─────────│ Layer 3   │  (lateral connections)
+  ├───────────┤         ├───────────┤
+  │ Layer 2   │─────────│ Layer 2   │  (lateral connections)
+  ├───────────┤         ├───────────┤
+  │ Layer 1   │─────────│ Layer 1   │  (lateral connections)
+  ├───────────┤         ├───────────┤
+  │ Input     │         │ Input     │
+  └───────────┘         └───────────┘
+  
+  Task 1 column: FROZEN (never changes)
+  Task 2 column: NEW (learned from scratch)
+  Lateral connections: allow Task 2 to use Task 1's features
+  
+  Advantage: no catastrophic forgetting. Task 1 performance
+  remains perfect. Task 2 benefits from Task 1's features.
+  
+  Disadvantage: model size grows linearly with tasks.
+  → For 2-3 engine variants, this is practical (2-3× model size)
+  → Not suitable for 10+ variants</code></pre></div>
+
+<h2>101.3 Domain Adaptation — Handling Distribution Shift</h2>
+
+<h3>The Domain Shift Problem</h3>
+
+<div class="code-block"><pre><code>  A model trained in the lab (source domain) often fails
+  in production (target domain) because the data distributions
+  differ:
+  
+  Source domain (dyno):
+    - Stable ambient conditions (23°C, 1013 mbar)
+    - Controlled fuel quality (95 RON)
+    - New engine components (no aging)
+    - Professional driver operation
+  
+  Target domain (real world):
+    - Variable ambient (-20°C to 45°C, 700-1100 mbar)
+    - Variable fuel quality (87-100 RON)
+    - Aged components (catalyst degraded 20%)
+    - Various driver behaviors
+  
+  This distribution shift = P_source(x, y) ≠ P_target(x, y)
+  → Model accuracy drops from R² = 0.95 (dyno) to R² = 0.60 (field)</code></pre></div>
+
+<h3>Covariate Shift — Input Distribution Changes</h3>
+
+<div class="code-block"><pre><code>  Covariate shift: P_source(x) ≠ P_target(x) but P(y|x) is same.
+  → Engine physics is the same, but operating conditions differ.
+  
+  Detection:
+    Train a classifier to distinguish source vs. target data.
+    If classifier accuracy &gt; 80%: significant covariate shift.
+  
+  Importance weighting:
+    w(x) = P_target(x) / P_source(x)
+    
+    Weight training samples by w(x):
+    L = Σ w(x_i) × (y_i - ŷ_i)²
+    
+    High w(x): operating points rare in source but common in target
+      → These points get MORE attention during training
+    Low w(x): operating points already well-represented
+      → These points get less weight
+  
+  Practical calibration:
+    - Dyno data under-represents cold starts in winter
+    - w(cold_start) = 0.05 (rare on dyno) / 0.001 (estimate)
+    → w ≈ 50: cold start points get 50× weight during training
+    → Forces model to be accurate at cold conditions</code></pre></div>
+
+<h3>Adversarial Domain Adaptation</h3>
+
+<div class="code-block"><pre><code>  Learn feature representations that are DOMAIN-INVARIANT:
+  features that predict the output (NOx, torque) but CANNOT
+  distinguish which domain (dyno vs. field) the data came from.
+  
+  Architecture:
+  
+  ┌────────────────┐
+  │  Input (x)     │
+  └────────┬───────┘
+           ▼
+  ┌────────────────┐     ┌────────────────┐
+  │ Feature        │─────│ Domain         │
+  │ Extractor (G)  │     │ Classifier (D) │
+  └────────┬───────┘     └────────────────┘
+           │                   ▲
+           ▼                   │
+  ┌────────────────┐     ┌────┴─────┐
+  │ Label          │     │ Adversarial │
+  │ Predictor (P)  │     │ Loss (GRL)  │
+  └────────────────┘     └──────────┘
+  
+  Training:
+    1. G extracts features from input (shared)
+    2. P predicts output from features (regression loss)
+    3. D tries to classify source vs. target from features
+    4. Gradient reversal layer (GRL): training tries to make
+       D WORSE at domain classification
+    5. Result: features that predict output but are DOMAIN-AGNOSTIC
+  
+  Calibration benefit:
+    - Model trained on dyno data GENERALIZES to field conditions
+    - Features learned: "spark timing effect on torque" (domain-invariant)
+    - Features discarded: "ambient temperature effect on dyno reading" (domain-specific)
+    → 30-50% reduction in field vs. dyno performance gap</code></pre></div>
+
+<h3>CORAL (Correlation Alignment)</h3>
+
+<div class="code-block"><pre><code>  CORAL aligns the second-order statistics (covariance) of
+  source and target feature distributions.
+  
+  Method:
+    1. Compute covariance of source features: C_source
+    2. Compute covariance of target features: C_target
+    3. Transform source features to match target covariance:
+       X_source_aligned = X_source × C_source^{-½} × C_target^{½}
+    
+    The transformation is LINEAR — can be applied as a
+    pre-processing step or as a trainable layer.
+  
+  For calibration:
+    Source: dyno data at standard conditions
+    Target: field data at various altitudes
+    
+    CORAL aligns the covariance of RPM × load × spark × lambda
+    distribution between dyno and field.
+    
+    After alignment: a NOx model trained on aligned dyno data
+    performs similarly on field data.
+    
+  Advantages:
+    - Simple, fast, no adversarial training
+    - Closed-form solution (no iterative optimization)
+    - Works well when domain shift is primarily in feature covariance
+    - Not suitable for complex, nonlinear domain shifts</code></pre></div>
+
+<h2>101.4 Multi-Task Learning (MTL)</h2>
+
+<h3>Why Multi-Task?</h3>
+<p>In calibration, we rarely predict a single output — we simultaneously need NOx, BSFC, torque, peak pressure, and knock probability. These tasks are related (all depend on the same engine parameters) and learning them together often improves each individual task.</p>
+
+<div class="code-block"><pre><code>  Hard parameter sharing (most common):
+  
+  Input → [Shared layers] → Task A: NOx
+                          → Task B: BSFC
+                          → Task C: Torque
+  
+  Shared layers: learn common features (RPM, load effects)
+  Task-specific heads: one per output
+  
+  Advantages:
+    - Shared features learn richer representations (more data)
+    - Reduces overfitting per task (shared layers regularize)
+    - Single model for multiple outputs (smaller total size)
+  
+  Loss function:
+    L_total = Σ w_task × L_task
+    
+    w_task balances task importance:
+    w_NOx = 2.0 (emissions — high priority)
+    w_BSFC = 1.0 (fuel consumption — medium)
+    w_Torque = 0.5 (drivability — lower noise)
+    
+    Uncertainty weighting (automatic):
+    w_task = 1 / (2 × σ²_task)
+    σ²_task = learned task-specific noise parameter
+    → Tasks with high noise automatically get lower weight</code></pre></div>
+
+<h3>Soft Parameter Sharing</h3>
+
+<div class="code-block"><pre><code>  Unlike hard sharing (identical shared layers), soft sharing
+  gives each task its own network but regularizes them to
+  have SIMILAR parameters.
+  
+  L_total = Σ L_task + λ × Σ ‖θ_i - θ_j‖²
+  
+  λ = regularization strength
+  θ_i = parameters of task i's network
+  θ_j = parameters of task j's network
+  
+  When λ is large: parameters converge to similar values
+    → Equivalent to hard sharing
+  When λ is small: parameters can diverge
+    → Each task learns specialized features
+  
+  Calibration application:
+    - Same prediction task for different engine variants
+    - Each variant has its own network
+    - Regularization pulls them toward shared knowledge
+    - New variant: initialize from average of existing parameters
+    → Faster convergence for new engine programs</code></pre></div>
+
+<h2>101.5 Practical Transfer Learning Workflow for Calibration</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Scenario</th><th>Target Data</th><th>Recommended Method</th><th>Expected Dyno Savings</th></tr>
+<tr><td>Same engine family, different displacement</td><td>100-300 points</td><td>Fine-tune last 1-2 layers</td><td>60-70%</td></tr>
+<tr><td>Same family, different compression ratio</td><td>50-100 points</td><td>Fine-tune + low lr on all layers</td><td>70-80%</td></tr>
+<tr><td>Different engine type (NA → Turbo)</td><td>200-500 points</td><td>Progressive network or extensive fine-tune</td><td>30-50%</td></tr>
+<tr><td>Cross-fuel (gasoline → E85)</td><td>50-100 points</td><td>Fine-tune last layer (fuel effects)</td><td>60-70%</td></tr>
+<tr><td>Cross-platform (MG1 → MG1CP)</td><td>100-200 points</td><td>Feature extraction + simple model</td><td>50-70%</td></tr>
+<tr><td>Sim-to-real (GT-Power → engine)</td><td>30-100 points</td><td>Domain adaptation (adversarial or CORAL)</td><td>80-90%</td></tr>
+<tr><td>Production drift (aged engine)</td><td>10-50 points</td><td>Fine-tune with very low lr, early stopping</td><td>N/A (fleet data)</td></tr>
+</table></div>
+
+<h2>101.6 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Fine-tuning is the most practical transfer method</strong> — pre-train on source engine (1000+ points), freeze early layers (general features), fine-tune later layers (engine-specific) with 50-200 target points. Saves 60-80% dyno time for variant calibration.</li>
+<li><strong>Feature extraction works with &lt; 50 target points</strong> — use pre-trained model as fixed feature extractor, train a simple model on top. Enables NOx modeling for new variants with minimal dyno time.</li>
+<li><strong>Domain adaptation bridges lab-to-field gap</strong> — covariate shift (importance weighting), adversarial adaptation (domain-invariant features), and CORAL (covariance alignment) reduce the dyno-to-field performance degradation by 30-50%.</li>
+<li><strong>Multi-task learning improves all predictions simultaneously</strong> — shared layers learn common representations across NOx, BSFC, torque tasks. Hard sharing is simpler, soft sharing allows task-specific specialization.</li>
+<li><strong>Progressive networks prevent catastrophic forgetting</strong> — separate columns for each task with lateral connections. Useful when transferring between significantly different architectures (NA → Turbo) where fine-tuning would destroy source knowledge.</li>
+<li><strong>Sim-to-real transfer requires domain adaptation</strong> — GT-Power models are cheap but biased. Adversarial domain adaptation removes simulation-specific artifacts while preserving physics knowledge. Enables 80-90% dyno savings when starting from a validated simulation.</li>
+<li><strong>The transfer savings depend on engine similarity</strong> — same family + same fuel: 70-80% savings. Different platform + different fuel: 30-50% savings. Always assess similarity before committing to a transfer strategy.</li>
+<li><strong>Gradual fine-tuning handles production drift</strong> — as engines age (catalyst degradation, injector coking), periodically fine-tune the model with small batches of fleet data. Prevents accuracy degradation over the engine lifetime.</li>
+</ul>
+</div>
+</div>

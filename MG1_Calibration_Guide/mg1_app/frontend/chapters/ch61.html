@@ -1,0 +1,267 @@
+<div class="chapter" data-chapter="61">
+<h1 id="ch61" data-chapter="61" class="chapter-heading">61. Regulations &amp; Certification Standards</h1>
+
+<p>This chapter provides a comprehensive reference for the three major emission certification standards affecting MG1 calibration worldwide: <strong>ARAI BS6 (India)</strong>, <strong>Euro 6/7 (European Union)</strong>, and <strong>China 6 (People's Republic of China)</strong>. Understanding these regulatory frameworks is essential for calibrating MG1 ECUs for global vehicle programs. Each standard defines distinct emission limits, test cycles, OBD requirements, and type approval procedures that directly shape calibration targets and validation strategies.</p>
+
+<h2>61.1 Regulatory Overview &amp; Geographical Scope</h2>
+<div class="table-wrap"><table>
+<tr><th>Standard</th><th>Jurisdiction</th><th>Effective Date</th><th>Current Phase</th><th>Key Test Cycles</th><th>Fuel Specification</th></tr>
+<tr><td><strong>BS6 (Bharat Stage 6)</strong></td><td>India (entire country)</td><td>April 2020 (BS6 Phase 1)<br>April 2023 (BS6 Phase 2 / RDE)</td><td>BS6 Phase 2 (RDE + OBD II)</td><td>WLTC (modified), IDC (for OBD), Real Driving Emissions (RDE) from Phase 2</td><td>E10 (10% ethanol), BS6 10 ppm sulfur gasoline</td></tr>
+<tr><td><strong>Euro 6</strong></td><td>EU + EEA + UK + Switzerland</td><td>Sept 2014 (Euro 6b)<br>Sept 2017 (Euro 6c WLTC)<br>Sept 2019 (Euro 6d-TEMP)<br>Jan 2021 (Euro 6d)</td><td>Euro 6e (2024-2025 transitional)</td><td>WLTC, RDE (on-road from 6d-TEMP), RDE4 (winter + mountain)</td><td>E10 (EN 228), B7 diesel</td></tr>
+<tr><td><strong>Euro 7 (Euro 7)</strong></td><td>EU + EEA</td><td>Proposed Nov 2022; expected 2025-2027 (cars) / 2027-2029 (HDV)</td><td>Under legislative negotiation (as of 2025)</td><td>WLTC + extended RDE (incl. cold, altitude, high load), brake+tyre wear</td><td>Same as Euro 6, with E20 compatibility</td></tr>
+<tr><td><strong>China 6 (GB 18352.6)</strong></td><td>People's Republic of China</td><td>Jan 2020 (China 6a)<br>Jan 2023 (China 6b, nationwide)</td><td>China 6b fully enforced</td><td>WLTC (China adapted), RDE from China 6b, CLTC (China Light-duty Test Cycle) optional</td><td>E10 (GB 17930), 10 ppm sulfur</td></tr>
+</table></div>
+
+<h2>61.2 ARAI BS6 — India Bharat Stage 6</h2>
+<p>BS6 (Bharat Stage 6), administered by ARAI (Automotive Research Association of India) and the Ministry of Road Transport &amp; Highways, is based on Euro 6 with India-specific modifications for local driving conditions, fuel quality, and ambient temperature extremes. India skipped BS5 entirely, jumping from BS4 to BS6 in April 2020.</p>
+
+<h3>61.2.1 BS6 Emission Limits (Gasoline)</h3>
+<div class="table-wrap"><table>
+<tr><th>Pollutant</th><th>BS6 Phase 1 (2020)</th><th>BS6 Phase 2 (2023-)</th><th>Test Cycle</th></tr>
+<tr><td>CO (mg/km)</td><td>1000</td><td>1000</td><td>WLTC (modified)</td></tr>
+<tr><td>THC (mg/km)</td><td>100</td><td>100</td><td>WLTC</td></tr>
+<tr><td>NMHC (mg/km)</td><td>68</td><td>68</td><td>WLTC</td></tr>
+<tr><td>NOx (mg/km)</td><td>60</td><td>60</td><td>WLTC</td></tr>
+<tr><td>PM (mg/km) — GDI</td><td>4.5</td><td>4.5</td><td>WLTC</td></tr>
+<tr><td>PN (#/km) — GDI</td><td>6.0 &times; 10<sup>12</sup></td><td>6.0 &times; 10<sup>12</sup></td><td>WLTC</td></tr>
+<tr><td>RDE NOx (mg/km) — Phase 2 only</td><td>N/A</td><td>168 (CF=1.4 &times; 120 limit)</td><td>On-road RDE</td></tr>
+<tr><td>RDE PN (#/km) — Phase 2 only</td><td>N/A</td><td>1.2 &times; 10<sup>13</sup> (CF=2.0)</td><td>On-road RDE</td></tr>
+</table></div>
+<p><strong>Key BS6 Differences from Euro 6:</strong></p>
+<ul>
+<li><strong>Test fuel:</strong> Indian market fuel has higher sulfur content (10 ppm max vs. 10 ppm EU, but actual variability greater). Ethanol blending (E10) mandatory from 2020, with E20 target by 2025.</li>
+<li><strong>Ambient temperature:</strong> Type approval at 35 &deg;C (vs 25 &deg;C in EU). RDE valid from 5-45 &deg;C (wider than EU's 0-35 &deg;C).</li>
+<li><strong>Altitude:</strong> No altitude correction for BS6 — limits apply at all altitudes up to 1000 m. RDE valid up to 1600 m.</li>
+<li><strong>OBD:</strong> BS6 OBD (based on Euro 6 OBD) with additional monitors for India-specific components. MIL illumination on second driving cycle for most faults.</li>
+<li><strong>Durability:</strong> 160,000 km / 10 years for emissions compliance (same as Euro 6).</li>
+<li><strong>In-service conformity (ISC):</strong> Required from Phase 2 — manufacturer must test in-use vehicles up to 5 years / 100,000 km.</li>
+<li><strong>RDE test route:</strong> India-specific RDE route requirements — urban share 34%, rural 33%, motorway 33%. Route must include stops, traffic, gradients typical of Indian cities.</li>
+</ul>
+
+<h3>61.2.2 BS6 Type Approval Process</h3>
+<ol>
+<li><strong>Technical Service Application:</strong> Manufacturer submits vehicle/engine documentation, ECU calibration data, OBD strategy description, and durability plan to ARAI or ICAT (approval agencies).</li>
+<li><strong>Tailpipe Emission Test:</strong> WLTC at 35 &deg;C on chassis dyno. CVS sampling with modal analysis for CO, CO2, THC, NMHC, NOx, PM, PN.</li>
+<li><strong>Evaporative Emission Test:</strong> SHED test (sealed housing for evaporative determination) at 35 &deg;C. Fuel system integrity, permeation, and diurnal breathing loss.</li>
+<li><strong>OBD Demonstration:</strong> Demonstrate all OBD monitors (catalyst, misfire, oxygen sensor, EGR, VVT, fuel system, comprehensive components) operate and set DTCs as specified. MIL illumination timing verification.</li>
+<li><strong>RDE Test (Phase 2):</strong> On-road PEMS test with urban/rural/motorway split. NOx and PN measured by PEMS. CF applied (1.4 for NOx, 2.0 for PN).</li>
+<li><strong>Durability Test:</strong> 160,000 km endurance on test track or dyno with periodic emission measurements at 0, 40k, 80k, 120k, 160k km. Deterioration factors applied.</li>
+<li><strong>COP (Conformity of Production):</strong> Annual production verification — 3 random vehicles tested for emissions compliance.</li>
+<li><strong>Certificate Issuance:</strong> ARAI/ICAT issues Type Approval Certificate. Valid for 5 years, renewable.</li>
+</ol>
+
+<h3>61.2.3 BS6 OBD Requirements</h3>
+<div class="table-wrap"><table>
+<tr><th>Monitor</th><th>BS6 OBD Threshold</th><th>Monitoring Condition</th><th>MIL Activation</th></tr>
+<tr><td>Catalyst monitoring</td><td>NMHC conversion efficiency &lt; 50%</td><td>Enable after 2 cold starts; engine &gt; 1500 RPM, load &gt; 2 bar</td><td>2nd driving cycle</td></tr>
+<tr><td>Misfire detection</td><td>&gt; 2% misfire rate (300 RPM window)</td><td>All operating conditions except fuel shut-off</td><td>Immediate (flashing MIL for catalyst damage risk)</td></tr>
+<tr><td>Oxygen sensor monitoring</td><td>Response time &gt; 150 ms or signal stuck</td><td>Closed-loop operation</td><td>2nd driving cycle</td></tr>
+<tr><td>EGR system</td><td>Flow deviation &gt; 30% from commanded</td><td>EGR active zone (load &gt; 3 bar BMEP)</td><td>2nd driving cycle</td></tr>
+<tr><td>Fuel system</td><td>Fuel trim deviation &gt; 30% (combined STFT+LTFT)</td><td>Closed-loop operation</td><td>2nd driving cycle</td></tr>
+<tr><td>VVT system</td><td>Cam position deviation &gt; 10 &deg;CA from target</td><td>VVT active zone</td><td>2nd driving cycle</td></tr>
+<tr><td>Comprehensive components</td><td>All ECU-controlled actuators with emissions impact</td><td>Electrical plausibility checks</td><td>1st or 2nd driving cycle</td></tr>
+</table></div>
+
+<h2>61.3 Euro 6 &amp; Euro 7 — European Union Standards</h2>
+<p>Euro 6 has governed European light-duty vehicle emissions since 2014, evolving through multiple sub-phases (6b, 6c, 6d-TEMP, 6d, 6e) that progressively tightened limits, introduced WLTC, added RDE, and increased OBD stringency. Euro 7 represents the most ambitious overhaul, extending regulation to brake and tyre particles, battery durability, and real-world emissions across a wider operating range.</p>
+
+<h3>61.3.1 Euro 6 Emission Limits (Gasoline, WLTC)</h3>
+<div class="table-wrap"><table>
+<tr><th>Pollutant</th><th>Euro 6b (2014)</th><th>Euro 6c (2017)</th><th>Euro 6d (2021)</th><th>Test Cycle</th></tr>
+<tr><td>CO (mg/km)</td><td>1000</td><td>1000</td><td>1000</td><td>NEDC / WLTC</td></tr>
+<tr><td>THC (mg/km)</td><td>100</td><td>100</td><td>100</td><td>NEDC / WLTC</td></tr>
+<tr><td>NMHC (mg/km)</td><td>68</td><td>68</td><td>68</td><td>WLTC</td></tr>
+<tr><td>NOx (mg/km)</td><td>60</td><td>60</td><td>60</td><td>WLTC</td></tr>
+<tr><td>PM (mg/km) — GDI</td><td>5.0 (6b), 4.5 (6c)</td><td>4.5</td><td>4.5</td><td>WLTC</td></tr>
+<tr><td>PN (#/km) — GDI</td><td>6.0 &times; 10<sup>12</sup></td><td>6.0 &times; 10<sup>12</sup></td><td>6.0 &times; 10<sup>12</sup></td><td>WLTC</td></tr>
+<tr><td>RDE NOx (mg/km) — on-road</td><td>N/A</td><td>N/A</td><td>84 (CF=1.4 &times; 60)</td><td>On-road RDE</td></tr>
+<tr><td>RDE PN (#/km) — on-road</td><td>N/A</td><td>N/A</td><td>9.0 &times; 10<sup>11</sup> (CF=1.5)</td><td>On-road RDE</td></tr>
+</table></div>
+
+<h3>61.3.2 Euro 6 RDE Regulation</h3>
+<p>RDE (Real Driving Emissions) testing is mandatory from Euro 6d-TEMP. The regulation uses Portable Emissions Measurement Systems (PEMS) to measure NOx and PN during on-road driving. Key requirements:</p>
+<ul>
+<li><strong>Route composition:</strong> Urban (29-44% of distance, speed &le; 60 km/h), Rural (23-43%, 60-90 km/h), Motorway (23-43%, &gt; 90 km/h). Total duration 90-120 minutes.</li>
+<li><strong>Altitude:</strong> RDE valid from 0-700 m (normal), 700-1300 m (extended). Up to 1300 m with correction.</li>
+<li><strong>Temperature:</strong> Moderate: 0-35 &deg;C. Extended: &minus;7 to 0 &deg;C and 35-40 &deg;C. Full validity only in moderate window.</li>
+<li><strong>Conformity Factor (CF):</strong> Applied to account for PEMS measurement uncertainty. Euro 6d: CF = 1.4 for NOx (effective limit = 1.4 &times; 60 = 84 mg/km), CF = 1.5 for PN (effective limit = 1.5 &times; 6.0e11 = 9.0e11 &num;/km).</li>
+<li><strong>Power-to-speed ratio:</strong> Extended RDE includes "RDE4" (January 2023+) adding winter conditions (&minus;7 to 0 &deg;C) and mountain driving (up to 1300 m altitude).</li>
+<li><strong>Data evaluation:</strong> Moving Average Window (MAW) method using CO2-based window classification. Windows with power &lt; 0% (negative power) excluded. Windows weighted by CO2 mass.</li>
+<li><strong>Forbidden zones:</strong> NotAR (not-to-exceed) zones: idling &gt; 90 s excluded. Cold start period (first 5 min or 3 km cold distance) excluded from RDE evaluation.</li>
+</ul>
+
+<h3>61.3.3 Euro 7 Proposed Requirements</h3>
+<p>Euro 7 (proposed November 2022 by European Commission) introduces the most significant regulatory changes for gasoline calibration:</p>
+<ul>
+<li><strong>Same tailpipe limits</strong> for Euro 6 and Euro 7 (NOx=60 mg/km, CO=1000 mg/km, PN=6e11/km &ndash; tightened from 6e12). No new tailpipe limits per se, but limits apply to <strong>all driving conditions</strong> including cold start, altitude, high load, and hot ambient.</li>
+<li><strong>Extended RDE:</strong> NOx and PN limits apply over the full RDE range: temperature &minus;10 to 40 &deg;C (vs 0-35 in Euro 6), altitude 0-1600 m. No extended/conformity zones &mdash; single limit everywhere.</li>
+<li><strong>Cold start emissions:</strong> Separate sub-limit for the first 5 km. Tailpipe limits must be met from engine start (no more "first 5 min excluded" window).</li>
+<li><strong>Durability:</strong> 200,000 km / 10 years for light-duty vehicles (vs 160,000 / 10 years in Euro 6).</li>
+<li><strong>Brake particle emissions:</strong> Brake wear PM &le; 3 mg/km (from 2027).</li>
+<li><strong>Tyre abrasion:</strong> Tyre wear limits (g/km) based on UN R117+, with minimum abrasion rate classification.</li>
+<li><strong>Battery durability:</strong> Traction battery minimum performance retention over vehicle lifetime.</li>
+<li><strong>In-service conformity (ISC):</strong> Extended to 10 years / 200,000 km. Periodic testing of in-use vehicles by manufacturers.</li>
+<li><strong>On-board monitoring (OBM):</strong> Real-time monitoring of emissions using virtual sensors and ECU models. If OBM detects emission exceedance &gt; 25% of limit, vehicle must trigger driver warning and induce limp mode. OBM replaces traditional OBD for some monitors.</li>
+<li><strong>E20 fuel compatibility:</strong> All gasoline vehicles must operate correctly on E20 (20% ethanol).</li>
+<li><strong>Software requirements:</strong> Anti-tampering protection for ECU calibrations. Software update rules per UN R156.</li>
+</ul>
+
+<h3>61.3.4 Euro 6 OBD Requirements</h3>
+<div class="table-wrap"><table>
+<tr><th>Monitor</th><th>Euro 6 OBD Threshold</th><th>Monitoring Condition</th><th>MIL Activation</th></tr>
+<tr><td>Catalyst monitoring</td><td>NMHC conversion &lt; 50% after 2 drive cycles</td><td>Load &gt; 2 bar BMEP, coolant &gt; 70 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>Misfire detection</td><td>&gt; 2% misfire (catalyst damage risk threshold)</td><td>All speeds/loads (except fuel cut)</td><td>Immediate if &gt; 15% misfire; 2nd cycle if &gt; 2%</td></tr>
+<tr><td>Oxygen sensor</td><td>Response time &gt; 120 ms (aged sensor), signal plausibility</td><td>Closed-loop stable operation</td><td>2nd driving cycle</td></tr>
+<tr><td>Fuel system</td><td>Fuel trim deviation &gt; 35% (total)</td><td>Closed-loop, coolant &gt; 70 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>EGR system</td><td>Flow rate deviation &gt; 35% or no flow detected</td><td>EGR opening &gt; 20%</td><td>2nd driving cycle</td></tr>
+<tr><td>VVT system</td><td>Cam position deviation &gt; 10 &deg;CA from target</td><td>VVT active, oil temp &gt; 30 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>GPF monitoring</td><td>&Delta;P sensor rationality; soot load model plausibility</td><td>GPF regeneration active or flow &gt; threshold</td><td>2nd driving cycle</td></tr>
+<tr><td>Comprehensive components</td><td>All ECU inputs/outputs with emissions or safety impact</td><td>Continuous</td><td>1st or 2nd cycle</td></tr>
+</table></div>
+
+<h2>61.4 China 6 (GB 18352.6) — People's Republic of China</h2>
+<p>China 6 (also referred to as CN6 or China VI) is based on Euro 6 but with significant adaptations for Chinese driving conditions, fuel quality, and air quality targets. China 6 applies nationwide from January 2023 (6b) with no phase-in for light-duty gasoline vehicles. China 6a (2020-2023) was a transitional phase; 6b is the full standard.</p>
+
+<h3>61.4.1 China 6 Emission Limits (Gasoline, WLTC)</h3>
+<div class="table-wrap"><table>
+<tr><th>Pollutant</th><th>China 6a (2020)</th><th>China 6b (2023)</th><th>Test Cycle</th></tr>
+<tr><td>CO (mg/km)</td><td>700</td><td>500</td><td>WLTC (China-adapted)</td></tr>
+<tr><td>THC (mg/km)</td><td>100</td><td>50</td><td>WLTC</td></tr>
+<tr><td>NMHC (mg/km)</td><td>68</td><td>35</td><td>WLTC</td></tr>
+<tr><td>NOx (mg/km)</td><td>60</td><td>35</td><td>WLTC</td></tr>
+<tr><td>PM (mg/km) — GDI</td><td>4.5</td><td>3.0</td><td>WLTC</td></tr>
+<tr><td>PN (#/km) — GDI</td><td>6.0 &times; 10<sup>12</sup></td><td>6.0 &times; 10<sup>11</sup></td><td>WLTC</td></tr>
+<tr><td>RDE NOx (mg/km)</td><td>N/A</td><td>48 (CF=1.4 &times; 35)</td><td>On-road RDE (China)</td></tr>
+<tr><td>RDE PN (#/km)</td><td>N/A</td><td>1.2 &times; 10<sup>12</sup> (CF=2.0)</td><td>On-road RDE (China)</td></tr>
+</table></div>
+<p><strong>China 6b limits are significantly tighter than Euro 6d:</strong> CO 500 vs 1000 mg/km, NOx 35 vs 60 mg/km, NMHC 35 vs 68 mg/km, PN 6e11 vs 6e12 /km. This makes China 6b the most stringent gasoline emission standard in the world as of 2025.</p>
+
+<h3>61.4.2 China 6 RDE Requirements</h3>
+<ul>
+<li><strong>Route:</strong> Urban (&le; 60 km/h, 25-45% of distance), Rural (60-90 km/h, 25-45%), Motorway (&gt; 90 km/h, 25-45%). Total &ge; 90 min, at least 48 km distance.</li>
+<li><strong>Temperature:</strong> Moderate 0-35 &deg;C; extended &minus;7 to 0 &deg;C and 35-45 &deg;C. China-specific extended temperature window up to 45 &deg;C (vs 40 &deg;C in EU).</li>
+<li><strong>Altitude:</strong> Moderate 0-700 m; extended 700-1300 m. China-specific allowance up to 1600 m for certain regions (Tibetan plateau).</li>
+<li><strong>Pollutant weighting:</strong> China uses both <strong>MAW method</strong> (similar to EU) and <strong>standardized RDE window method</strong> with China-specific CO2 reference curves derived from WLTC.</li>
+<li><strong>Cold start exclusion:</strong> First 5 min / 3 km excluded (as in Euro 6).</li>
+<li><strong>Conformity Factors:</strong> NOx CF = 1.4, PN CF = 2.0 (less stringent than EU's PN CF=1.5). However, the base limits are lower, so the effective RDE limits are tighter overall.</li>
+</ul>
+
+<h3>61.4.3 China 6 OBD Requirements</h3>
+<div class="table-wrap"><table>
+<tr><th>Monitor</th><th>China 6 OBD Threshold</th><th>Monitoring Condition</th><th>MIL Activation</th></tr>
+<tr><td>Catalyst monitoring</td><td>NMHC conversion &lt; 50%</td><td>Load &gt; 3 bar BMEP, coolant &gt; 75 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>Misfire detection</td><td>&gt; 1.5% misfire rate (stricter than EU's 2%)</td><td>All conditions except fuel cut</td><td>Immediate at &gt; 10% &mdash; flashing MIL</td></tr>
+<tr><td>Oxygen sensor</td><td>Response time &gt; 100 ms (stricter than EU's 120 ms)</td><td>Closed-loop, coolant &gt; 70 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>Fuel system</td><td>Fuel trim deviation &gt; 30%</td><td>Closed-loop, coolant &gt; 70 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>EGR system</td><td>Flow rate deviation &gt; 25% or no flow</td><td>EGR active zone</td><td>2nd driving cycle</td></tr>
+<tr><td>VVT system</td><td>Cam position deviation &gt; 8 &deg;CA from target</td><td>VVT active, oil temp &gt; 25 &deg;C</td><td>2nd driving cycle</td></tr>
+<tr><td>GPF monitoring</td><td>&Delta;P sensor; soot load model; regeneration effectiveness</td><td>Flow conditions met</td><td>2nd driving cycle</td></tr>
+<tr><td>Comprehensive components</td><td>All ECU-controlled emissions-related components</td><td>Continuous</td><td>1st or 2nd cycle</td></tr>
+</table></div>
+<p><strong>China 6 OBD differences vs Euro 6:</strong> Lower misfire threshold (1.5% vs 2%), stricter oxygen sensor response time (100 ms vs 120 ms), more stringent fuel trim threshold (30% vs 35%), and lower VVT deviation tolerance (8 &deg;CA vs 10 &deg;CA). These tighter thresholds directly impact calibration: misfire calibration must be more accurate, lambda sensor diagnosis must detect degradation earlier, and VVT target tracking must be more precise.</p>
+
+<h2>61.5 Comparison Matrix: BS6 vs Euro 6/7 vs China 6</h2>
+<div class="table-wrap"><table>
+<tr><th>Parameter</th><th>ARAI BS6 Phase 2</th><th>Euro 6d</th><th>Euro 7 (Proposed)</th><th>China 6b</th></tr>
+<tr><td>CO (mg/km)</td><td>1000</td><td>1000</td><td>1000</td><td>500</td></tr>
+<tr><td>NOx (mg/km)</td><td>60</td><td>60</td><td>60</td><td>35</td></tr>
+<tr><td>NMHC (mg/km)</td><td>68</td><td>68</td><td>68</td><td>35</td></tr>
+<tr><td>PN (#/km) GDI</td><td>6e12</td><td>6e12</td><td>6e11 (tightened)</td><td>6e11</td></tr>
+<tr><td>PM (mg/km) GDI</td><td>4.5</td><td>4.5</td><td>TBD</td><td>3.0</td></tr>
+<tr><td>Test temperature</td><td>35 &deg;C</td><td>25 &deg;C</td><td>25 &deg;C (cold sub-limit)</td><td>25 &deg;C</td></tr>
+<tr><td>RDE temperature range</td><td>5 &ndash; 45 &deg;C</td><td>0 &ndash; 35 &deg;C</td><td>&minus;10 &ndash; 40 &deg;C</td><td>0 &ndash; 45 &deg;C</td></tr>
+<tr><td>RDE altitude range</td><td>0 &ndash; 1600 m</td><td>0 &ndash; 1300 m</td><td>0 &ndash; 1600 m</td><td>0 &ndash; 1600 m</td></tr>
+<tr><td>RDE NOx CF</td><td>1.4</td><td>1.4</td><td>1.0 (no CF)</td><td>1.4</td></tr>
+<tr><td>RDE PN CF</td><td>2.0</td><td>1.5</td><td>1.0 (no CF)</td><td>2.0</td></tr>
+<tr><td>RDE cold start exclusion</td><td>5 min / 3 km</td><td>5 min / 3 km</td><td>None</td><td>5 min / 3 km</td></tr>
+<tr><td>Durability (km / years)</td><td>160k / 10</td><td>160k / 10</td><td>200k / 10</td><td>160k / 10</td></tr>
+<tr><td>OBD misfire threshold</td><td>2%</td><td>2%</td><td>OBM replaces</td><td>1.5%</td></tr>
+<tr><td>OBD lambda sensor response</td><td>150 ms</td><td>120 ms</td><td>OBM replaces</td><td>100 ms</td></tr>
+<tr><td>Fuel specification</td><td>E10, 10 ppm S</td><td>E10, 10 ppm S</td><td>E20 compatible</td><td>E10, 10 ppm S</td></tr>
+<tr><td>Brake particle limits</td><td>No</td><td>No</td><td>Yes (&le; 3 mg/km)</td><td>No</td></tr>
+<tr><td>Tyre abrasion limits</td><td>No</td><td>No</td><td>Yes</td><td>No</td></tr>
+<tr><td>EV battery durability</td><td>No</td><td>No</td><td>Yes</td><td>No</td></tr>
+<tr><td>Anti-tampering / SW updates</td><td>UN R156 type approval</td><td>UN R156 type approval</td><td>Enhanced (UN R156+SUMS)</td><td>GB requirements</td></tr>
+</table></div>
+
+<h2>61.6 Type Approval &amp; Certification Workflow Comparison</h2>
+<div class="table-wrap"><table>
+<tr><th>Step</th><th>BS6 (India)</th><th>Euro 6/7 (EU)</th><th>China 6 (China)</th></tr>
+<tr><td>Approval authority</td><td>ARAI, ICAT</td><td>Type Approval Authority per member state (e.g., KBA, VCA, UTAC)</td><td>MIIT, MEE, VECC (vehicle emission control center)</td></tr>
+<tr><td>Application documentation</td><td>Technical dossier + calibration data + OBD strategy description + durability plan</td><td>Information document per EU Directive 2007/46/EC + SUMS (software update management system) from 2022</td><td>Technical specification + calibration declaration + OBD document + in-use monitoring plan</td></tr>
+<tr><td>Tailpipe test cycle</td><td>WLTC (modified for India) at 35 &deg;C</td><td>WLTC at 25 &deg;C</td><td>WLTC (China adapted) at 25 &deg;C</td></tr>
+<tr><td>RDE test</td><td>Phase 2 only; PEMS on-road</td><td>Mandatory from Euro 6d-TEMP; PEMS</td><td>Mandatory from China 6b; PEMS</td></tr>
+<tr><td>Evaporative emissions</td><td>SHED at 35 &deg;C</td><td>SHED at 25 &deg;C</td><td>SHED at 25 &deg;C (China-specific fuel)</td></tr>
+<tr><td>OBD demonstration</td><td>Demonstrate all monitors; show MIL timing</td><td>OBD demonstration per EU Regulation 2021/392</td><td>OBD demonstration per GB 18352.6 Annex F</td></tr>
+<tr><td>Durability demonstration</td><td>160k km endurance test</td><td>160k km endurance test (200k for Euro 7)</td><td>160k km endurance test</td></tr>
+<tr><td>COP (Conformity of Production)</td><td>Annual audit; 3 vehicles tested</td><td>Annual audit; production sample testing</td><td>Annual audit; production sample testing</td></tr>
+<tr><td>ISC (In-Service Conformity)</td><td>Phase 2: up to 5 yrs / 100k km</td><td>Up to 5 yrs / 100k km (Euro 7: 10 yrs / 200k km)</td><td>Up to 6 yrs / 120k km</td></tr>
+<tr><td>Certificate validity</td><td>5 years, renewable</td><td>Unlimited with annual COP pass</td><td>6 years, renewable</td></tr>
+</table></div>
+
+<h2>61.7 OBD Regulation Comparison: Calibration Impact</h2>
+<p>The following differences in OBD thresholds directly affect MG1 calibration parameters and monitor calibration strategies:</p>
+
+<h3>61.7.1 Misfire Detection Thresholds</h3>
+<ul>
+<li><strong>Euro 6:</strong> 2% misfire rate over 200 RPM window. MIL on 2nd cycle. Flashing MIL (immediate) at &gt; 8% for catalyst damage risk.</li>
+<li><strong>China 6b:</strong> 1.5% misfire rate (stricter). MIL on 1st cycle at &gt; 5%. Requires finer KFKR_DOGS (misfire detection thresholds) calibration and more robust crankshaft speed pattern recognition.</li>
+<li><strong>BS6:</strong> Same as Euro 6 (2% threshold), but RDE includes high temperature/humidity conditions that increase misfire risk, requiring calibration margin.</li>
+<li><strong>Calibration impact:</strong> China 6b requires KFMIS_THR (misfire threshold) calibration 25% more sensitive than Euro 6. The KFMIS_DOGS (misfire detection strategy) must use narrower speed windows and lower threshold multipliers to detect 1.5% misfire without false positives. <span class="cal-note"><strong>Market-specific OBD thresholds:</strong> China 6b thresholds are 15-25% tighter than Euro 6 across misfire (1.5% vs 2%), lambda response (100ms vs 120ms), and VVT deviation (8CA vs 10CA). Use variant coding to load correct thresholds per market — a single calibration will not pass all three certification regimes</span></li>
+</ul>
+
+<h3>61.7.2 Oxygen Sensor Monitoring</h3>
+<ul>
+<li><strong>Euro 6:</strong> Response time &gt; 120 ms triggers DTC. Normal sensor response ~50-80 ms.</li>
+<li><strong>China 6b:</strong> Response time &gt; 100 ms triggers DTC. Requires KFLAM_RESP_THR (response time threshold) set 20% lower than Euro 6.</li>
+<li><strong>BS6:</strong> Response time &gt; 150 ms (more lenient due to fuel quality variability).</li>
+<li><strong>Calibration impact:</strong> China 6b oxygen sensor diagnosis requires earlier detection of sensor aging. Calibrator must set KFLAM_RESP_THR to 90 ms (with margin). Sensor heater strategy KFLAM_HTR must maintain sensor temperature within &plusmn;10 &deg;C for accurate response time measurement.</li>
+</ul>
+
+<h3>61.7.3 Fuel Trim Monitoring</h3>
+<ul>
+<li><strong>Euro 6:</strong> Trigger at combined fuel trim (STFT + LTFT) &gt; 35%.</li>
+<li><strong>China 6b / BS6:</strong> Trigger at combined trim &gt; 30%.</li>
+<li><strong>Calibration impact:</strong> Tighter fuel trim limits require more accurate MAF/HFM sensor linearization (KFH_AFM) and injector characterization (KFINJ_CHAR). KFFUEL_TRIM_LIMIT must be reduced from 35% to 30% for China/BS6 applications. Wall film model accuracy becomes more critical to prevent transient fuel trim excursions.</li>
+</ul>
+
+<h3>61.7.4 VVT Monitoring</h3>
+<ul>
+<li><strong>Euro 6:</strong> Cam position deviation &gt; 10 &deg;CA from target = DTC.</li>
+<li><strong>China 6b:</strong> Deviation &gt; 8 &deg;CA = DTC.</li>
+<li><strong>Calibration impact:</strong> China 6b VVT control must maintain tighter position tracking. KFVVT_PID gains (KFP_CAM, KFI_CAM) must be re-optimized for reduced steady-state error. KFVVT_MON_THR reduced from 10 &deg;CA to 8 &deg;CA. Oil pressure model calibration (ch43) must ensure sufficient phaser authority across temperature range.</li>
+</ul>
+
+<h2>61.8 Calibration Strategy by Market</h2>
+<div class="table-wrap"><table>
+<tr><th>Calibration Domain</th><th>BS6 (India)</th><th>Euro 6/7 (EU)</th><th>China 6 (PRC)</th></tr>
+<tr><td><strong>Lambda target (LAMBAS)</strong></td><td>BS6: lambda 0.85-1.05 (wider range due to fuel quality). RDE requires enrichment at high load for EGT control.</td><td>Euro 6: lambda 0.90-1.05. Stoichiometric dominant. Enrichment only for component protection.</td><td>China 6b: lambda 0.92-1.03 (narrower). Leaner targets for NOx reduction. Enrichment limited due to strict NOx.</td></tr>
+<tr><td><strong>Ignition timing (KFZWOP)</strong></td><td>MBT + knock margin. Higher ethanol tolerance (E10-E20). Retard for EGT at high load.</td><td>MBT with knock adaptation. Lower octane sensitivity. Retard for catalyst heating.</td><td>MBT with very tight knock margin. KFKR_AMP threshold calibrated for higher sensitivity.</td></tr>
+<tr><td><strong>EGR calibration</strong></td><td>EGR rate 0-15% (high temperature reduces EGR effectiveness). LP-EGR preferred for NOx.</td><td>EGR rate 5-20%. HP + LP EGR coordinated. Euro 7 expands EGR operating range.</td><td>Aggressive EGR up to 20% for NOx compliance. EGR cooler must be oversized for 45 &deg;C ambient.</td></tr>
+<tr><td><strong>Catalyst heating</strong></td><td>Retard + SAI for light-off. Longer heating phase due to 35 &deg;C test temp (cooler than 25 &deg;C baseline).</td><td>Standard catalyst heating. Euro 7 requires light-off &lt; 3 km (challenging for cold starts).</td><td>Fast light-off critical. Retard up to 15 &deg;CA after TDC. SAI mandatory for GDI models. Post-cat lambda control precise.</td></tr>
+<tr><td><strong>GPF regeneration</strong></td><td>GPF regen at soot load up to 8 g/L. Passive regen during high load.</td><td>GPF regen at 4-6 g/L. Active regen via enrichment + retard.</td><td>GPF mandatory for all GDI. Regeneration at 5 g/L. Low-ash oil required.</td></tr>
+<tr><td><strong>RDE compliance margin</strong></td><td>15-25% margin below limit for RDE. Altitude effect important (Indian plateau).</td><td>10-20% margin. Winter RDE (-7 &deg;C) requires cold calibration robustness.</td><td>20-30% margin needed (tightest limits). Temperature and altitude effects critical.</td></tr>
+<tr><td><strong>OBD monitor calibration</strong></td><td>Moderate thresholds. Focus on misfire and catalyst monitoring. Fuel trim wider due to fuel variability.</td><td>Standard thresholds. Euro 7 OBM replaces OBD monitors — model-based emission monitoring.</td><td>Tightest thresholds. Misfire 1.5%, lambda 100 ms, VVT 8 &deg;CA. All monitor thresholds 15-25% tighter.</td></tr>
+</table></div>
+
+<h2>61.9 Cross-Market Certification Checklist for MG1 Programs</h2>
+<p>When calibrating an MG1 ECU for multiple markets, the following activities ensure regulatory compliance across BS6, Euro 6/7, and China 6:</p>
+<ol>
+<li><strong>Market-specific parameter sets:</strong> MG1 variant coding (KFPROG_VAR) must select correct calibration dataset per market. Separate KFLAM_LAMBAS, KFZWOP, KFCAM_IN/EX, KFEGR_RATE maps for each market.</li>
+<li><strong>RDE calibration package:</strong> Common RDE strategy (enrichment rate, catalyst protection, lambda control) must be validated for all three RDE regimes. The widest temperature/altitude range (BS6: &minus;7 to 45 &deg;C, 0-1600 m) drives the calibration envelope.</li>
+<li><strong>OBD monitor calibration per market:</strong> Separate KFMIS_THR, KFLAM_RESP_THR, KFVVT_MON_THR per market. Use variant coding to load correct thresholds. Test each monitor against the most stringent market standard.</li>
+<li><strong>Durability demonstration:</strong> Common 160,000 km endurance test covers BS6 and China 6. Euro 7 requires 200,000 km — plan additional endurance if Euro 7 is targeted.</li>
+<li><strong>Software update compliance:</strong> UN R156 (EU) and GB requirements (China) mandate secure software update management (SUMS, SUMS-CN). MG1 flash access via UDS must support signed calibration updates with rollback protection.</li>
+<li><strong>Fuel quality adaptation:</strong> BS6 requires robustness to fuel sulfur variability (0-50 ppm actual). China 6 fuel is more consistent (10 ppm). E20 compatibility required for Euro 7 — MG1 ethanol detection (ch54) must cover E20 range.</li>
+<li><strong>Documentation:</strong> Each market requires a specific calibration declaration document listing all emissions-related calibration parameters, their values, and the justification for each. Maintain a common calibration reference document (Ch16) with market-specific annotations.</li>
+</ol>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>China 6b is the world's strictest gasoline standard:</strong> CO 500 mg/km, NOx 35 mg/km, PN 6e11/km — roughly half the Euro 6 limits. Plan calibration margin accordingly: 20-30% below limits is recommended for China programs.</li>
+<li><strong>RDE temperature/altitude range varies by market:</strong> BS6 covers 5-45C and 0-1600m — the widest envelope. Euro 7 eliminates cold-start exclusion. Calibrate for the combined worst case across all target markets, not just the home market.</li>
+<li><strong>OBD thresholds differ significantly between markets:</strong> China 6b misfire threshold (1.5%) is 25% tighter than Euro 6 (2%). Lambda response threshold (100ms) is 17% tighter. Use variant coding (KFPROG_VAR) to load market-specific monitor thresholds — do not use a single global calibration.</li>
+<li><strong>Euro 7 introduces OBM and eliminates RDE conformity factors:</strong> On-board monitoring using virtual sensors means the ECU must detect its own emission exceedance. If your MG1 program targets Euro 7, begin OBM development early — it requires a fundamentally different approach than traditional OBD.</li>
+</ul></div>
+<div class="note-box"><strong>REGULATORY NOTE:</strong> The regulatory landscape is continuously evolving. Euro 7 remains under legislative negotiation as of 2025 — the proposed limits and CF values may change. China 7 is under study (expected 2028+). BS6 may see further tightening in Phase 3. Always consult the latest regulatory text for the target jurisdiction before finalizing calibration.</div>
+<div class="note-box"><strong>RELATED CHAPTERS:</strong> <a href="ch13.html">Ch13 OBD &amp; Diagnostic Systems</a> | <a href="ch19.html">Ch19 Emissions &amp; RDE Calibration</a> | <a href="ch27.html">Ch27 Diagnostic Calibration</a> | <a href="ch30.html">Ch30 ISO 26262 Safety</a> | <a href="ch32.html">Ch32 GPF Calibration</a> | <a href="ch33.html">Ch33 Catalyst Calibration</a> | <a href="ch35.html">Ch35 EGR System</a> | <a href="ch36.html">Ch36 SCR &amp; NOx</a> | <a href="ch54.html">Ch54 Ethanol &amp; Flex-Fuel</a> | <a href="ch58.html">Ch58 Dyno Setup</a> | <a href="ch59.html">Ch59 Dyno Procedures</a> | <a href="ch60.html">Ch60 Test Matrix</a></div>
+</div>

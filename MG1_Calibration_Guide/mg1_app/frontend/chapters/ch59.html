@@ -1,0 +1,89 @@
+<div class="chapter" data-chapter="59">
+<h1 id="ch59" data-chapter="59" class="chapter-heading">59. Dyno Test Bed: Calibration Procedures &amp; Operations</h1>
+
+<p>This chapter defines the standard calibration procedures executed on the engine dynamometer: part-load and full-load mapping, steady-state DoE execution, transient testing, and cold/hot operation validation. These procedures translate the test bed setup (ch58) into actionable calibration data for all MG1 function groups.</p>
+
+<h2>59.1 PTP — Part-Load Calibration Procedures</h2>
+<p>Part-Load (PTP) procedures constitute the majority of dyno calibration effort. The engine operates below WOT, and calibration targets include fuel consumption, emissions, combustion stability, and drivability. The standard PTP workflow follows three phases:</p>
+
+<h3>59.1.1 Steady-State Mapping Grid</h3>
+<p>Define the operating grid covering the engine's part-load envelope. A typical MG1 PTP grid encompasses 5 load levels per speed point (2, 6, 10, 14, 18 bar BMEP) at 500 RPM intervals from 1000–5500 RPM. Each operating point is stabilized for 45–60 s with measurement averaging over the final 20 s. The following parameters are recorded at each point:</p>
+<ul>
+<li>Torque (Nm), speed (RPM), BMEP (bar), IMEP (bar from Indicom)</li>
+<li>Airflow (kg/h from LFE), fuel flow (kg/h from balance)</li>
+<li>Lambda (pre- and post-catalyst), emissions (CO, CO2, THC, NOx)</li>
+<li>EGT pre- and post-turbine (&deg;C), coolant &amp; oil temperature (&deg;C)</li>
+<li>Knock intensity (from Indicom), combustion phasing (MFB50)</li>
+<li>Boost pressure (bar abs), intake manifold pressure &amp; temperature</li>
+</ul>
+
+<h3>59.1.2 Lambda &amp; EGR Variation Sweeps</h3>
+<p>At each grid point, vary lambda from lean limit to rich limit (typically lambda = 0.75–1.4) in 10–15 steps while recording BSFC, emissions, combustion stability (COV of IMEP &lt; 3%), and EGT. These sweeps populate the fuel path calibration tables (ch11, ch53) and identify the optimal lambda for each load/speed operating region. For EGR-equipped engines (ch35), repeat the sweep at 3 EGR rates (0%, 10%, 20%) to decouple lambda and EGR effects on combustion.</p>
+
+<h3>59.1.3 Transient PTP (Tip-In / Tip-Out)</h3>
+<p>Execute load steps (e.g., 2 &rarr; 10 bar BMEP at 2000 RPM) with controlled pedal ramp rates (100, 500, 1000 ms) to calibrate transient enrichment (ch18), torque fill (ch50), and anti-jerk (ch55) functions. Record lambda excursion, torque overshoot, and EGT spike for each ramp rate. Acceptable: lambda dip &gt; 0.85, torque overshoot &lt; 5%, EGT spike &lt; 50 &deg;C above steady-state.</p>
+
+<h2>59.2 FTP — Full-Load Calibration Procedures</h2>
+<p>Full-Load (FTP) procedures determine the engine's maximum torque and power envelope. WOT operation exposes the engine to thermal, mechanical, and knock limits. All FTP runs are conducted with safety limits active in PUMA and continuous combustion monitoring via Indicom.</p>
+
+<h3>59.2.1 Torque Curve Development</h3>
+<p>The primary FTP output is the full-load torque curve (BMEP vs. speed). The standard procedure:</p>
+<ol>
+<li><strong>Warm-up:</strong> Stabilize coolant at 90 &deg;C, oil at 100 &deg;C, intake air at 25 &deg;C.</li>
+<li><strong>Sweep:</strong> From 1000 RPM to rated speed (typically 6000–6500 RPM) at 250 RPM increments, hold each point 30 s, average last 15 s.</li>
+<li><strong>Parameters:</strong> At each point, record BMEP, boost pressure, EGT (max 950 &deg;C for ALSI exhaust valves), IMEP/PMEP (pumping loss), lambda, knock intensity, MFB50, COV of IMEP.</li>
+<li><strong>Limits:</strong> The curve is bound by knock limit (retard timing until knock &lt; 1 dB), turbine inlet temperature (EGT &lt; 950 &deg;C), pre-ignition margin, and mechanical limits (max cylinder pressure &lt; 140 bar).</li>
+<li><strong>Validation:</strong> Repeat sweep 3 times (2 increasing, 1 decreasing) to verify repeatability &plusmn;1% BMEP.</li>
+</ol>
+
+<h3>59.2.2 Knock Margin &amp; MBT Sweep</h3>
+<p>At 3–5 critical full-load points (typically 1500, 2000, 3000, 4000, 5000 RPM at WOT), perform a spark timing sweep from MBT (reference from CAMEO-predicted optimum) retarded by 15 &deg;CA in 2 &deg;CA steps. Record knock intensity, BMEP, EGT, and MFB50 at each step. The knock-limited spark advance (KLSA) is the most advanced timing where knock intensity remains below the calibration threshold (typically KNK_REF_THLD = 1 dB). The margin between KLSA and MBT defines the knock safety reserve: target &ge; 3 &deg;CA at all full-load points.</p>
+
+<h3>59.2.3 Thermal Limit Validation</h3>
+<p>After torque curve definition, validate thermal limits: operate at 90% of maximum torque at 2000 RPM for 5 minutes, monitoring EGT, coolant outlet temperature, oil sump temperature, and heat rejection to coolant. The engine must reach thermal equilibrium within 3 minutes without exceeding component protection thresholds (ch21). Repeat at 4000 RPM for validation across the speed range.</p>
+
+<h2>59.3 DoE Execution &amp; Automated Mapping</h2>
+<p>Model-based calibration relies on efficient DoE design and automated execution via AVL CAMEO:</p>
+<ul>
+<li><strong>Design Selection:</strong> For air path calibration (ch08, ch09), use D-optimal designs with 3 factors (RPM, load, VVT) and 40â€“60 points. For combustion calibration (ch10, ch11), augment with lambda and spark timing as additional factors, 80â€“120 points.</li>
+<li><strong>Execution Automation:</strong> CAMEO controls dyno (PUMA), INCA, and measurement systems. Configure stabilization criteria: coolant &plusmn;1 &deg;C, lambda &plusmn;0.005, EGT &plusmn;5 &deg;C over 10 s. <span class="cal-note"><strong>Stabilization criteria:</strong> insufficient stabilization is the #1 cause of DoE data quality issues. Never average before all monitored values have been within tolerance for at least 10 continuous seconds — a single outlier point can skew an entire polynomial model</span> A typical 60-point DoE completes in 4â€“6 hours; 120-point designs run overnight unattended.</li>
+<li><strong>Model Validation:</strong> After DoE execution, fit polynomial models (2nd or 3rd order) in CAMEO MCS. Validate against 10â€“15 verification points not used in model fitting. Acceptance: RMSE &lt; 2% for torque, &lt; 3% for BSFC, &lt; 5% for emissions. Re-run or augment the DoE if validation targets are not met.</li>
+</ul>
+
+<h2>59.4 Transient Testing</h2>
+<p>Transient dyno testing captures engine behavior under dynamic conditions not reproducible in steady-state DoE:</p>
+<div class="table-wrap"><table>
+<tr><th>Test Type</th><th>Procedure</th><th>Calibration Target</th></tr>
+<tr><td>Load step</td><td>Commanded BMEP step 2 &rarr; 14 bar at 2000 RPM, ramp 200 ms. Record torque response, lambda excursion, EGT overshoot</td><td>Transient enrichment (KFLMD_LAM), torque fill (KFTQS_FILL), anti-jerk gain</td></tr>
+<tr><td>Speed ramp</td><td>2000 &rarr; 5500 RPM at fixed load (WOT or 10 bar), ramp rate 1000 RPM/s. Record boost lag, lambda excursion, knock onset</td><td>Boost control PID gains, fuel path dynamics, knock adaptation rate</td></tr>
+<tr><td>Gear-shift simulation</td><td>Dyno speed follows vehicle inertia simulation: 10 s at constant load, then dyno speed change of 1000 RPM in 0.5 s (simulating shift). Record torque interruption, driveline oscillation</td><td>Torque coordination during shift, drivability metrics (AVL-DRIVE score &gt; 7.5)</td></tr>
+<tr><td>RDE cycle simulation</td><td>Execute RPM/load trace from real-world RDE recording (60–90 min). Record cumulative emissions, EGT, thermal load</td><td>RDE compliance (ch19), component protection activation frequency</td></tr>
+</table></div>
+
+<h2>59.5 Cold &amp; Hot Testing</h2>
+<p>Temperature-conditioned testing validates calibration robustness across the full operating envelope:</p>
+<ul>
+<li><strong>Cold Testing (0 &deg;C to &minus;30 &deg;C):</strong> Soak engine 12 hours at target temperature. Execute cold start sequence (ch17), measure HC emissions during first 120 s, verify catalyst light-off strategy. Record starter current, engine speed flare, lambda recovery time.</li>
+<li><strong>Hot Testing (80–120 &deg;C coolant, 100–150 &deg;C oil):</strong> Following full-load FTP run, immediately execute hot restart and idle stability check. Verify hot-start enrichment does not exceed lambda = 0.9, idle speed within &plusmn;50 RPM of target.</li>
+<li><strong>Thermal Soak (45 &deg;C coolant, 60 &deg;C intake air, 90 &deg;C oil):</strong> Simulate tropical ambient conditions. Validate boost pressure derating (derate &ge; 10% above 40 &deg;C intake), knock control sensitivity, and coolant system capacity (ch56).</li>
+</ul>
+
+<h2>59.6 Data Processing &amp; Handover</h2>
+<p>At completion of each dyno test series, the following deliverables are archived and handed over to the calibration engineer:</p>
+<ol>
+<li>Raw measurement data (PUMA .DAT, CAMEO .MCS, Indicom .IAG) with unique test ID and timestamp</li>
+<li>Model files (CAMEO polynomial coefficients, DoE data, validation metrics)</li>
+<li>Test log with ambient conditions, dyno configuration, sensor calibration status, and any anomalies</li>
+<li>Data quality report (outlier flagging, repeatability check, cross-facility correlation if applicable)</li>
+<li>Calibration dataset (INCA .A2L / .HEX) exported from CAMEO and validated against verification points</li>
+</ol>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Always complete Ch58 checkout before running procedures:</strong> Running calibration procedures with unverified sensors or actuators produces invalid data. The 30 minutes spent on checkout saves days of rework.</li>
+<li><strong>Stabilization criteria determine data quality:</strong> Do not average before coolant (&plusmn;1C), lambda (&plusmn;0.005), and EGT (&plusmn;5C) have been stable for 10+ seconds. One non-stabilized point can corrupt an entire polynomial model.</li>
+<li><strong>Full-load torque curve is bound by multiple limits:</strong> The final curve must satisfy knock limit, EGT limit (950C), max cylinder pressure (140 bar), and pre-ignition margin. Validate all limits simultaneously — fixing one may violate another.</li>
+<li><strong>Document everything for traceability:</strong> Archive raw measurement data, model files, test logs, and data quality reports with unique test IDs. Undocumented data is unusable data when certification auditors request proof.</li>
+</ul></div>
+<div class="note-box"><strong>PREREQUISITE:</strong> Complete all sensor and actuator checkout procedures in <a href="ch58.html">Ch58</a> before executing any of the procedures in this chapter.</div>
+
+<div class="note-box"><strong>RELATED CHAPTERS:</strong> <a href="ch08.html">Ch08 Air Charge</a> | <a href="ch09.html">Ch09 Boost Control</a> | <a href="ch10.html">Ch10 Ignition &amp; Knock</a> | <a href="ch11.html">Ch11 Fuel Path</a> | <a href="ch14.html">Ch14 MBC Workflow</a> | <a href="ch15.html">Ch15 Calibration Process</a> | <a href="ch17.html">Ch17 Cold Start</a> | <a href="ch18.html">Ch18 Transient</a> | <a href="ch19.html">Ch19 Emissions &amp; RDE</a> | <a href="ch29.html">Ch29 Task Map</a> | <a href="ch34.html">Ch34 Exhaust Temp</a> | <a href="ch35.html">Ch35 EGR</a> | <a href="ch49.html">Ch49 Pedal Map</a> | <a href="ch50.html">Ch50 Torque Coordination</a> | <a href="ch55.html">Ch55 Anti-Jerk</a> | <a href="ch56.html">Ch56 Cooling System</a> | <a href="ch58.html">Ch58 Dyno Setup</a></p></div>
+</div>

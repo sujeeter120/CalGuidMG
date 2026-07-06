@@ -1,0 +1,144 @@
+<div class="chapter" data-chapter="47">
+<h1 id="ch47" data-chapter="47" class="chapter-heading">47. Crankcase Ventilation (PCV) &amp; Oil Consumption Management</h1>
+<p>The Positive Crankcase Ventilation (PCV) system manages gases that leak past the piston rings (blow-by) into the crankcase, routing them back to the intake system for combustion. PCV calibration affects oil consumption, deposit formation on intake valves, engine breathing, and emissions. In MG1, PCV is managed by the FUEL/TANK function groups for purge-related flow, with interactions to the ACHC (air charge) and DIAG (OBD) modules. Proper PCV calibration is essential for avoiding high oil consumption, intake valve deposits, and excessive emissions from combusted oil.</p>
+
+<h2>47.1 PCV System Architecture</h2>
+<div class="code-block"><pre><code>  PCV system layout:
+    ┌──────────────┐     blow-by gas     ┌────────────┐
+    │ Crankcase    │ ──────────────────→ │ Oil        │
+    │ (crankcase   │                     │ Separator  │
+    │  gases:      │                     │ (baffle +  │
+    │  blow-by,    │                     │  mesh or   │
+    │  oil mist)   │                     │  cyclone)  │
+    └──────────────┘                     └────────────┘
+                                              │
+                                    ┌─────────┴─────────┐
+                                    │ cleaned gas        │
+                                    v                    v
+    ┌──────────────┐      ┌────────────────┐    ┌───────────────┐
+    │ Intake       │ ←─── │ PCV valve       │    │ Fresh air     │
+    │ Manifold     │      │ (regulated flow)│    │ inlet (clean  │
+    │ (vacuum)     │      └────────────────┘    │ side)         │
+    └──────────────┘                            └───────────────┘
+                                                    ↑
+                                              ┌─────┴──────┐
+                                              │ Air filter  │
+                                              │ (clean air) │
+                                              └────────────┘
+
+    Key components:
+    - Oil separator: removes oil droplets from blow-by gas
+      (centrifugal or mesh-type). Efficiency: 80-98%.
+      <span class="cal-note"><strong>KFMIOP:</strong> Oil separator efficiency directly determines intake valve deposit rate on TGDI engines. If KFPCV_SEP_EFF < 90%, no amount of calibration can prevent IVD — the hardware must be redesigned. Monitor LTFT drift over 10,000+ km as an early indicator.</span>
+    - PCV valve: spring-loaded orifice that regulates flow
+      based on intake manifold vacuum.
+    - Fresh air inlet: allows filtered air into crankcase
+      when intake vacuum draws gas out.</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFPCV_FLOW_MAP</td><td>PCV flow characteristic: blow-by flow [L/min] vs intake manifold vacuum [mbar] and engine RPM/load</td><td>10-80 L/min at idle, 50-200 L/min at full load</td><td>Install flow meter in PCV line. Measure flow at 10 operating points (RPM × load). Fit 2D map. At high load (boost &gt; ambient), PCV flow reverses direction.</td></tr>
+<tr><td>KFPCV_SEP_EFF</td><td>Oil separator efficiency [%] vs blow-by flow rate</td><td>80-98%</td><td>From oil separator supplier data. Measure oil carry-over at separator outlet at max flow rate. If efficiency &lt; 90%, separator must be redesigned — calibration cannot fix hardware limitation.</td></tr>
+<tr><td>KFPCV_OIL_CONSUMP</td><td>Oil consumption rate [g/h] vs engine speed, load, and oil temperature</td><td>0.5-10 g/h (depends on engine wear and design)</td><td>Measured from oil consumption test (gravimetric). Used for oil change interval monitoring and OBD diagnostics. High consumption indicates ring or PCV system fault.</td></tr></table></div>
+
+<h2>47.2 PCV Flow Management Strategies</h2>
+<p>The PCV system operates differently depending on intake manifold pressure (vacuum vs. boost).</p>
+<div class="code-block"><pre><code>  Operating modes:
+
+  Mode 1: Idle / Part load (intake manifold vacuum)
+    - Intake manifold vacuum: -200 to -800 mbar
+    - PCV valve open — regulates flow based on vacuum
+    - Blow-by gas flows from crankcase → oil separator → PCV
+      valve → intake manifold → combustion
+    - Fresh air enters crankcase via clean air inlet (pre-MAF)
+    - Flow = KFPCV_FLOW_MAP(nmot, load) at given vacuum
+
+  Mode 2: Full load / Boost (intake manifold &gt; ambient)
+    - Intake manifold pressure: +500 to +2500 mbar (boost)
+    - PCV valve closes (prevent boost from pressurizing crankcase)
+    - Blow-by gas flows from crankcase → oil separator →
+      fresh air inlet (reverse direction) → before turbo
+      compressor (pre-MAF or pre-turbo)
+    - This is called "reverse breather" mode
+    - If boost pressure exceeds crankcase pressure limit,
+      crankcase pressure relief valve opens (KFPCV_RELIEF_PRESS)
+
+  Mode 3: PCV heating (cold climate)
+    - PCV system may freeze in cold climates (-30°C)
+      if water vapor in blow-by condenses and freezes
+    - PCV heater (electric resistance) activated below
+      KFPCV_HEATER_TEMP (typically -10°C)
+    - KFPCV_HEATER_PWM: heater duty cycle [%] vs temperature
+    - KFPCV_HEATER_MON: heater current monitoring for diagnostics</code></pre></div>
+
+<h2>47.3 PCV Effect on Air Charge & Lambda</h2>
+<p>PCV flow introduces a parasitic air and fuel (from blow-by) into the intake system that must be accounted for in the air charge calculation and lambda control.</p>
+<div class="code-block"><pre><code>  Air charge correction for PCV:
+    RL_W_total = RL_W_measured + RL_W_PCV
+    RL_W_PCV = KFPCV_FLOW_MAP × ρ_air (at manifold conditions)
+
+    At idle, PCV flow contributes 1-3% of total air charge.
+    At high load (reverse mode), PCV flow exits crankcase
+    before the compressor — it is captured by the MAF sensor
+    and does not need separate correction.
+
+  Lambda control correction:
+    PCV gas contains unburned HC (from blow-by) and combustion
+    products (CO₂, H₂O). This changes the effective lambda:
+      λ_effective = (ṁ_air + ṁ_air_PCV) / (ṁ_fuel + ṁ_fuel_PCV) × AFR_stoich
+    where ṁ_fuel_PCV = blow-by fuel mass (unburned fuel in crevice volume)
+
+    The lambda controller automatically compensates for PCV
+    flow because the UEGO sensor measures the actual λ.
+    However, the feed-forward portion of the lambda controller
+    may need PCV correction for rapid transient response:
+      KFPCV_LAM_FF: feed-forward lambda correction for PCV [%]
+      Applied as additive correction to base fuel mass
+
+  PCV-induced lambda disturbance:
+    If oil separator efficiency degrades (high oil carry-over),
+    the fuel in the oil can cause a rich shift in λ.
+    Detectable via long-term fuel trim (LTFT) change:
+      - Sudden LTFT shift toward lean (trim adding fuel)
+        = PCV introducing excessive oil vapor (rich effect)
+        → ECU reduces fuel (appears as trim increase)
+    Calibrate KFPCV_MON_LTFT_DEV: LTFT deviation threshold
+      indicating PCV system fault</code></pre></div>
+
+<h2>47.4 Intake Valve Deposit Management</h2>
+<p>PCV oil mist causes intake valve deposits (IVD) on TGDI engines. Since TGDI injects fuel directly into the cylinder (not on the intake valves), there is no fuel-washing effect to clean the valves. PCV oil separator calibration directly affects IVD formation.</p>
+<div class="code-block"><pre><code>  Intake valve deposit formation:
+    - Oil mist from PCV deposits on intake valve stem and head
+    - High temperatures bake oil into carbon deposit
+    - Deposits reduce flow area → volumetric efficiency loss
+    - Deposits absorb fuel → lambda error on transient tip-in
+    - Severe IVD: 5-15% power loss, 3-8% fuel consumption increase
+
+  PCV calibration for IVD mitigation:
+    1. Oil separator efficiency: KFPCV_SEP_EFF must be &gt; 90%
+       to minimize oil mist reaching intake valves
+    2. PCV valve flow characteristic: avoid high PCV flow
+       at conditions that promote IVD (medium load, high valve temp)
+    3. Oil quality: PCV calibration maps assume specific oil
+       volatility — changing oil grade affects PCV performance
+    4. Fuel quality: poor fuel with high heavy ends increases
+       IVD when mixed with oil mist on valves
+
+  IVD adaptive compensation:
+    MG1 can adapt to IVD via:
+    - Long-term MAF sensor deviation (reduced VE → IVD buildup)
+    - Long-term fuel trim shift (IVD absorbs fuel → lean shift)
+    - KFPCV_IVD_COMP: IVD compensation factor [% air charge]
+      Adapted over 10,000-50,000 km. Applied to RL_W calculation.</code></pre></div>
+
+<h2>47.5 PCV Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>PCV system leak (unmetered air)</td><td>Compare MAF-measured air flow to MAP-speed-density model. PCV leak introduces unmetered air → model expects less air than MAF reads.</td><td>MAF - model &gt; KFPCV_MON_LEAK_THR for &gt; KFPCV_MON_LEAK_TIME</td><td>KFPCV_MON_LEAK_THR, KFPCV_MON_LEAK_TIME</td></tr>
+<tr><td>PCV system blockage</td><td>Monitor crankcase pressure during operation. Positive pressure indicates PCV blockage.</td><td>P_crankcase &gt; KFPCV_MON_BLOCK_PRESS for &gt; KFPCV_MON_BLOCK_TIME</td><td>KFPCV_MON_BLOCK_PRESS, KFPCV_MON_BLOCK_TIME</td></tr>
+<tr><td>Oil separator efficiency degradation</td><td>Monitor oil consumption. If oil consumption exceeds threshold, separator efficiency may be degraded.</td><td>Oil consumption &gt; KFPCV_MON_OIL_CONS_THR over KFPCV_MON_OIL_DIST</td><td>KFPCV_MON_OIL_CONS_THR, KFPCV_MON_OIL_DIST</td></tr>
+<tr><td>PCV heater fault</td><td>Monitor heater current and temperature response in cold conditions</td><td>Heater current &lt; KFPCV_MON_HEATER_CUR_MIN at T_amb &lt; KFPCV_HEATER_TEMP</td><td>KFPCV_MON_HEATER_CUR_MIN</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Separator efficiency is king:</strong> Oil separator efficiency must be >90% to prevent intake valve deposits on TGDI engines. Calibration cannot fix a poor separator — deposits cause 5-15% power loss and 3-8% FE penalty over 50,000 km.</li>
+<li><strong>Flow direction reverses under boost:</strong> At part load (vacuum), PCV flows crankcase→intake. Under boost, the PCV valve closes and blow-by reverses through the fresh air inlet to the turbo inlet. Ensure the reverse-path restriction is low enough to avoid crankcase pressurization.</li>
+<li><strong>PCV affects air charge 1-3%:</strong> At idle, PCV contributes 1-3% of total air charge. Include KFPCV_FLOW_MAP in the RL_W calculation or the lambda feed-forward will be lean during deceleration and idle.</li>
+<li><strong>LTFT shift diagnoses PCV issues:</strong> A sudden LTFT shift toward lean (trim adding fuel) often means excessive oil vapor from degraded separator is causing a rich effect — the ECU pulls fuel, appearing as increased trim.</li>
+</ul></div>
+</div>

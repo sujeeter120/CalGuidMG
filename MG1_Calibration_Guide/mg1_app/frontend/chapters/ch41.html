@@ -1,0 +1,144 @@
+<div class="chapter" data-chapter="41">
+<h1 id="ch41" data-chapter="41" class="chapter-heading">41. Thermal Management: Coolant &amp; Oil Temperature Models</h1>
+<p>MG1 uses model-based coolant and oil temperature predictions that extend beyond simple sensor readings. These models are essential for warm-up detection, thermostat diagnostics, fan control, component protection derating, and VVT/oil pressure coordination. The calibration engineer must understand how thermal state affects every other calibration domain — from cold start enrichment to VVT response time to friction torque.</p>
+
+<h2>41.1 Coolant Temperature Model Architecture</h2>
+<p>The ECU maintains a virtual coolant temperature model that predicts engine-out coolant temperature based on operating conditions. This model runs continuously, even when the engine is off (key-off soak), to predict the coolant temperature at next key-on. The model output is used for plausibility checking against the actual coolant temperature sensor and for functions that need a thermal state reference.</p>
+<div class="code-block"><pre><code>  Coolant temperature model:
+    dT_cool/dt = (Q_combustion + Q_friction - Q_radiator - Q_ambient) / (m_cool × c_p_cool)
+
+    Q_combustion = KFTCOOL_Q_COMB × ṁ_fuel × LHV
+      Heat from combustion transferred to coolant via cylinder walls.
+      KFTCOOL_Q_COMB: fraction of fuel energy transferred to coolant [0-1].
+      Typical: 0.15-0.30 at warm-up (high heat transfer to coolant),
+      0.10-0.20 at steady-state warm (coolant thermostat regulates).
+      <span class="cal-note"><strong>KFMIOP:</strong> This value varies significantly with engine load and coolant temp — never treat it as a single constant. Validate at both cold-start and fully-warm conditions.</span>
+
+    Q_friction = KFTCOOL_Q_FRIC × MDVERL × NMOT
+      Friction heat: mechanical losses converted to heat in coolant.
+      Higher at cold start (high oil viscosity) and high RPM.
+
+    Q_radiator = KFTCOOL_RAD_FLOW × (T_cool - T_amb) × f(thermostat_pos)
+      Heat rejected to ambient via radiator.
+      Zero until thermostat opens (KFTCOOL_TSTAT_OPEN).
+      KFTCOOL_RAD_FLOW: radiator heat rejection coefficient.
+      f(thermostat_pos): 0 before open, proportional to opening after.
+
+    Q_ambient = KFTCOOL_AMB_LOSS × (T_cool - T_amb) × (1 + KFTCOOL_VEH_SPEED × v_veh)
+      Heat loss from engine block to ambient underhood air.
+      Increases with vehicle speed (forced convection).
+
+  Calibration parameters:
+    KFTCOOL_Q_COMB:      combustion-to-coolant heat transfer fraction [-]
+    KFTCOOL_Q_FRIC:      friction-to-coolant heat transfer fraction [-]
+    KFTCOOL_RAD_FLOW:    radiator heat rejection coefficient [W/K]
+    KFTCOOL_AMB_LOSS:    ambient heat loss coefficient [W/K]
+    KFTCOOL_VEH_SPEED:   vehicle speed convection multiplier [s/m]
+    m_cool × c_p_cool:   effective coolant thermal mass [kJ/K]</code></pre></div>
+<p><strong>Calibration procedure: </strong>Instrument engine with thermocouples at coolant inlet, outlet, and block. Run engine at 2000 RPM, 50% load from cold start (20°C ambient). Record coolant temperature rise over 20 minutes. Fit KFTCOOL_Q_COMB and effective thermal mass to match measured heat-up rate. Then run engine at idle with no load and record cool-down with engine off to fit KFTCOOL_AMB_LOSS. Verify against a second ambient temperature (e.g., 35°C).</p>
+
+<h2>41.2 Thermostat Calibration</h2>
+<p>The thermostat is a mechanical or electric valve that regulates coolant flow to the radiator. MG1 uses temperature-controlled or map-controlled electric thermostats on modern applications.</p>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFTCOOL_TSTAT_OPEN</td><td>Thermostat opening temperature (mechanical) or target coolant temperature (electric) [°C]</td><td>82-105°C</td><td>Mechanical: measured at opening point (wax expansion). Electric: map-based target temperature vs engine load. Higher temp at low load = better FE (reduced friction). Lower temp at high load = knock protection.</td></tr>
+<tr><td>KFTCOOL_TSTAT_FULL</td><td>Temperature at which thermostat is fully open [°C]</td><td>95-110°C</td><td>Mechanical: 8-12°C above opening temp. Determines maximum coolant temperature before radiator is fully active.</td></tr>
+<tr><td>KFTCOOL_TSTAT_ELEC</td><td>Electric thermostat PWM map [% duty vs target temp, load]</td><td>0-100%</td><td>Electric thermostats allow variable target temperature. Calibrate: high temp (105°C) at low load for FE, low temp (85°C) at high load for knock/component protection.</td></tr>
+<tr><td>KFTCOOL_TSTAT_DIAG</td><td>Thermostat diagnostics — stuck open/closed detection</td><td>—</td><td>If T_cool does not reach KFTCOOL_TSTAT_OPEN within KFTCOOL_WARMUP_TIME (e.g., 500 s at idle), thermostat may be stuck open. If T_cool exceeds KFTCOOL_TSTAT_FULL + 10°C, may be stuck closed. DTC: P0128.</td></tr></table></div>
+
+<h2>41.3 Electric Cooling Fan Control</h2>
+<p>The cooling fan(s) manage radiator airflow at low vehicle speed and idle. Calibration affects coolant temperature, AC performance, electrical load, and noise.</p>
+<div class="code-block"><pre><code>  Fan control stages:
+    Stage 0: OFF
+      Fan PWM = KFFAN_OFF (typically 0%)
+      Enable when: T_cool &lt; KFFAN_ON_TEMP_1 AND AC pressure &lt; KFFAN_AC_PRESS_1
+
+    Stage 1: Low speed
+      Fan PWM = KFFAN_SPEED_1 (30-50%)
+      Enable when: T_cool &gt; KFFAN_ON_TEMP_1 (95-100°C)
+                    OR AC pressure &gt; KFFAN_AC_PRESS_1 (12-15 bar)
+                    OR transmission oil temp &gt; threshold
+
+    Stage 2: Medium speed
+      Fan PWM = KFFAN_SPEED_2 (50-70%)
+      Enable when: T_cool &gt; KFFAN_ON_TEMP_2 (100-105°C)
+                    OR AC pressure &gt; KFFAN_AC_PRESS_2 (18-22 bar)
+
+    Stage 3: High speed
+      Fan PWM = KFFAN_SPEED_MAX (80-100%)
+      Enable when: T_cool &gt; KFFAN_ON_TEMP_3 (108-112°C) — component protection
+                    OR AC pressure &gt; KFFAN_AC_PRESS_3 (25 bar)
+                    OR AC condenser temp &gt; threshold
+
+  Hysteresis: KFFAN_HYST_1, KFFAN_HYST_2, KFFAN_HYST_3 [°C]
+    Fan turns OFF at (ON_TEMP - HYST) to prevent oscillation.
+    Typical hysteresis: 2-5°C.
+
+  PWM ramp: KFFAN_RAMP_IN, KFFAN_RAMP_OUT [%/s]
+    Prevents voltage dip and mechanical shock on fan start.
+    Typical: 10-20%/s ramp rate.
+
+  Fan calibration procedure:
+    1. Set conservative thresholds (high temps) — verify no overheating
+    2. Reduce thresholds incrementally until fan cycles on/off at steady-state
+    3. Set final thresholds 2-3°C above the cycling point (margin)
+    4. Verify at worst-case: 45°C ambient, AC max, full load, low speed</code></pre></div>
+
+<h2>41.4 Oil Temperature Model</h2>
+<p>The oil temperature model predicts engine oil temperature for friction torque calculation (MDVERL), VVT gain scheduling, and component protection derating. Oil temperature lags coolant temperature significantly due to higher thermal mass and different heat paths.</p>
+<div class="code-block"><pre><code>  Oil temperature model:
+    dT_oil/dt = (Q_engine_to_oil - Q_oil_to_coolant - Q_oil_to_ambient) / (m_oil × c_p_oil)
+
+    Q_engine_to_oil = KFTCOIL_Q_ENG × (MDVERL × NMOT)
+      Friction heat: main heat source for oil heating.
+      KFTCOIL_Q_ENG: fraction of friction heat transferred to oil [0-1].
+
+    Q_oil_to_coolant = KFTCOIL_OIL_COOL × (T_oil - T_cool)
+      Heat transfer from oil to coolant via oil cooler (if equipped).
+      KFTCOIL_OIL_COOL: oil cooler heat transfer coefficient [W/K].
+
+    Q_oil_to_ambient = KFTCOIL_AMB_LOSS × (T_oil - T_amb) × v_veh^0.5
+      Oil pan heat loss to ambient air.
+
+  Key oil temperature parameters:
+    KFTCOIL_HEATUP_FAC:  oil heat-up rate factor (relative to coolant) [0.3-0.5]
+      Oil heats up 2-3x slower than coolant.
+      At 20°C ambient, coolant reaches 90°C in 3-5 minutes,
+      oil reaches 90°C in 8-15 minutes.
+
+    KFTCOIL_COOLDOWN:    oil cool-down time constant [s]
+      After engine off, oil cools 2-3x slower than coolant.
+      KFTCOIL_COOLDOWN = 900-1800 s (15-30 min) for typical engines.
+
+  Effect of oil temperature on calibration:
+    - VVT response: at T_oil &gt; 80°C, VVT rate = 100%.
+      At T_oil = 0°C, VVT rate = 10-20% of warm value.
+    - Friction torque: MDVERL at T_oil = 30°C is 1.5-2x
+      the value at 90°C.
+    - LSPI: LSPI risk increases when oil temperature &gt; 100°C
+      (lower oil viscosity, more fuel-in-oil dilution).
+    - Fuel dilution: oil temperature &lt; 70°C + frequent DFSO
+      = increased fuel accumulation in oil.</code></pre></div>
+
+<h2>41.5 Coordinated Thermal Derating Strategy</h2>
+<p>MG1 coordinates multiple derating actions based on thermal state. The thermal derating strategy uses coolant and oil temperature as primary indicators of thermal stress.</p>
+<div class="table-wrap"><table><tr><th>Thermal Condition</th><th>Coolant Temp</th><th>Oil Temp</th><th>Derating Action</th><th>Calibration Parameter</th></tr>
+<tr><td>Normal warm</td><td>85-100°C</td><td>85-110°C</td><td>None</td><td>—</td></tr>
+<tr><td>Cold (warm-up)</td><td>&lt; 70°C</td><td>&lt; 70°C</td><td>Reduce boost limit, retard spark, increase idle speed, limit VVT overlap</td><td>KFTCOOL_DERATE_BOOST, KFTCOOL_DERATE_SPK</td></tr>
+<tr><td>Hot coolant (mild)</td><td>100-110°C</td><td>110-120°C</td><td>Fan stage 2, reduce max power by 5-10%, enrich lambda for component protection</td><td>KFTCOOL_DERATE_PWR_1, KFTCOOL_LAM_ENRICH</td></tr>
+<tr><td>Hot coolant (critical)</td><td>110-120°C</td><td>120-130°C</td><td>Fan stage 3, reduce max power by 20-40%, throttle closure at high load</td><td>KFTCOOL_DERATE_PWR_2, KFTCOOL_THR_LIMIT</td></tr>
+<tr><td>Overheat protection</td><td>&gt; 120°C</td><td>&gt; 130°C</td><td>Limp mode: power reduced to 30-50%, warning light ON, if temp continues rising → engine shut-off</td><td>KFTCOOL_OVERHEAT_LIMP, KFTCOOL_OVERHEAT_SHUTDOWN</td></tr></table></div>
+
+<h2>41.6 OBD Monitoring of Cooling System</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>Coolant temperature sensor</td><td>Range check + plausibility vs model</td><td>T_cool &lt; -40°C or &gt; 150°C or deviation &gt; KFTCOOL_MON_SENSOR_DEV from model</td><td>KFTCOOL_MON_SENSOR_DEV</td></tr>
+<tr><td>Thermostat stuck open</td><td>Coolant temp does not reach target within warm-up time</td><td>T_cool &lt; KFTCOOL_TSTAT_OPEN - 10°C after KFTCOOL_WARMUP_TIME (e.g., 500 s driving)</td><td>KFTCOOL_TSTAT_OPEN, KFTCOOL_WARMUP_TIME</td></tr>
+<tr><td>Thermostat stuck closed</td><td>Coolant temp exceeds maximum normal limit</td><td>T_cool &gt; KFTCOOL_TSTAT_FULL + 10°C for &gt; 30 s</td><td>KFTCOOL_TSTAT_FULL</td></tr>
+<tr><td>Cooling fan fault</td><td>Fan current monitoring or coolant temp behavior with fan ON</td><td>Fan current &lt; KFFAN_MON_CURRENT_MIN (open circuit) or &gt; KFFAN_MON_CURRENT_MAX (short) or T_cool does not drop when fan commanded ON</td><td>KFFAN_MON_CURRENT_MIN, KFFAN_MON_CURRENT_MAX</td></tr>
+<tr><td>Oil temperature sensor</td><td>Range check + plausibility vs coolant model</td><td>|T_oil - T_cool| &gt; KFTCOIL_MON_DEV during warm stabilized conditions</td><td>KFTCOIL_MON_DEV, KFTCOIL_MON_TIME</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Model fidelity:</strong> Coolant temp model drives warm-up detection, thermostat diagnostics, fan control, and derating — validate KFTCOOL_Q_COMB and thermal mass against thermocouple-instrumented engine runs at multiple ambients.</li>
+<li><strong>Oil lags coolant:</strong> Oil heats 2-3× slower than coolant (8-15 min to 90°C). Schedule VVT response, friction torque, and LSPI mitigation around oil temperature, not coolant.</li>
+<li><strong>Thermostat target:</strong> High temp (105°C) at low load saves FE via reduced friction; low temp (85°C) at high load protects against knock. Electric thermostats enable this trade-off dynamically.</li>
+<li><strong>Fan hysteresis:</strong> Set fan ON thresholds 2-3°C above the cycling point with 2-5°C hysteresis. Verify at worst-case 45°C ambient, AC max, full load, low speed.</li>
+</ul></div>
+</div>

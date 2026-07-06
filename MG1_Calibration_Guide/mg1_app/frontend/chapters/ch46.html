@@ -1,0 +1,113 @@
+<div class="chapter" data-chapter="46">
+<h1 id="ch46" data-chapter="46" class="chapter-heading">46. Secondary Air Injection (SAI) &amp; Exhaust Thermal Management</h1>
+<p>Secondary Air Injection (SAI) pumps fresh air into the exhaust stream during cold start to create an exothermic reaction in the TWC, accelerating catalyst light-off. SAI can reduce light-off time by 30-60% and is critical for Euro 7 cold start compliance. Additionally, SAI systems support exhaust thermal management during regeneration events. MG1 controls SAI through the COMP and FUEL function groups, coordinating air pump activation with lambda enrichment and ignition retard.</p>
+
+<h2>46.1 SAI System Architecture</h2>
+<div class="code-block"><pre><code>  SAI system components:
+    Air pump (electric or mechanical):
+      - Electric: speed-controlled DC motor (200-400 W)
+        KFSAI_PUMP_DC: pump duty cycle [% PWM]
+        KFSAI_PUMP_RAMP: pump ramp-up time [ms]
+      - Mechanical: belt-driven, engaged by clutch solenoid
+        KFSAI_CLUTCH_ENGAGE: clutch engagement time [ms]
+
+    Switching valve(s):
+      - Diverts air to exhaust ports or to atmosphere
+      - KFSAI_VALVE_POS: valve position vs operating mode
+      - Check valve prevents exhaust backflow into pump
+
+    Air injection points:
+      - Runner injection: air injected into each exhaust runner
+        near exhaust valve (best mixing, best exotherm)
+      - Manifold injection: air injected into exhaust manifold
+        collector (simpler, less effective)
+      - Pre-catalyst injection: air injected between TWC bricks
+        (dual-brick systems, for second brick light-off)</code></pre></div>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Description</th><th>Typical Range</th><th>Calibration Method</th></tr>
+<tr><td>KFSAI_AIR_FLOW</td><td>Secondary air mass flow [kg/h] vs pump speed/operation mode</td><td>10-80 kg/h</td><td>Install flow meter at air injection point. Sweep pump PWM from 0-100%. Measure air flow. Fit KFSAI_AIR_FLOW = f(PWM, backpressure).</td></tr>
+<tr><td>KFSAI_LAM_TARGET</td><td>Lambda target during SAI operation [-]</td><td>0.85-0.95 lambda</td><td>SAI introduces additional O₂ into exhaust. The engine lambda must be rich enough that the combined mixture (engine-out + secondary air) is near stoichiometric or slightly rich for maximum exotherm. <span class="cal-note"><strong>KFMIOP:</strong> A common mistake is setting engine lambda directly to 1.0 — but the SAI air adds O₂, pushing the post-catalyst mixture lean and killing the exotherm. Always compute λ_mixture = (ṁ_air_engine + ṁ_air_SAI) / (ṁ_fuel × AFR_stoich) and target 0.97-1.00.</span> Calculate: λ_mixture = (ṁ_air_engine + ṁ_air_SAI) / (ṁ_fuel × AFR_stoich). Target λ_mixture = 0.97-1.00.</td></tr>
+<tr><td>KFSAI_EXOTHERM</td><td>Catalyst exotherm target [°C temperature rise across TWC]</td><td>50-200°C</td><td>Exotherm = f(λ_mixture, T_cat_inlet, space velocity). Maximum exotherm occurs when λ_mixture ≈ 0.98-0.99 (slightly rich). Calibrate KFSAI_LAM_TARGET to achieve target exotherm at each ambient temperature.</td></tr>
+<tr><td>KFSAI_PHASE_TIME</td><td>SAI activation duration per phase [s]</td><td>Phase 1: 20-60 s. Phase 2: 10-30 s (optional).</td><td>Phase 1: post-start, pre-light-off (air + rich lambda). Phase 2: near light-off (reduced air, transition to closed loop). End SAI when T_cat &gt; KFSAI_DEACTIVATE_TEMP (400-500°C).</td></tr></table></div>
+
+<h2>46.2 SAI Control Strategy</h2>
+<div class="code-block"><pre><code>  SAI operating phases:
+
+    Phase 0: Pre-conditioning (crank phase)
+      - Pump OFF
+      - Engine cranking with rich lambda (0.80-0.90)
+      - First combustion produces HC/CO for TWC reaction
+
+    Phase 1: Full SAI (post-start, pre-light-off)
+      - Start air pump: ramp to KFSAI_AIR_FLOW over
+        KFSAI_PUMP_RAMP (100-500 ms)
+      - Open switching valves to exhaust ports
+      - Engine lambda: KFSAI_LAM_TARGET (0.85-0.95)
+      - Catalyst exotherm: 100-200°C/s temperature rise
+      - Duration: until T_cat &gt; KFSAI_PHASE1_EXIT (300-400°C)
+        or KFSAI_PHASE1_MAXTIME (30-60 s)
+
+    Phase 2: Transition to closed-loop
+      - Reduce SAI air flow (KFSAI_PHASE2_AIR: 50-70% of Phase 1)
+      - Lean engine lambda toward 1.0
+      - Continue until T_cat &gt; KFSAI_DEACTIVATE_TEMP (450-500°C)
+      - Duration: 10-30 s
+
+    Phase 3: SAI deactivation
+      - Close switching valves
+      - Stop air pump (coast-down or immediate stop)
+      - Engine returns to normal closed-loop lambda control
+      - One-way check valve prevents exhaust gas entry into pump</code></pre></div>
+
+<h2>46.3 SAI Catalyst Heating Performance Calibration</h2>
+<p>The primary calibration objective for SAI is minimizing catalyst light-off time while meeting emission limits during the heating phase.</p>
+<div class="code-block"><pre><code>  SAI calibration workflow:
+    1. Baseline measurement (no SAI)
+       - Run cold start cycle (e.g., 23°C ambient)
+       - Record T_cat_in, T_cat_out, tailpipe HC, CO, NOx
+       - Baseline light-off time: T_light(baseline) [s]
+
+    2. SAI sweep calibration
+       - Fix engine lambda at 0.90
+       - Sweep KFSAI_AIR_FLOW: 20, 30, 40, 50, 60 kg/h
+       - Record for each: light-off time, peak HC/CO during phase
+       - Plot: light-off time vs air flow → diminishing returns
+       - Select air flow giving 90% of max benefit
+
+    3. Lambda-air flow interaction
+       - At selected air flow, sweep engine lambda:
+         0.80, 0.85, 0.90, 0.95, 1.00
+       - Measure: light-off time, peak emissions
+       - Optimal lambda: fastest light-off with acceptable
+         HC/CO breakthrough (typically 0.88-0.93)
+
+    4. Ambient temperature calibration
+       - Repeat at: -10°C, 0°C, 23°C, 40°C
+       - KFSAI_AIR_FLOW and KFSAI_LAM_TARGET may need
+         ambient compensation (higher air flow at cold ambient)
+       - Create KFSAI_TAMB_CORR: correction maps vs T_amb
+
+  Performance targets (Euro 7):
+    Light-off time: &lt; 10 s at -10°C ambient
+    Tailpipe HC during heating: &lt; 300 ppm
+    Tailpipe PN during heating: &lt; 1e11 #/km</code></pre></div>
+
+<h2>46.4 Exhaust Thermal Management Beyond Cold Start</h2>
+<p>SAI systems can also support exhaust thermal management for GPF regeneration, rich operation for TWC OSC management, and exhaust component protection.</p>
+<div class="table-wrap"><table><tr><th>Application</th><th>SAI Contribution</th><th>Calibration Impact</th></tr>
+<tr><td>GPF regeneration</td><td>Air injection upstream of GPF increases O₂ for soot oxidation. Combined with post-injection for temperature rise, SAI can reduce regeneration time by 20-40%.</td><td>KFSAI_GPF_AIR: SAI air flow during GPF regen [kg/h]. KFSAI_GPF_LAM: lambda target for regen [typically 1.05-1.15]. KFSAI_GPF_DURATION: SAI assist duration [s].</td></tr>
+<tr><td>TWC oxygen storage management</td><td>During high-load enrichment events (fuel enrichment for component protection), SAI can inject air to prevent excessive rich operation of the TWC, maintaining OSC within optimal range.</td><td>KFSAI_OSC_AIR: SAI air flow for OSC management [kg/h]. KFSAI_OSC_LAM: lambda target during OSC management [-].</td></tr>
+<tr><td>Exhaust component cooling</td><td>After high-load event, SAI injects ambient air to cool exhaust components (turbo, TWC) during overrun. Reduces thermal stress.</td><td>KFSAI_COOL_AIR: SAI air flow for component cooling [kg/h]. KFSAI_COOL_TEMP_THR: component temperature for activation [°C].</td></tr></table></div>
+
+<h2>46.5 SAI Diagnostics & OBD</h2>
+<div class="table-wrap"><table><tr><th>Monitor</th><th>Method</th><th>Fault Condition</th><th>Calibration Parameter</th></tr>
+<tr><td>SAI pump electrical fault</td><td>Monitor pump current draw during activation. Open circuit: 0 A. Short circuit: &gt; limit.</td><td>Current &lt; KFSAI_MON_CUR_MIN or &gt; KFSAI_MON_CUR_MAX for &gt; KFSAI_MON_TIME</td><td>KFSAI_MON_CUR_MIN, KFSAI_MON_CUR_MAX, KFSAI_MON_TIME</td></tr>
+<tr><td>SAI flow fault (blockage)</td><td>Compare measured air flow (from pump speed and current) to expected from KFSAI_AIR_FLOW map. Low flow indicates blockage or failed pump.</td><td>Flow &lt; 50% of expected for &gt; KFSAI_MON_FLOW_TIME</td><td>KFSAI_MON_FLOW_DEV, KFSAI_MON_FLOW_TIME</td></tr>
+<tr><td>SAI switching valve fault</td><td>Monitor exhaust temperature response when SAI is commanded ON. If no exotherm detected (T_cat does not rise), air is not reaching catalyst.</td><td>T_cat rise &lt; KFSAI_MON_EXO_MIN within KFSAI_MON_EXO_TIME of SAI ON</td><td>KFSAI_MON_EXO_MIN, KFSAI_MON_EXO_TIME</td></tr>
+<tr><td>Check valve fault</td><td>During engine-off, no exhaust should flow backward into SAI system. Monitor pressure sensor in SAI line.</td><td>SAI line pressure &gt; KFSAI_MON_CHECKVALVE_PRESS during engine-off</td><td>KFSAI_MON_CHECKVALVE_PRESS</td></tr></table>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Combined lambda is the key:</strong> The exotherm depends on λ_mixture = (ṁ_air_engine + ṁ_air_SAI) / (ṁ_fuel × AFR_stoich). Target λ_mixture = 0.97-1.00 for maximum exotherm. A rich engine lambda (0.85-0.95) plus SAI air gives the right post-catalyst mix.</li>
+<li><strong>Sweep calibration required:</strong> Calibrate KFSAI_AIR_FLOW and KFSAI_LAM_TARGET together via sweep tests at multiple ambients (-10°C to 40°C). The optimal point is where diminishing returns on light-off time intersect acceptable HC breakthrough.</li>
+<li><strong>SAI beyond cold start:</strong> SAI assists GPF regeneration (20-40% faster soot oxidation), TWC oxygen storage management during high-load enrichment, and exhaust component cooling after high-load events.</li>
+<li><strong>Diagnostics check exotherm:</strong> If T_cat does not rise by KFSAI_MON_EXO_MIN within KFSAI_MON_EXO_TIME of SAI activation, the switching valve or pump has failed — air is not reaching the catalyst.</li>
+</ul></div>
+</div>

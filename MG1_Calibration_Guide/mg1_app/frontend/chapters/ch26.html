@@ -1,0 +1,54 @@
+<div class="chapter" data-chapter="26">
+<h1 id="ch26" data-chapter="26" class="chapter-heading">26. Security &amp; Access Management</h1>
+<p>MG1 incorporates security features that protect the ECU from unauthorized access, calibration modification, and cloning. These features have evolved significantly since the introduction of MG1 and are critical for production and aftermarket calibration workflows.</p>
+<h2>26.1 Security Architecture Overview</h2>
+<div class="table-wrap"><table><tr><th>Security Feature</th><th>Introduced</th><th>Description</th><th>Impact on Calibration</th></tr>
+<tr><td>Basic ROM protection</td><td>All MG1</td><td>Calibration data in PFLASH is readable via OBD (UDS 0x22/0x23) but not writable without authentication.</td><td>Standard session: read-only. Requires authentication for flashing. Seed/key exchange via UDS 0x27.</td></tr>
+<tr><td>Calibration encryption</td><td>2019+</td><td>Calibration data stored encrypted in flash. Decryption key embedded in ECU but access-restricted.</td><td>A2L still describes parameters. Raw binary read yields encrypted data. On-the-fly decryption during INCA session.</td></tr>
+<tr><td>Bench protection</td><td>Mid-2020+</td><td>Bootloader locks external flash access (BDM/JTAG) except with manufacturer authorization.</td><td>Cannot read calibration via bench tools. Requires OBD Virtual Read (VR) or physical ECU opening.</td></tr>
+<tr><td>Signed calibration</td><td>2020+</td><td>Each calibration dataset contains a digital signature. ECU verifies signature before accepting flash.</td><td>Calibration modification requires re-signing with OEM private key. Aftermarket tuning requires signature emulation or bypass.</td></tr>
+<tr><td>CVN (Calibration Verification Number)</td><td>2020+</td><td>Each calibration dataset has a unique checksum (CVN). CVN stored in ECU and reported via OBD (SAE J1979).</td><td>OBD scan tool can detect calibration modification. CVN mismatch triggers DTC and MIL. CVN restoration required after calibration changes.</td></tr>
+<tr><td>Rolling threshold authentication</td><td>2022+</td><td>Seed/key algorithm changes each session. Countermeasure against replay attacks.</td><td>Each calibration session requires fresh seed/key calculation. Tool must support latest authentication protocol.</td></tr></table></div>
+<h2>26.2 Calibration Access Methods</h2>
+<div class="table-wrap"><table><tr><th>Access Method</th><th>Applicability</th><th>Requirements</th><th>Limitations</th></tr>
+<tr><td>OBD (UDS) Standard</td><td>All MG1 variants</td><td>Diagnostic tool + seed/key access (tier 1-3)</td><td>Read-only calibration parameters. Cannot flash calibration. Tier access controlled by OEM.</td></tr>
+<tr><td>OBD (UDS) Extended</td><td>Pre-2020 MG1 variants</td><td>Seed/key access (tier 4-5) + INCA/ETAS flashing tool</td><td>Read/write calibration. Some variants restrict write access. Limited to 1 Mbit/s CAN FD.</td></tr>
+<tr><td>OBD Virtual Read (VR)</td><td>Post-2020 locked MG1</td><td>KESSv3 or compatible tool + internet access to VR database</td><td>Read-only. ECU identification read via OBD, calibration dataset downloaded from server database. Not actual flash read.</td></tr>
+<tr><td>Bench (BDM/JTAG)</td><td>Pre-2020 MG1 only</td><td>Physical ECU opening + BDM/JTAG adapter (Scanmatik, BitBox)</td><td>Full read/write. Unlocked ECUs only. Post-2020 locked ECUs require microscopic probing (not practical for most users).</td></tr>
+<tr><td>Physical ECU opening</td><td>Post-2020 locked MG1</td><td>Hammer/chisel + microscope + microprobes</td><td>Extremely difficult. CPU die accessed under microscope. Requires expert level skill. Not recommended for production calibration.</td></tr></table></div>
+<h2>26.3 Seed/Key Authentication Process</h2>
+<p>Seed/key authentication is required for any calibration write access to MG1 ECU. The process authenticates the calibration tool to the ECU:</p>
+<div class="code-block"><pre><code>  Seed/Key Authentication Flow:
+  1. Tool sends: UDS 0x27 0x03 (request authentication)
+  2. ECU responds: UDS 0x67 0x03 + seed (4-8 byte random value)
+  3. Tool calculates key = f(seed, secret_algorithm)
+  4. Tool sends: UDS 0x27 0x04 + key
+  5. ECU verifies: if key valid, ECU enters extended/flashing session
+  Key calculation:
+    - Algorithm: proprietary Bosch algorithm (variant-specific)
+    - Key length: typically 4-8 bytes
+    - Security level: tier 1-5 (1=diagnostic, 2=read, 3=write, 4=flash, 5=full)
+  Calibration tool support:
+    - INCA: OEM provides security DLL. INCA loads DLL for seed/key calculation.
+    - KESSv3: Built-in key database. Updated via internet (new algorithms added).
+    - Third-party tools: require reverse-engineering of seed/key algorithm.</code></pre></div>
+<h2>26.4 Calibration Dataset Signing</h2>
+<p>From 2020 onward, MG1 calibration datasets must be digitally signed. The signature is verified by the ECU before accepting the flash:</p>
+<p><strong>Signature process: </strong>The entire calibration dataset is hashed (SHA-256 or similar). The hash is signed with the OEM private key using RSA or ECDSA.</p>
+<p><strong>Signature verification: </strong>The ECU stores the OEM public key in ROM (programmed during ECU manufacturing). When a new calibration is flashed, ECU verifies: calculate hash -&gt; verify against signature using stored public key.</p>
+<p><strong>Production workflow: </strong>In production: calibration is signed during the build process. Calibration tool receives signed dataset from OEM server. Aftermarket: requires bypassing signature check via patched bootloader (popular for ECU tuning, but modifies ECU security permanently).</p>
+<p><strong>Irreversible: </strong>Once signature verification is bypassed (e.g., via bootloader modification), the ECU is permanently modified and original security level cannot be restored without factory re-flash.</p>
+<h2>26.5 CVN Management</h2>
+<p>Calibration Verification Number (CVN) is a checksum mechanism that enables OBD scan tools to detect calibration modification:</p>
+<p><strong>CVN calculation: </strong>CVN is typically a 2-byte or 4-byte CRC of the calibration dataset. Stored in ECU memory and reported via OBD PID $0602 (SAE J1979-2). <span class="cal-note"><strong>CVN restoration:</strong> failing to restore CVN after flashing causes MIL illumination after 3 drive cycles — always verify CVN with INCA or KESSv3 after each calibration write.</span></p>
+<p><strong>CVN update: </strong>Each calibration modification changes CVN. The new CVN must be written to the ECU after flashing. Tools like KESSv3 automatically compute and restore CVN.</p>
+<p><strong>CVN monitoring: </strong>If CVN mismatch is detected and the DTC threshold is exceeded, MIL illuminates. Typical threshold: 3 consecutive drive cycles with CVN mismatch.</p>
+<p><strong>Restoration: </strong>CVN restoration: when modifying calibration, the new CVN must be computed and stored in the ECU. Failure to restore CVN correctly = permanent MIL + DTC. Some aftermarket tools fail at CVN restoration for post-2022 MG1 variants.</p>
+<div class="note-critical"><strong>CRITICAL: For calibration engineers working with post-2020 MG1 ECUs: always verify CVN after flashing. Use INCA or KESSv3 to read back CVN and compare with expected value. A CVN mismatch that persists for 3 drive cycles will permanently illuminate MIL and require dealer-level diagnostic access to clear. In production calibration, CVN management is automated — but in development, it requires manual verification after each flash.</strong></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Seed/key required for write:</strong> any calibration modification requires UDS 0x27 authentication — read-only access is available without authentication via standard diagnostic session.</li>
+<li><strong>Signed calibration mandatory post-2020:</strong> calibration datasets must be digitally signed — aftermarket modification requires bootloader bypass which permanently compromises ECU security.</li>
+<li><strong>CVN verification is critical:</strong> failure to restore the correct CVN after flashing triggers MIL after 3 drive cycles — always verify CVN using INCA or KESSv3 immediately after each flash.</li>
+<li><strong>Bench access locked:</strong> post-2020 MG1 ECUs lock BDM/JTAG access — OBD Virtual Read is the only practical read method for locked ECUs.</li>
+</ul></div>
+</div>

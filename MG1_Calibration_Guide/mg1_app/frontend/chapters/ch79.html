@@ -1,0 +1,50 @@
+<div class="chapter" data-chapter="79">
+<h1 id="ch79" data-chapter="79" class="chapter-heading">79. EV Powertrain Deep Dive — Motor, Inverter &amp; Battery</h1>
+
+<h2>79.1 Electric Motor Fundamentals</h2>
+
+<div class="qa-pair">
+<h3>Q: Explain the different types of electric motors used in EVs.</h3>
+<p><strong>PMSM (Permanent Magnet Synchronous Motor):</strong> Most common in modern EVs (Tesla Model 3, Hyundai Kona, Mahindra XUV400). Rotor has permanent magnets, stator has three-phase windings. High efficiency (95-97%), high power density. Requires rotor position sensor for field-oriented control (FOC). <strong>Calibration parameters:</strong> Current angle advance, flux weakening threshold, torque-to-current maps (KF_TRQ2CUR).</p>
+<p><strong>IM (Induction Motor):</strong> Used in Tesla Model S/X (rear motor), some older EVs. Rotor has no magnets — current is induced by stator field. Lower efficiency (90-93%), but cheaper and more robust. No magnets means no cogging torque — smoother at low speeds. <strong>Calibration parameters:</strong> Slip speed target, rotor flux reference, field weakening strategy.</p>
+<p><strong>IPM (Interior Permanent Magnet):</strong> Magnets embedded inside rotor, not on surface. Exploits both magnet torque and reluctance torque (from rotor saliency). Higher efficiency than surface-mount PMSM, especially at high speeds. Used in Toyota Prius, most modern EVs. <strong>Calibration complexity:</strong> Requires MTPA (Maximum Torque Per Ampere) calibration — finding the optimal current angle that combines magnet and reluctance torque at every operating point.</p>
+<p><strong>SRM (Switched Reluctance Motor):</strong> No magnets, no rotor windings — pure reluctance torque. Cheapest, most robust, but high torque ripple and noise. Rare in passenger EVs (some BYD models). <strong>Calibration:</strong> Turn-on angle, turn-off angle, current reference — highly nonlinear, requires extensive mapping.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate a PMSM motor for maximum torque?</h3>
+<p><strong>Step 1 — MTPA calibration (low to medium speed):</strong> At each operating point (speed, torque demand), sweep the current angle (Id/Iq ratio) while keeping current magnitude constant. Measure output torque. The angle that produces maximum torque is the MTPA point. Build a map: torque_demand → (Id_ref, Iq_ref). This is the EV equivalent of spark timing MBT search in ICE.</p>
+<p><strong>Step 2 — Flux weakening calibration (high speed):</strong> Above base speed, the back-EMF exceeds the DC bus voltage — you must weaken the magnetic field by injecting negative Id current (demagnetizing current). Calibrate the Id vs speed profile: too little Id = torque limited by voltage; too much Id = excessive copper losses and demagnetization risk. The optimal Id minimizes total losses for each torque-speed point.</p>
+<p><strong>Step 3 — Torque accuracy calibration:</strong> Run the motor at every torque-speed combination with the MTPA + flux weakening maps. Measure actual torque on a dyno. Build a correction map: requested_torque → actual_torque_error. Apply correction to achieve torque accuracy < 2% across the entire operating range. This is critical for vehicle functions: creep, hill-hold, traction control, and DTE range prediction all depend on accurate torque knowledge.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: What calibration parameters are critical for the inverter?</h3>
+<p><strong>Switching frequency:</strong> Higher frequency (10-20 kHz) = lower current ripple, better sine wave, but higher switching losses. Lower frequency (4-8 kHz) = lower losses but more audible noise and torque ripple. Calibrate based on the vehicle NVH target — crossover point where switching noise vs torque ripple is optimized.</p>
+<p><strong>Dead time compensation:</strong> The time between turning off one IGBT and turning on the complementary IGBT (typically 0.5-2 µs). Too short = shoot-through (short circuit, destroys inverter). Too long = voltage distortion, torque ripple. Calibrate dead time vs DC bus voltage and current direction — requires inverter characterization on a test bench.</p>
+<p><strong>Current regulator gains (PI):</strong> The d-axis and q-axis current PI controllers need gains tuned for the motor's electrical parameters (Ld, Lq, Rs). Gains that work at one speed may cause oscillation at another. Calibrate gain scheduling: Kp, Ki as functions of rotor speed and DC bus voltage. Use Ziegler-Nichols or pole placement tuning, then verify with current step response (target: settling time < 2 ms, overshoot < 5%).</p>
+<p><strong>Thermal derating:</strong> IGBT junction temperature limits: typically 150-175°C. Calibrate the derating curve: as IGBT temperature rises, reduce maximum current linearly from 100% at 120°C to 0% at 175°C. Include hysteresis to prevent oscillation around the limit.</p>
+</div>
+
+<div class="qa-pair">
+<h3>Q: How do you calibrate the Battery Management System (BMS) for range prediction?</h3>
+<p><strong>SOC (State of Charge) calibration:</strong> (1) <strong>Coulomb counting:</strong> Integrate current over time to estimate SOC. Calibrate the current sensor offset (1-5 mA drift compensation) and the efficiency factor (0.95-0.98 for charge/discharge asymmetry); (2) <strong>OCV-SOC lookup:</strong> Map open-circuit voltage to SOC at different temperatures (25°C, 0°C, -10°C). OCV curve is flat in the middle (30-70% SOC) — small voltage errors cause large SOC errors here. Calibrate the Kalman filter fusion weight between coulomb counting and OCV estimation to handle this region.</p>
+<p><strong>SOH (State of Health) calibration:</strong> Estimate battery capacity fade from 100% to 80% over life. Calibrate: (1) Capacity estimation — use voltage rise during full charge; (2) Resistance estimation — use voltage drop during current pulses; (3) Aging model — Arrhenius-based model calibrated from cycle life tests at multiple temperatures. Range prediction accuracy depends directly on SOH accuracy.</p>
+<p><strong>DTE (Distance to Empty) calibration (your direct experience):</strong> DTE = (Usable_energy * SOC) / (Energy_consumption_per_km). Calibrate: (1) <strong>Energy consumption filter:</strong> Moving average of last 50 km with adaptive weighting — recent driving gets 70% weight, historical gets 30%. Calibrate the time constant: too short = jumpy DTE, too long = DTE that does not respond to driving style; (2) <strong>Reserve energy:</strong> Calibrate the buffer below 0% SOC display (typically 3-5% of total capacity) — ensures vehicle can still drive 10-15 km after display shows 0%; (3) <strong>Temperature correction:</strong> Battery capacity reduces at low temperature (20% reduction at -10°C). Calibrate the temperature correction map from thermal chamber characterization.</p>
+</div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+
+<li>PMSM calibration is the EV equivalent of ICE calibration — MTPA replaces MBT, flux weakening replaces VVT</li>
+
+<li>Torque accuracy calibration (&lt;2% error) is critical for all vehicle-level functions</li>
+
+<li>Inverter calibration (dead time, switching frequency, PI gains, thermal derating) determines NVH and efficiency</li>
+
+<li>BMS calibration directly affects DTE range prediction accuracy — your area of expertise</li>
+
+<li>EV calibration is less about emissions and more about efficiency, thermal management, and drivability</li>
+
+</ul></div>
+
+</div>

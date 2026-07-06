@@ -1,0 +1,163 @@
+<div class="chapter" data-chapter="32">
+<h1 id="ch32" data-chapter="32" class="chapter-heading">32. GPF (Gasoline Particulate Filter) Calibration</h1>
+<p>Gasoline Particulate Filters (GPF) are required for all Euro 6d/7 TGDI engines to meet PN (Particle Number) emission limits. GPF calibration encompasses soot loading modeling, regeneration strategy, ash management, and OBD monitoring. Unlike TWC calibration, GPF calibration is dominated by physical (pressure drop) and mechanical (regeneration) considerations rather than chemical conversion.</p>
+
+<h2>32.1 GPF Fundamentals</h2>
+<p>GPFs are wall-flow filters that physically trap particulate matter from the exhaust stream. The substrate is typically cordierite or silicon carbide (SiC) with alternating channels plugged at each end, forcing exhaust gas through the porous walls.</p>
+<div class="code-block"><pre><code>  GPF construction:
+    Inlet channel ───┐  ┌── Plugged outlet
+                     │  │
+    Exhaust flow →  ╱══╲ ← Porous wall (filtration media)
+                     │  │
+    Plugged inlet ───┘  └── Outlet channel
+
+    Wall-flow filter: gas passes through wall, particles are trapped.
+    Filtration efficiency: 90-99% for particles &gt; 23nm.
+
+  Key GPF design parameters that affect calibration:
+    Substrate type:  Cordierite (lower ΔP, lower cost, lower thermal mass)
+                     SiC (higher ΔP, higher cost, better thermal durability)
+    Cell density:    200-400 cpsi (higher = more filtration area)
+    Wall thickness:  8-12 mil (thinner = lower ΔP, weaker)
+    Volume:          1.5-3.0 × engine displacement
+    Ash capacity:    40-80 g/L (determines service interval)</code></pre></div>
+<p><strong>Calibration significance: </strong>The GPF substrate and geometry determine the baseline pressure drop, which directly affects engine pumping work (fuel consumption penalty of 1-3%). The calibration engineer must balance regeneration frequency (fuel penalty) against backpressure (steady-state penalty). GPF calibration has no impact on engine-out emissions but is essential for tailpipe PN compliance.</p>
+
+<h2>32.2 Soot Loading Model</h2>
+<p>The ECU estimates GPF soot load in real-time using a differential pressure (ΔP) model. As soot accumulates, the pressure drop across the GPF increases. This model is the foundation of regeneration scheduling and OBD monitoring.</p>
+<div class="code-block"><pre><code>  GPF pressure drop model:
+    ΔP_GPF = ΔP_flow + ΔP_soot + ΔP_ash
+
+    ΔP_flow = C1 × μ × V_dot × (L / A_honeycomb)
+      C1 = geometric constant (function of cell density, wall thickness)
+      μ = exhaust gas dynamic viscosity (temperature dependent)
+      V_dot = volumetric exhaust flow rate
+      L = GPF length, A_honeycomb = open frontal area
+
+    ΔP_soot = C2 × μ × V_dot × m_soot / A_filt
+      C2 = soot layer permeability constant
+      m_soot = estimated soot mass [g/L]
+      A_filt = total filtration area
+
+    ΔP_ash = C3 × μ × V_dot × m_ash / A_filt
+      C3 = ash layer permeability constant (less permeable than soot)
+      m_ash = estimated ash mass [g/L] (accumulates with mileage)
+
+  Simplified calibration form (used in MG1):
+    ΔP_GPF = KFGPF_DP_BASE × ṁ_exh × f(T_exh)
+             + KFGPF_DP_SOOT × ṁ_exh × SOOT_LOAD
+             + KFGPF_DP_ASH × ṁ_exh × ASH_LOAD
+
+    KFGPF_DP_BASE:  baseline ΔP coefficient (clean filter calibration)
+    KFGPF_DP_SOOT:  soot contribution coefficient (from loaded filter test)
+    KFGPF_DP_ASH:   ash contribution coefficient (from aged filter test)
+    f(T_exh):       temperature correction (viscosity vs temperature)</code></pre></div>
+<p><strong>Calibration procedure: </strong>Install new GPF on engine dyno. Measure ΔP across GPF at exhaust flow sweep (50-800 kg/h) at 3-4 temperatures (200-600°C). Fit KFGPF_DP_BASE. Repeat with soot-loaded GPF (6-8 g/L soot) to fit KFGPF_DP_SOOT. Repeat with ash-loaded GPF (40-80 g/L ash from accelerated aging) to fit KFGPF_DP_ASH.</p>
+
+<h2>32.3 Regeneration Strategy</h2>
+<p>GPF regeneration is the process of oxidizing trapped soot to CO₂. Unlike diesel DPF, GPF regeneration occurs primarily at high-load driving conditions (motorway) due to the higher exhaust temperature required for soot oxidation in an oxygen-rich environment.</p>
+<div class="code-block"><pre><code>  Soot oxidation kinetics:
+    C + O₂ → CO₂    (primary reaction at λ &gt; 1.0)
+    Rate = A × exp(-Ea/(R × T_exh)) × [O₂]^n × m_soot
+
+    A = pre-exponential factor (KFGPF_REG_A)
+    Ea = activation energy (≈ 120-180 kJ/mol for gasoline soot)
+    [O₂] = oxygen concentration (function of λ)
+    m_soot = available soot mass
+
+    Critical temperature: T_reg_min ≈ 500-550°C for gasoline soot
+    (Diesel DPF requires 550-650°C — gasoline soot is more reactive
+     due to higher volatile fraction and different morphology)
+
+  Regeneration modes:
+    Passive regeneration: occurs naturally during sustained high-load
+      (motorway driving, EGT &gt; 500°C, λ &gt; 1.0). No calibration action needed.
+      Rate depends on λ, temperature, and space velocity.
+
+    Active regeneration: ECU intervenes to raise EGT above 550°C.
+      Methods (in order of preference):
+        1. Spark retard (ETAZW &lt; 1.0): retard 5-15° from MBT.
+           Raises EGT by 50-150°C. Fuel penalty: 2-8%.
+        2. Late post-injection: inject fuel during expansion stroke.
+           Fuel oxidation in exhaust raises EGT. Penalty: 5-15%.
+        3. Lambda enrichment: leaner λ (1.15-1.25) increases
+           oxygen available for soot oxidation. Penalty: 1-3%.</code></pre></div>
+<p><strong>Calibration procedure: </strong>Determine KFGPF_REG_TMIN: minimum temperature for regeneration. Run engine at steady-state with soot-loaded GPF, vary EGT in 25°C steps, measure ΔP decrease rate. The temperature where soot oxidation rate exceeds 0.1 g/L/min is T_reg_min. <span class="cal-note"><strong>KFGPF_REG_TMIN:</strong> gasoline soot oxidizes at 500-550°C, lower than diesel DPF (550-650°C). Do not assume diesel DPF temperatures — validate on your specific engine and soot type.</span></p>
+
+<h2>32.4 Ash Management</h2>
+<p>Ash from oil consumption accumulates in the GPF over the vehicle lifetime. Ash is non-combustible and permanently reduces the available volume for soot storage, increasing regeneration frequency as the vehicle ages.</p>
+<div class="code-block"><pre><code>  Ash accumulation model:
+    ASH_LOAD = ∫ KFGPF_ASH_RATE × ṁ_oil × dt
+    KFGPF_ASH_RATE = ash production per unit oil consumed
+      Typical: 0.5-2.0 g ash per 1000 km (depends on oil quality)
+
+    Ash distribution: ash accumulates at the rear of the GPF
+      (end-plug) and reduces the effective filtration length.
+      This creates a "shortened" GPF with higher ΔP and lower
+      soot storage capacity.
+
+    Effect on calibration:
+      - Regeneration interval decreases with ash load
+      - ΔP model must include ash term (KFGPF_DP_ASH)
+      - End-of-life regeneration interval may be 2-3× more frequent
+      - OBD thresholds must account for ash accumulation
+
+  Calibration parameters:
+    KFGPF_ASH_RATE:    ash production rate [g/km or g/h]
+    KFGPF_ASH_CAP:     maximum ash storage capacity [g/L]
+    KFGPF_DP_ASH:      ΔP contribution per g/L ash [hPa per g/L]
+    KFGPF_SOOT_MAX:    maximum soot load (decreases with ash) [g/L]
+    KFGPF_REG_INTV:    regeneration interval target [km]</code></pre></div>
+
+<h2>32.5 GPF OBD Monitoring</h2>
+<p>OBD requires monitoring of the GPF for proper function: efficiency monitoring, ΔP sensor diagnostics, and regeneration system monitoring.</p>
+<div class="table-wrap"><table><tr><th>OBD Monitor</th><th>Method</th><th>Threshold</th><th>Calibration Parameter</th></tr>
+<tr><td>GPF efficiency monitor</td><td>Compare ΔP at known soot load to threshold. If ΔP &lt; expected for given soot load, GPF may be damaged or missing.</td><td>ΔP &lt; 50% of expected at moderate soot load</td><td>KFGPF_MON_EFF_THR</td></tr>
+<tr><td>ΔP sensor rationality</td><td>At idle or deceleration fuel cut-off (DFCO), ΔP should be near zero. Compare to ambient pressure sensor.</td><td>|ΔP_sensor - P_amb| &gt; threshold during DFCO</td><td>KFGPF_MON_DP_PLAUS</td></tr>
+<tr><td>GPF soot load threshold</td><td>Maximum soot load before regeneration must occur. If exceeded, induce regeneration or illuminate MIL.</td><td>Soot load &gt; KFGPF_SOOT_MAX (typically 6-10 g/L)</td><td>KFGPF_SOOT_MAX, KFGPF_MON_SOOT_THR</td></tr>
+<tr><td>Regeneration system monitor</td><td>Monitor EGT during commanded regeneration. If EGT does not reach T_reg_min, regeneration is ineffective.</td><td>EGT &lt; T_reg_min for &gt; 60s during active regen</td><td>KFGPF_MON_REG_TEMP, KFGPF_MON_REG_TIME</td></tr>
+<tr><td>GPF missing/removed</td><td>ΔP too low at all conditions. Detect by comparing ΔP to flow-based model.</td><td>ΔP &lt; 0.3 × modeled ΔP over drive cycle</td><td>KFGPF_MON_DP_MIN</td></tr></table></div>
+
+<h2>32.6 GPF and Cold Start PN Management</h2>
+<p>During cold start, the GPF is below its operating temperature and provides limited filtration. Engine-out PN must be minimized during the first 100-200 seconds until the GPF reaches light-off temperature.</p>
+<div class="code-block"><pre><code>  GPF light-off behavior:
+    Cold GPF (T &lt; 200°C): filtration efficiency &lt; 50%
+      (particles pass through due to thermophoresis being dominant
+       mechanism — deposition by diffusion is limited at low temp)
+
+    Warm GPF (T &gt; 300°C): filtration efficiency &gt; 95%
+      (diffusion and interception become effective)
+
+    Time to light-off: typically 60-180s depending on:
+      - Cold start calibration (catalyst heating strategy)
+      - GPF position (close-coupled vs underfloor)
+      - Ambient temperature
+
+  Calibration strategies for cold start PN:
+    1. Injection timing retard: late injection reduces wall wetting
+       and pool fire PN. KFINJ_PN_CRANK: injection timing during crank.
+    2. Injection pressure increase: KFINJ_PN_PRESS_COLD.
+       Higher pressure (200-300 bar) reduces PN during cold start.
+    3. Split injection during warm-up: KFINJ_PN_SPLIT_COLD.
+       Multiple small injections reduce fuel impingement.
+    4. Lambda optimization: slightly lean λ (1.0-1.05) reduces PN
+       but may increase NOx. KFLAM_PN_COLD.
+    5. Delayed GPF regen: avoid regeneration during cold operation
+       (inefficient and may not complete).</code></pre></div>
+
+<h2>32.7 GPF Calibration Workflow</h2>
+<p>The complete GPF calibration workflow spans bench testing to vehicle validation:</p>
+<p><strong>1. GPF characterization (bench): </strong>Install GPF in exhaust flow bench. Measure ΔP vs flow (50-800 kg/h) at 3 temperatures (200, 400, 600°C). Fit KFGPF_DP_BASE. Repeat with soot-loaded (6 g/L) and ash-loaded (40 g/L) GPFs. Fit soot and ash coefficients.</p>
+<p><strong>2. Soot loading model calibration (dyno): </strong>Run engine with GPF at 20 operating points. Measure soot loading rate at each point using gravimetric GPF weighing. Calibrate soot emission model and verify ΔP model accuracy.</p>
+<p><strong>3. Regeneration strategy (dyno + vehicle): </strong>Determine T_reg_min. Calibrate active regeneration EGT target (spark retard profile). Verify regeneration completion within defined time/soot load window. Test regeneration at worst-case conditions (low speed, low load).</p>
+<p><strong>4. OBD threshold setting (dyno + vehicle): </strong>Install damaged/missing GPF scenarios. Verify OBD detection within required drive cycles. Set thresholds with margin to false detection.</p>
+<p><strong>5. Aging validation: </strong>Run catalyst aging cycles (e.g., 100k km equivalent). Verify GPF ΔP model accuracy, regeneration effectiveness, and OBD detection at end-of-life.</p>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>Soot Loading Model:</strong> Requires three ΔP characterization states: clean GPF (KFGPF_DP_BASE), soot-loaded (KFGPF_DP_SOOT), and ash-loaded (KFGPF_DP_ASH). Each uses an exhaust flow sweep at 3-4 temperatures.</li>
+<li><strong>Regeneration Temperature:</strong> Gasoline soot oxidizes at 500-550°C, lower than diesel DPF. Validate T_reg_min by measuring ΔP decrease rate at 25°C intervals.</li>
+<li><strong>Ash Management:</strong> Regeneration frequency increases 2-3× at end-of-life. Ash is non-combustible and permanently reduces soot storage capacity — calibrate OBD thresholds for aged condition.</li>
+<li><strong>Cold Start PN:</strong> GPF filtration efficiency is below 50% until 200°C. Minimize engine-out PN during the first 60-180s through injection timing, pressure, and split injection strategies.</li>
+</ul></div>
+
+</div>

@@ -1,0 +1,335 @@
+<div class="chapter" data-chapter="102">
+<h1 id="ch102" data-chapter="102" class="chapter-heading">102. Time Series Analysis, Forecasting &amp; ML Deployment</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> Engine calibration generates massive amounts of time-ordered data: continuous sensor streams at 10-100 Hz, engine cycle data at up to 100 Hz per cylinder, and emission measurements over regulatory drive cycles. This chapter covers: time series decomposition and feature extraction, classical forecasting methods (ARIMA, exponential smoothing), deep learning for time series (LSTM, Temporal CNNs, Transformers), change point detection for aging and fault monitoring, and the practical aspects of deploying ML models in production ECUs (model serialization, ONNX, runtime inference, monitoring, drift detection, OTA updates).</div>
+
+<h2>102.1 Time Series Fundamentals for Engine Data</h2>
+
+<h3>Structure of Engine Time Series</h3>
+
+<div class="code-block"><pre><code>  Engine data comes at multiple time scales:
+  
+  ┌──────────────────┬────────────┬────────────┬───────────────┐
+  │ Signal           │ Frequency  │ Samples    │ Typical Range │
+  ├──────────────────┼────────────┼────────────┼───────────────┤
+  │ Crank angle      │ 100-200 kHz│ Per cycle  │ 0-720° CA     │
+  │ (pressure, knock)│            │            │               │
+  ├──────────────────┼────────────┼────────────┼───────────────┤
+  │ Engine cycle     │ 10-100 Hz  │ Per cycle  │ 0-6000 RPM    │
+  │ (torque, lambda) │            │            │               │
+  ├──────────────────┼────────────┼────────────┼───────────────┤
+  │ Control loop     │ 10-100 Hz  │ Every loop │ Real-time     │
+  │ (actuators, est.)│            │            │               │
+  ├──────────────────┼────────────┼────────────┼───────────────┤
+  │ Drive cycle      │ 1-10 Hz    │ 30 min     │ WLTC, RDE     │
+  │ (emissions, fuel)│            │            │               │
+  ├──────────────────┼────────────┼────────────┼───────────────┤
+  │ Fleet monitoring │ 0.01-1 Hz  │ Lifetime   │ Years         │
+  │ (aging, faults)  │            │            │               │
+  └──────────────────┴────────────┴────────────┴───────────────┘</code></pre></div>
+
+<h3>Time Series Decomposition</h3>
+
+<div class="code-block"><pre><code>  Any time series can be decomposed into:
+  
+  y(t) = Trend(t) + Seasonality(t) + Residual(t)
+  
+  Trend: long-term direction (engine aging over months)
+  Seasonality: periodic patterns (drive cycle phases, daily temp cycles)
+  Residual: noise + irregular events (transient spikes, sensor glitches)
+  
+  For engine data:
+    Trend = catalyst degradation, injector coking, oil aging
+    Seasonality = WLTC phases (urban → rural → highway)
+    Residual = gear shifts, tip-in/tip-out transients
+  
+  Moving average (trend extraction):
+    Trend(t) = (1/w) × Σ_{i=0}^{w-1} y(t-i)
+    w = window size (e.g., 100 engine cycles for torque trend)
+  
+  Seasonal decomposition (STL — Seasonal-Trend using LOESS):
+    - Robust to outliers
+    - Handles changing seasonality (drive cycle varies)
+    - Returns: trend, seasonal, and remainder components
+    → Use STL to separate catalyst aging (trend) from
+      drive cycle effects (seasonal)</code></pre></div>
+
+<h2>102.2 Classical Time Series Models</h2>
+
+<h3>ARIMA (AutoRegressive Integrated Moving Average)</h3>
+
+<div class="code-block"><pre><code>  ARIMA(p, d, q) model:
+  
+  AR(p): y_t = c + φ₁y_{t-1} + ... + φ_py_{t-p} + ε_t
+    → AutoRegressive: predict from past values
+    → p = number of lag terms
+  
+  I(d): Δᵈy_t (differencing to make stationary)
+    → d = 0: raw data (already stationary)
+    → d = 1: first difference Δy_t = y_t - y_{t-1}
+    → d = 2: second difference (rare)
+  
+  MA(q): y_t = μ + ε_t + θ₁ε_{t-1} + ... + θ_qε_{t-q}
+    → Moving Average: predict from past errors
+    → q = number of error lag terms
+  
+  Full ARIMA: (1-Σφ_iL^i)(1-L)ᵈy_t = (1+Σθ_iL^i)ε_t
+    where L = lag operator: L(y_t) = y_{t-1}
+  
+  Order selection (AIC/BIC):
+    Lower AIC/BIC = better model
+    Grid search over p=0..5, d=0..2, q=0..5
+    → For engine data: typically p=2-3, d=0-1, q=1-2
+  
+  Calibration use — sensor prediction:
+    - Predict catalyst temperature 10 seconds ahead
+    - ARIMA with p=2, d=0, q=1: uses last 2 temperature readings
+      and last prediction error
+    - 5-10% RMSE improvement over naive persistence forecast
+    - Limitation: ARIMA assumes LINEAR relationships</code></pre></div>
+
+<h3>Exponential Smoothing</h3>
+
+<div class="code-block"><pre><code>  Simple Exponential Smoothing:
+    ŷ_{t+1} = α × y_t + (1-α) × ŷ_t
+    
+    α = smoothing factor (0-1)
+    α close to 1: trusts recent observations heavily (fast adaptation)
+    α close to 0: smooth, slow to change
+    → Equivalent to: ŷ_{t+1} = ŷ_t + α × (y_t - ŷ_t)
+      (current prediction + α × prediction error)
+  
+  Holt's Linear Trend (double exponential):
+    Level: L_t = α × y_t + (1-α) × (L_{t-1} + T_{t-1})
+    Trend: T_t = β × (L_t - L_{t-1}) + (1-β) × T_{t-1}
+    Forecast: ŷ_{t+h} = L_t + h × T_t
+    
+    β = trend smoothing factor
+    → Captures trend (engine aging, sensor drift)
+  
+  Holt-Winters (triple exponential — with seasonality):
+    Adds seasonal component S_t with period m:
+    ŷ_{t+h} = (L_t + h × T_t) × S_{t+h-m×(k+1)}
+    
+    → Captures periodic patterns (daily temperature cycles,
+      WLTC phases, urban/highway driving)
+  
+  Calibration — real-time sensor smoothing:
+    λ sensor signal is noisy. Holt-Winters with:
+      α = 0.3 (moderate smoothing)
+      β = 0.01 (very slow trend — sensor aging over months)
+      m = 100 (engine cycle period for combustion cycle)
+    → Clean lambda signal for feedback control</code></pre></div>
+
+<h2>102.3 Deep Learning for Time Series</h2>
+
+<h3>Temporal Convolutional Networks (TCN)</h3>
+
+<div class="code-block"><pre><code>  TCN uses causal convolutions (no information leakage from future)
+  with dilated convolutions (exponential receptive field growth):
+  
+  Dilated convolution:
+    (F ∗_d x)(t) = Σ_{i=0}^{k-1} f(i) × x(t - d × i)
+    
+    d = dilation factor (1, 2, 4, 8, ...)
+    k = kernel size
+    
+    Layer 1: d=1 → receptive field = k
+    Layer 2: d=2 → receptive field = k × 2
+    Layer 3: d=4 → receptive field = k × 4
+    Layer L: d=2^{L-1} → receptive field = k × 2^{L-1}
+    
+    With k=3, L=8: receptive field = 3 × 2^7 = 384 time steps!
+    → TCN captures long-range dependencies efficiently
+  
+  Advantages over LSTM:
+    - Parallel training (no sequential dependencies)
+    - Stable gradients (no vanishing/exploding)
+    - Smaller memory footprint
+    - Often better performance on time series benchmarks
+  
+  Calibration — exhaust temperature prediction:
+    Input: 100 time steps of [RPM, load, spark, lambda]
+    Output: exhaust temperature 1 second ahead
+    TCN with k=3, L=6 (receptive field = 192 steps = 1.92 s at 100 Hz)
+    → RMSE 40% lower than LSTM for same training time</code></pre></div>
+
+<h3>Transformers for Time Series</h3>
+
+<div class="code-block"><pre><code>  Transformer architecture (from NLP) has been adapted for
+  time series forecasting with state-of-the-art results.
+  
+  Key components:
+    Self-attention: 
+      Attention(Q, K, V) = softmax(Q × Kᵀ / √d_k) × V
+      
+      Q = queries (current time step)
+      K = keys (all time steps — which ones are relevant?)
+      V = values (information to aggregate)
+      
+      → Learns which past time steps are most relevant for
+        predicting the current step
+      → "The current exhaust temperature depends MOST on
+        the exhaust temp 5 seconds ago (thermal inertia)"
+  
+    Positional encoding:
+      Adds time position information (sequence order matters)
+      PE(pos, 2i) = sin(pos/10000^{2i/d_model})
+      PE(pos, 2i+1) = cos(pos/10000^{2i/d_model})
+  
+  Informer (efficient transformer for long sequences):
+    - ProbSparse self-attention (selects dominant attention pairs)
+    - O(N log N) vs O(N²) for standard attention
+    - Self-attention distilling (reduces dimension layer by layer)
+    - Handles sequences of 1000+ time steps
+  
+  Calibration potential:
+    - Drive-cycle-wide emission prediction from 1800-second WLTC
+    - Captures long-range dependencies: "catalyst light-off at
+      200 seconds affects NOx at 1500 seconds"
+    - Currently limited by ECU memory (transformer = large model)
+    → Offline analysis tool, not yet for on-ECU deployment</code></pre></div>
+
+<h2>102.4 Change Point Detection</h2>
+
+<h3>Detecting Calibration Drift &amp; Component Aging</h3>
+
+<div class="code-block"><pre><code>  Change point detection identifies when the statistical
+  properties of a time series change — crucial for detecting
+  calibration drift and component failure.
+  
+  CUSUM (Cumulative Sum):
+    S_t = max(0, S_{t-1} + (y_t - μ - k))
+    
+    μ = target mean (baseline emission level)
+    k = allowable slack (tolerable deviation)
+    h = threshold for alarm
+    
+    When S_t > h: CHANGE DETECTED
+    → "NOx has been above baseline for too long — catalyst
+      may be degrading"
+  
+  Bayesian change point detection:
+    Models the time series as segments separated by change points.
+    P(change at t | data) ∝ P(data | change at t) × P(change at t)
+    
+    Online detection (processing data as it arrives):
+    - Run-length: time since last change point
+    - Posterior probability of change at each new data point
+    - Alerts when P(change) > threshold
+  
+  Calibration — fleet monitoring:
+    Monitor NOx sensor signal per vehicle over time.
+    CUSUM detects when a vehicle's emissions start drifting.
+    → Trigger: "Vehicle #1427: NOx increased 15% over 3 months"
+    → Root cause diagnosis: check catalyst efficiency monitor
+    → OTA calibration update or service notification</code></pre></div>
+
+<h2>102.5 ML Model Deployment on ECU</h2>
+
+<h3>Model Serialization &amp; Formats</h3>
+
+<div class="code-block"><pre><code>  From training environment to ECU:
+  
+  1. Train in Python (PyTorch, TensorFlow, scikit-learn, XGBoost)
+  2. Export to portable format:
+     ONNX (Open Neural Network Exchange):
+       - Industry standard for model interchange
+       - Supports: NN, tree-based, SVM, linear models
+       - Includes: graph definition, weights, preprocessing
+       - Optimized inference: ONNX Runtime (< 100 KB for simple models)
+     
+     PMML (Predictive Model Markup Language):
+       - Older standard, broader algorithm support
+       - XML-based (verbose)
+       - Still used in some embedded toolchains
+  
+  3. Convert to ECU-specific format:
+     - Quantized INT8 for AURIX TC3xx
+     - Hand-coded C from model weights (for simple MLP)
+     - Lookup table from tree ensemble (Random Forest → table)
+  
+  ECU inference engines:
+    - TensorFlow Lite Micro: 20-50 KB, supports quantized models
+    - ONNX Runtime Micro: 30-80 KB, supports ONNX opset 15+
+    - Custom C code: 5-10 KB (most compact, most work)</code></pre></div>
+
+<h3>Model Monitoring &amp; Drift Detection</h3>
+
+<div class="code-block"><pre><code>  Once deployed, ML models degrade over time:
+  
+  Data drift: input distribution changes (new driving patterns)
+  Concept drift: input-output relationship changes (engine aging)
+  
+  Monitoring metrics (computed in ECU and sent to cloud):
+    1. Prediction error proxy:
+       - No ground truth available in production!
+       - Use: prediction consistency (same input → same output?)
+       - Use: reconstruction error (autoencoder-based detection)
+  
+    2. Input distribution statistics:
+       - Mean, std, percentiles per feature
+       - Tracked over rolling windows (24h, 7d, 30d)
+       - If distribution shifts > threshold → drift alert
+  
+    3. Model confidence:
+       - GP predictive variance (if using GP)
+       - Ensemble disagreement (if using ensemble)
+       - Dropout-based uncertainty (MC Dropout)
+       - If confidence drops → prediction is unreliable
+  
+    4. Performance validation trigger:
+       - When drift detected: flag model for re-validation
+       - Download recent labeled data (OTA or workshop visit)
+       - Compare model prediction to actual measurements
+       - If error > threshold: retrain or rollback</code></pre></div>
+
+<h3>OTA (Over-the-Air) Model Updates</h3>
+
+<div class="code-block"><pre><code>  OTA update workflow for ML calibration models:
+  
+  ┌──────────────────────────────────────────────────────────────┐
+  │ 1. Monitoring detects drift in vehicle fleet                │
+  │    → 5% of vehicles show increased NOx prediction error     │
+  │                                                              │
+  │ 2. Cloud server: collect recent labeled data from affected  │
+  │    vehicles (100 MB per vehicle, encrypted)                 │
+  │                                                              │
+  │ 3. Train updated model in cloud                             │
+  │    → Fine-tune existing model on new data                   │
+  │    → Validate on held-out test set                          │
+  │    → Quantize to INT8                                       │
+  │                                                              │
+  │ 4. OTA package (encrypted, signed):                         │
+  │    - New model weights: 50-200 KB                           │
+  │    - Rollback capability: keep previous 2 versions          │
+  │    - Campaign: update 10000 vehicles over 1 week            │
+  │                                                              │
+  │ 5. Vehicle receives update:                                 │
+  │    - Download when on WiFi (5 minutes at 1 Mbps)            │
+  │    - Validate signature (security)                          │
+  │    - Store in flash (backup partition)                      │
+  │    - Activate on next key cycle                             │
+  │    - Monitor: compare before/after prediction error         │
+  │                                                              │
+  │ 6. If error INCREASES after update:                         │
+  │    - Rollback to previous model AUTOMATICALLY               │
+  │    - Report anomaly to cloud                                │
+  └──────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>102.6 Key Takeaways</h2>
+
+<div class="key-takeaways">
+<h3>Key Takeaways</h3>
+<ul>
+<li><strong>Time series decomposition separates trend, seasonality, and noise</strong> — STL decomposition isolates aging (trend) from driving pattern effects (seasonality). Critical for fleet monitoring and emissions durability assessment.</li>
+<li><strong>ARIMA is the classical baseline for time series forecasting</strong> — linear, interpretable, works well for short horizons. Not suitable for nonlinear engine dynamics. Compares favorably against naive persistence for 1-10 step ahead forecasts.</li>
+<li><strong>Holt-Winters captures trend and seasonality simultaneously</strong> — triple exponential smoothing with α (level), β (trend), γ (seasonal) parameters. Use for real-time sensor signal cleaning and short-term forecasting.</li>
+<li><strong>TCNs outperform LSTMs for many engine time series tasks</strong> — parallel training, stable gradients, smaller memory. Causal dilated convolutions provide large receptive fields efficiently. 40% lower RMSE for exhaust temperature prediction.</li>
+<li><strong>Transformers show state-of-the-art long-horizon forecasting</strong> — self-attention captures dependencies across the entire drive cycle. Currently limited to offline analysis (too large for ECU), but Informer reduces complexity to O(N log N).</li>
+<li><strong>CUSUM and Bayesian methods detect calibration drift online</strong> — cumulative sum of deviations from baseline identifies when emissions or performance start degrading. Enable condition-based maintenance and OTA calibration updates.</li>
+<li><strong>ML deployment requires model compression and monitoring</strong> — ONNX for model interchange, INT8 quantization for ECU memory, TensorFlow Lite Micro or ONNX Runtime Micro for inference. Deployed models must be monitored for data/concept drift.</li>
+<li><strong>OTA enables continuous model improvement</strong> — detect drift → collect data → fine-tune in cloud → sign and distribute → validate on vehicle → rollback if degraded. The ML calibration model improves over the vehicle's lifetime, not just at initial release.</li>
+</ul>
+</div>
+</div>

@@ -1,0 +1,76 @@
+<div class="chapter" data-chapter="16">
+<h1 id="ch16" data-chapter="16" class="chapter-heading">16. MG1 Calibration Parameter Reference</h1>
+<p>This chapter provides a complete reference of key MG1 calibration parameters organized by function group. This is not exhaustive — each OEM calibration may add or remove parameters — but covers the core set common across MG1 variants.</p>
+<h2>16.1 Torque Model (VECM)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>MDNORM</td><td>SCALAR</td><td>Torque normalization constant</td><td>Nm</td></tr>
+<tr><td>KFMIOP</td><td>MAP</td><td>Optimum engine torque (charge -&gt; torque)</td><td>% <span class="cal-note"><strong>KFMIOP:</strong> This is the foundation of the entire torque structure. Every torque request, monitoring path, and limit calculation traces back to KFMIOP accuracy. Validate round-trip error &lt; 2% before proceeding to any other calibration.</span></td></tr>
+<tr><td>KFMIRL</td><td>MAP</td><td>Nominal charge conversion (torque -&gt; charge)</td><td>%</td></tr>
+<tr><td>KFMIOP_MON</td><td>MAP</td><td>Optimum torque for monitoring (copy of KFMIOP)</td><td>%</td></tr>
+<tr><td>KFMIRL_MON</td><td>MAP</td><td>Nominal charge for monitoring (copy of KFMIRL)</td><td>%</td></tr>
+<tr><td>KFZWOP</td><td>MAP</td><td>Optimum ignition angle at lambda=1</td><td>deg BTDC</td></tr>
+<tr><td>KFZWOP_MON</td><td>MAP</td><td>Optimum ignition angle for monitoring</td><td>deg BTDC</td></tr>
+<tr><td>ETAZW</td><td>MAP</td><td>Ignition angle efficiency</td><td>%</td></tr>
+<tr><td>ETALAM</td><td>MAP</td><td>Lambda efficiency factor</td><td>%</td></tr>
+<tr><td>MDVERL</td><td>MAP</td><td>Mechanical loss torque</td><td>% of MDNORM</td></tr>
+<tr><td>MDMAXNMOT</td><td>MAP</td><td>Maximum indicated torque limit vs RPM</td><td>% of MDNORM</td></tr></table></div>
+<h2>16.2 Torque Management (TQMG)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>KFPED_NORM</td><td>CURVE</td><td>Pedal map - Normal mode</td><td>% pedal -&gt; % torque</td></tr>
+<tr><td>KFPED_SPORT</td><td>CURVE</td><td>Pedal map - Sport mode</td><td>% pedal -&gt; % torque</td></tr>
+<tr><td>KFPED_ECO</td><td>CURVE</td><td>Pedal map - Eco mode</td><td>% pedal -&gt; % torque</td></tr>
+<tr><td>KFPED_WINTER</td><td>CURVE</td><td>Pedal map - Winter mode</td><td>% pedal -&gt; % torque</td></tr>
+<tr><td>TQ_MON_THRESH</td><td>SCALAR</td><td>Torque monitoring discrepancy threshold</td><td>% of MDNORM</td></tr>
+<tr><td>TQ_MON_TIMEOUT</td><td>SCALAR</td><td>Monitoring error timeout to limp mode</td><td>ms</td></tr>
+<tr><td>MDMAXGEAR</td><td>MAP</td><td>Maximum torque per gear</td><td>% of MDNORM</td></tr></table></div>
+<h2>16.3 Air Charge (ACHC)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>MDKCHRG_A0..A8</td><td>SCALAR</td><td>Volumetric efficiency model coefficients</td><td>-</td></tr>
+<tr><td>KFH_AFM</td><td>MAP</td><td>HFM/MAF sensor linearization</td><td>correction factor</td></tr>
+<tr><td>KFMP_KORR</td><td>MAP</td><td>MAP sensor correction</td><td>mbar</td></tr>
+<tr><td>KFT_ANS</td><td>CURVE</td><td>Intake manifold temperature correction</td><td>C</td></tr>
+<tr><td>KFTHR_KENN</td><td>CURVE</td><td>Throttle characteristic: angle -&gt; effective area</td><td>mm2</td></tr>
+<tr><td>KFVVT_CHRG</td><td>MAP</td><td>VVT influence on volumetric efficiency</td><td>% per deg</td></tr></table></div>
+<h2>16.4 Boost Control (BOOS)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>LDRXN</td><td>MAP</td><td>Maximum cylinder charge limit (boost ceiling)</td><td>% or mg/stroke</td></tr>
+<tr><td>LDRUN</td><td>MAP</td><td>Boost pressure target (derived from LDRXN)</td><td>mbar abs</td></tr>
+<tr><td>KFLDRW</td><td>MAP</td><td>Wastegate base duty cycle</td><td>% PWM</td></tr>
+<tr><td>KFLDRW_SPOOL</td><td>MAP</td><td>Wastegate duty during turbo spool-up</td><td>% PWM</td></tr>
+<tr><td>KFP_LDR</td><td>MAP</td><td>Boost PID proportional gain</td><td>-</td></tr>
+<tr><td>KFI_LDR</td><td>MAP</td><td>Boost PID integral gain</td><td>-</td></tr>
+<tr><td>KFPLDR_LAD</td><td>CURVE</td><td>Altitude boost derating factor</td><td>factor 0-1</td></tr></table></div>
+<h2>16.5 Ignition (IGNM)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>KFZWOP</td><td>MAP</td><td>Optimum ignition angle (MBT)</td><td>deg BTDC</td></tr>
+<tr><td>KFZW_TEMP</td><td>MAP</td><td>Coolant temperature correction to KFZWOP</td><td>deg</td></tr>
+<tr><td>KFZW_IAT</td><td>MAP</td><td>Intake air temperature correction</td><td>deg</td></tr>
+<tr><td>KFZW_ALT</td><td>CURVE</td><td>Altitude correction to KFZWOP</td><td>deg</td></tr>
+<tr><td>KFDETAZW</td><td>MAP</td><td>Ignition efficiency gradient (dETAZW/dZW)</td><td>% per deg</td></tr>
+<tr><td>KFZW_KAT</td><td>MAP</td><td>Catalyst heating retard</td><td>deg</td></tr>
+<tr><td>KFKR_AMP</td><td>MAP</td><td>Knock detection amplitude threshold</td><td>g</td></tr>
+<tr><td>KFKR_MAX</td><td>SCALAR</td><td>Maximum per-cylinder knock adaptation</td><td>deg</td></tr>
+<tr><td>KFKR_RATE</td><td>SCALAR</td><td>Knock adaptation learning rate</td><td>deg/hour</td></tr></table></div>
+<h2>16.6 Fuel &amp; Lambda (FUEL)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>LAMBAS</td><td>SCALAR</td><td>Base lambda target</td><td>lambda</td></tr>
+<tr><td>LAM_PWR_ON</td><td>MAP</td><td>Power enrichment load threshold</td><td>% load</td></tr>
+<tr><td>LAM_CP_EGT</td><td>SCALAR</td><td>EGT threshold for component protection enrichment</td><td>C</td></tr>
+<tr><td>LAM_WU_FAC</td><td>CURVE</td><td>Warm-up enrichment factor vs coolant temp</td><td>factor</td></tr>
+<tr><td>LAM_KNOCK_INC</td><td>SCALAR</td><td>Lambda enrichment per knock event</td><td>lambda</td></tr>
+<tr><td>KFP_LAM_PRE</td><td>MAP</td><td>Pre-cat lambda PI proportional gain</td><td>-</td></tr>
+<tr><td>KFI_LAM_PRE</td><td>MAP</td><td>Pre-cat lambda PI integral gain</td><td>-</td></tr>
+<tr><td>KFFUEL_WALL_TAU</td><td>SCALAR</td><td>Wall film time constant</td><td>s</td></tr>
+<tr><td>KFFUEL_WALL_X</td><td>SCALAR</td><td>Wall film fraction</td><td>%</td></tr></table></div>
+<h2>16.7 Camshaft (CAMP)</h2>
+<div class="table-wrap"><table><tr><th>Parameter</th><th>Type</th><th>Description</th><th>Unit</th></tr>
+<tr><td>KFCAM_IN</td><td>MAP</td><td>Intake cam target position</td><td>deg crank</td></tr>
+<tr><td>KFCAM_EX</td><td>MAP</td><td>Exhaust cam target position</td><td>deg crank</td></tr>
+<tr><td>KFVVT_RATE</td><td>MAP</td><td>Maximum VVT actuation rate</td><td>deg/s</td></tr>
+<tr><td>KFCAM_START</td><td>SCALAR</td><td>Cam position during engine start</td><td>deg crank</td></tr></table></div>
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>KFMIOP is foundation:</strong> The entire MG1 torque structure — requests, limits, monitoring — traces to KFMIOP accuracy. Validate round-trip error &lt; 2% before proceeding to any other calibration domain.</li>
+<li><strong>Monitor copies must match:</strong> KFMIOP_MON and KFMIRL_MON must be exact copies of KFMIOP/KFMIRL at base calibration. Any divergence causes false torque monitoring faults (ASIL-D risk).</li>
+<li><strong>LAMBAS sets the baseline:</strong> All lambda corrections (PWR, CP, WARMUP, etc.) are additive to LAMBAS. A 0.005 error in LAMBAS propagates into every enrichment calculation.</li>
+</ul></div>
+</div>
