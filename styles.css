@@ -529,6 +529,8 @@ kbd { background: var(--surface); border: 1px solid var(--border); border-radius
 }
 
 @media (max-width: 768px) {
+  html { overflow: hidden; touch-action: pan-y; }
+  body { overflow: hidden; }
   #sidebar { display: none; }
 
   #hamburger-btn {

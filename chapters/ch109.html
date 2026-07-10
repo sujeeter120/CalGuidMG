@@ -1,0 +1,448 @@
+<div class="chapter" data-chapter="109">
+<h1 id="ch109" data-chapter="109" class="chapter-heading">109. ISO 26262 Functional Safety — Complete Reference for Calibration Engineers</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive deep-dive into ISO 26262 "Road vehicles — Functional safety" with specific focus on how functional safety principles apply to powertrain calibration. Covers the complete safety lifecycle, ASIL classification, hazard analysis and risk assessment (HARA), safety concepts, safety mechanisms, fault tolerance, verification and validation, and calibration-specific safety considerations. Understanding functional safety is mandatory for calibration engineers because every calibration parameter change must be safety-assessed, and incorrect calibration can lead to hazardous events.</div>
+
+<h2>109.1 ISO 26262 Overview & Scope</h2>
+
+<div class="code-block"><pre><code>  ISO 26262 Standard Structure (12 Parts):
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  Part 1: Vocabulary                                         │
+  │  Part 2: Management of functional safety                    │
+  │  Part 3: Concept phase (HARA, safety goals)                │
+  │  Part 4: Product development at system level               │
+  │  Part 5: Product development at hardware level             │
+  │  Part 6: Product development at software level             │
+  │  Part 7: Production, operation, service & decommissioning  │
+  │  Part 8: Supporting processes                               │
+  │  Part 9: ASIL-oriented and safety-oriented analyses        │
+  │  Part 10: Guidelines on ISO 26262                          │
+  │  Part 11: Guidelines on application to semiconductors      │
+  │  Part 12: Adaptation of ISO 26262 for motorcycles          │
+  │                                                              │
+  │  CALIBRATION ENGINEERS interact with:                       │
+  │  • Part 3 (HARA — calibration parameters are safety-relevant)│
+  │  • Part 4 (System-level safety requirements → calibration)  │
+  │  • Part 6 (Software safety requirements → calibration params)│
+  │  • Part 9 (ASIL decomposition, calibration safety analysis) │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.2 ASIL Classification System</h2>
+
+<div class="code-block"><pre><code>  ASIL (Automotive Safety Integrity Level) Determination:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                                                              │
+  │  SEVERITY (S) × EXPOSURE (E) × CONTROLLABILITY (C) = ASIL  │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ SEVERITY (S):                                       │    │
+  │  │   S0: No injuries                                   │    │
+  │  │   S1: Light and moderate injuries                   │    │
+  │  │   S2: Severe and life-threatening (survival possible)│   │
+  │  │   S3: Life-threatening (survival uncertain), fatal  │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ EXPOSURE (E):                                       │    │
+  │  │   E0: Incredible                                    │    │
+  │  │   E1: Very low probability (only in abnormal use)  │    │
+  │  │   E2: Low probability                               │    │
+  │  │   E3: Medium probability (driving hours/year)       │    │
+  │  │   E4: High probability (most driving conditions)    │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ CONTROLLABILITY (C):                                │    │
+  │  │   C0: Controllable in general                       │    │
+  │  │   C1: Simply controllable (99% of drivers)         │    │
+  │  │   C2: Normally controllable (90% of drivers)       │    │
+  │  │   C3: Difficult to control or uncontrollable        │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ASIL DETERMINATION MATRIX:                                 │
+  │  ┌───────────┬─────┬─────┬─────┬─────┐                     │
+  │  │           │  E1 │  E2 │  E3 │  E4 │                     │
+  │  ├───────────┼─────┼─────┼─────┼─────┤                     │
+  │  │  S1 + C0  │ QM  │ QM  │ QM  │ QM  │                     │
+  │  │  S1 + C1  │ QM  │ QM  │ QM  │ QMA │                     │
+  │  │  S1 + C2  │ QM  │ QM  │ QMA │ QMB │                     │
+  │  │  S1 + C3  │ QM  │ QMA │ QMB │ QMC │                     │
+  │  │  S2 + C0  │ QM  │ QM  │ QM  │ QMA │                     │
+  │  │  S2 + C1  │ QM  │ QM  │ QMA │ QMB │                     │
+  │  │  S2 + C2  │ QM  │ QMA │ QMB │ QMC │                     │
+  │  │  S2 + C3  │ QMA │ QMB │ QMC │ QMD │                     │
+  │  │  S3 + C0  │ QM  │ QM  │ QMA │ QMB │                     │
+  │  │  S3 + C1  │ QM  │ QMA │ QMB │ QMC │                     │
+  │  │  S3 + C2  │ QMA │ QMB │ QMC │ QMD │                     │
+  │  │  S3 + C3  │ QMB │ QMC │ QMD │ QMD │                     │
+  │  └───────────┴─────┴─────┴─────┴─────┘                     │
+  │                                                              │
+  │  QM = Quality Management (no safety requirement)            │
+  │  ASIL A-D = Increasing safety requirements                  │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>ASIL Level</th><th>Random HW Failure Target (FIT)</th><th>Calibration Examples</th><th>Safety Process Required</th></tr>
+<tr><td><strong>QM</strong></td><td>No safety requirement</td><td>Infotainment display, ambient lighting, comfort features</td><td>Standard quality management (IATF 16949).</td></tr>
+<tr><td><strong>ASIL A</strong></td><td>< 1000 FIT</td><td>Idle speed control, cruise control display, gear indicator</td><td>Basic safety analysis. Document calibration impact.</td></tr>
+<tr><td><strong>ASIL B</strong></td><td>< 100 FIT</td><td>Fuel injection timing (non-safety path), lambda control, EGR control, boost pressure control</td><td>Full safety analysis. FMEA for calibration. Verification at boundary conditions.</td></tr>
+<tr><td><strong>ASIL C</strong></td><td>< 10 FIT</td><td>Spark timing (knock protection), torque limitation, engine overspeed protection, turbo overspeed protection</td><td>Comprehensive safety analysis. Independent monitoring. Dual-channel safety concept. V&V at worst-case conditions.</td></tr>
+<tr><td><strong>ASIL D</strong></td><td>< 1 FIT</td><td>Torque request (pedal to wheel), brake torque coordination, crash disconnect, unintended acceleration prevention</td><td>Full ISO 26262 compliance. Independent safety manager. Hardware metrics (SPFM > 99%, LFM > 90%). Systematic capability assessment.</td></tr>
+</table></div>
+
+<h2>109.3 Hazard Analysis & Risk Assessment (HARA) for Powertrain</h2>
+
+<div class="code-block"><pre><code>  HARA Process for TGI Engine:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  STEP 1: Identify Hazards                                  │
+  │                                                              │
+  │  Hazard 1: Unintended engine torque (unintended accel.)   │
+  │  Hazard 2: Loss of engine torque (stall at speed)         │
+  │  Hazard 3: Engine overspeed (mechanical failure)           │
+  │  Hazard 4: Excessive exhaust temperature (fire risk)       │
+  │  Hazard 5: Fuel leakage (fire risk)                        │
+  │  Hazard 6: Unintended engine start                         │
+  │                                                              │
+  │  STEP 2: Determine ASIL for each hazard                    │
+  │                                                              │
+  │  Hazard 1 (Unintended accel.):                             │
+  │    S3 (life-threatening) × E4 (high exposure)              │
+  │    × C2 (normally controllable) = ASIL C                   │
+  │    → With mitigation (ESC intervention): C3 → ASIL D       │
+  │                                                              │
+  │  Hazard 2 (Loss of torque):                                │
+  │    S2 (severe) × E3 (medium exposure)                      │
+  │    × C1 (simply controllable — pull over) = ASIL A         │
+  │    → At highway speed: S3 × E4 × C2 = ASIL C              │
+  │                                                              │
+  │  Hazard 3 (Engine overspeed):                              │
+  │    S2 (severe — engine destruction) × E2 (low)             │
+  │    × C1 (simply controllable) = ASIL A                     │
+  │    → With turbo: S3 × E3 × C2 = ASIL C                    │
+  │                                                              │
+  │  STEP 3: Define Safety Goals                               │
+  │                                                              │
+  │  SG1: Prevent unintended engine torque output              │
+  │       → ASIL D                                             │
+  │  SG2: Ensure engine torque can be reduced to zero          │
+  │       → ASIL C                                             │
+  │  SG3: Prevent engine speed exceeding safe limit            │
+  │       → ASIL C                                             │
+  │  SG4: Prevent exhaust temperature exceeding safe limit     │
+  │       → ASIL B                                             │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.4 Functional Safety Concept for Calibration</h2>
+
+<div class="code-block"><pre><code>  Safety Mechanisms for Calibration Parameters:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  SAFETY MECHANISM 1: RANGE CHECKS                          │
+  │                                                              │
+  │  Every calibration parameter has min/max limits in code:   │
+  │                                                              │
+  │  if (CAL_SPARK_ADVANCE > SPARK_ADV_MAX) {                  │
+  │      SPARK_ADVANCE = SPARK_ADV_MAX;  // clamp to safe value│
+  │      SET_DTC(SPK_RANGE_ERROR);                             │
+  │      ENTER_SAFE_MODE();                                    │
+  │  }                                                          │
+  │                                                              │
+  │  Example ranges (TGI engine):                              │
+  │  ┌────────────────────┬──────────┬──────────┬──────────┐   │
+  │  │ Parameter          │ Min      │ Max      │ ASIL     │   │
+  │  ├────────────────────┼──────────┼──────────┼──────────┤   │
+  │  │ Spark advance (°)  │ -10 BTDC │ 40 BTDC  │ ASIL C  │   │
+  │  │ Lambda target      │ 0.70     │ 1.30     │ ASIL B  │   │
+  │  │ Boost pressure (mbar)│ 300    │ 2800     │ ASIL B  │   │
+  │  │ Max engine RPM     │ 1000     │ 7500     │ ASIL C  │   │
+  │  │ Torque limit (Nm)  │ 0        │ 500      │ ASIL D  │   │
+  │  │ Idle speed (RPM)   │ 400      │ 1200     │ ASIL A  │   │
+  │  └────────────────────┴──────────┴──────────┴──────────┘   │
+  └─────────────────────────────────────────────────────────────┘
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  SAFETY MECHANISM 2: PLAUSIBILITY CHECKS                   │
+  │                                                              │
+  │  Cross-validation between parameters:                      │
+  │                                                              │
+  │  Example: Full-load enrichment check                        │
+  │  IF (engine_load > 90%) AND (lambda_target > 1.05):        │
+  │    // Physically implausible: full load requires rich       │
+  │    SET_DTC(LAMBDA_PLAUSIBILITY_ERROR);                     │
+  │    USE_SAFE_LAMBDA_TARGET();  // use default safe value    │
+  │                                                              │
+  │  Example: Knock-spark interaction                           │
+  │  IF (knock_intensity > THRESHOLD) AND (spark_advance > MBT):│
+  │    // Should not happen: knock control should retard spark  │
+  │    SET_DTC(KNOCK_CONTROL_FAULT);                           │
+  │    FORCE_SPARK_RETARD(MAX_RETARD);                         │
+  │                                                              │
+  │  Example: Boost-throttle consistency                        │
+  │  IF (throttle_position < 20%) AND (boost_pressure > 1500): │
+  │    // Wastegate stuck open or sensor fault                  │
+  │    SET_DTC(BOOST_PLAUSIBILITY_ERROR);                      │
+  │    LIMIT_BOOST(SAFE_BOOST_LEVEL);                          │
+  └─────────────────────────────────────────────────────────────┘
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  SAFETY MECHANISM 3: REDUNDANT MONITORING                  │
+  │                                                              │
+  │  MG1 uses three independent torque monitoring paths:       │
+  │                                                              │
+  │  Path 1 (Primary): Main torque calculation                 │
+  │    → Air charge model → torque model → torque output       │
+  │    → Runs on Core 0                                         │
+  │                                                              │
+  │  Path 2 (Monitor): Independent torque check                │
+  │    → Simplified torque model (different algorithm)          │
+  │    → Runs on Core 1                                         │
+  │    → Compares result with Path 1                            │
+  │    → If deviation > threshold → torque limiter activates   │
+  │                                                              │
+  │  Path 3 (Safety): Hardware watchdog + independent sensor   │
+  │    → Monitors crankshaft acceleration (independent of      │
+  │      torque model)                                          │
+  │    → If acceleration > safe limit → fuel cut + ignition    │
+  │      disable                                                │
+  │                                                              │
+  │  ASIL D requirement: Any single failure must not lead to   │
+  │  hazardous event. Three independent paths provide:         │
+  │    • No single point of failure                            │
+  │    • Diagnostic coverage > 99%                              │
+  │    • Fault tolerant time interval < 100 ms                 │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.5 Safety Lifecycle for Calibration Changes</h2>
+
+<div class="code-block"><pre><code>  Calibration Change Safety Assessment Workflow:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  1. CALIBRATION CHANGE REQUEST                      │    │
+  │  │  • Document: parameter name, old value, new value   │    │
+  │  │  • Document: reason for change (drivability, emission)│   │
+  │  │  • Identify affected SWC (e.g., TQMG, FUEL, IGNM)  │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  2. SAFETY IMPACT ANALYSIS                          │    │
+  │  │  • Does this parameter affect any safety goal?      │    │
+  │  │  • What is the ASIL level of this parameter?        │    │
+  │  │  • What is the worst-case effect of this change?    │    │
+  │  │  • Check: parameter list → safety classification    │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  3. SAFETY ASSESSMENT                               │    │
+  │  │  IF (parameter is ASIL A or QM):                     │    │
+  │  │    → Standard calibration process sufficient         │    │
+  │  │  IF (parameter is ASIL B):                           │    │
+  │  │    → FMEA update required                           │    │
+  │  │    → Boundary condition verification on dyno         │    │
+  │  │  IF (parameter is ASIL C):                           │    │
+  │  │    → Full safety analysis (FMEA + FTA)              │    │
+  │  │    → Worst-case verification (high load, hot, low   │    │
+  │  │      octane, aged engine)                           │    │
+  │  │    → Independent safety engineer review              │    │
+  │  │  IF (parameter is ASIL D):                           │    │
+  │  │    → Complete safety case document                   │    │
+  │  │    → Formal safety analysis (FMEA + FTA + FMEDA)    │    │
+  │  │    → Hardware metrics verification (SPFM, LFM)      │    │
+  │  │    → Independent safety manager approval             │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  4. VERIFICATION & VALIDATION                        │    │
+  │  │  • Dyno test at boundary conditions                 │    │
+  │  │  • Vehicle test at extreme ambient (-10°C to 50°C)  │    │
+  │  │  • System aging test (if applicable)                │    │
+  │  │  • DTC verification (thresholds not violated)       │    │
+  │  │  • Safety mechanism verification (range checks OK)  │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  5. DOCUMENTATION & RELEASE                          │    │
+  │  │  • Safety case document                              │    │
+  │  │  • Calibration change record (before/after values)  │    │
+  │  │  • V&V results summary                               │    │
+  │  │  • Dual sign-off: Calibrator + Safety Engineer      │    │
+  │  │  • Release to production                             │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.6 ASIL Decomposition for Calibration</h2>
+
+<div class="code-block"><pre><code>  ASIL Decomposition — Distributing Safety Burden:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                                                              │
+  │  ASIL D Requirement (Original):                             │
+  │  "Engine torque shall not exceed driver demand by more      │
+  │   than 20 Nm under any operating condition"                 │
+  │                                                              │
+  │  DECOMPOSITION:                                              │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  ASIL D = ASIL B(D) + ASIL B(D)                     │    │
+  │  │                                                      │    │
+  │  │  Element 1 (ASIL B): Torque model calibration       │    │
+  │  │  • Torque calculation must be accurate within ±10Nm │    │
+  │  │  • Calibration engineer responsibility               │    │
+  │  │  • Independent verification required                 │    │
+  │  │                                                      │    │
+  │  │  Element 2 (ASIL B): Torque monitoring (software)   │    │
+  │  │  • Independent monitor detects > 20Nm deviation      │    │
+  │  │  • Software engineer responsibility                  │    │
+  │  │  • Different algorithm, different core               │    │
+  │  │                                                      │    │
+  │  │  Combined: If calibration is off by 15Nm (Element 1 │    │
+  │  │  fails), the monitor (Element 2) catches it because  │    │
+  │  │  15Nm > 10Nm monitor threshold. Safety maintained.  │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  Another decomposition example:                             │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  ASIL C = ASIL B(C) + ASIL A(C)                     │    │
+  │  │                                                      │    │
+  │  │  Element 1 (ASIL B): Spark timing calibration       │    │
+  │  │  • Spark map must have 5° margin from knock limit   │    │
+  │  │  • Calibration engineer responsibility               │    │
+  │  │                                                      │    │
+  │  │  Element 2 (ASIL A): Knock control system           │    │
+  │  │  • Independent knock detection and spark retard      │    │
+  │  │  • Software engineer responsibility                  │    │
+  │  │                                                      │    │
+  │  │  Combined: Even if calibration is too aggressive    │    │
+  │  │  (Element 1 fails), knock control (Element 2)       │    │
+  │  │  retards spark before engine damage occurs.         │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.7 Fault Tolerant Time Interval (FTTI)</h2>
+
+<div class="code-block"><pre><code>  FTTI for Powertrain Calibration Safety Mechanisms:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                                                              │
+  │  FTTI = Fault Detection Time + Fault Reaction Time         │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  SAFETY GOAL: Prevent engine overspeed              │    │
+  │  │                                                      │    │
+  │  │  FTTI = 50 ms                                       │    │
+  │  │                                                      │    │
+  │  │  Breakdown:                                          │    │
+  │  │  • Fault detection: 10 ms (monitoring cycle)        │    │
+  │  │  • Fault reaction: 40 ms (fuel cut + spark disable) │    │
+  │  │                                                      │    │
+  │  │  If FTTI is exceeded:                                │    │
+  │  │  Engine could reach destructive speed (8000+ RPM)   │    │
+  │  │  → Mechanical failure → debris → potential injury    │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  SAFETY GOAL: Prevent unintended acceleration      │    │
+  │  │                                                      │    │
+  │  │  FTTI = 100 ms                                      │    │
+  │  │                                                      │    │
+  │  │  Breakdown:                                          │    │
+  │  │  • Fault detection: 20 ms (torque monitoring cycle) │    │
+  │  │  • Fault reaction: 80 ms (torque limiter + fuel cut)│    │
+  │  │                                                      │    │
+  │  │  Calibration impact:                                  │    │
+  │  │  • Torque monitoring cycle time = 10 ms (hard real- │    │
+  │  │    time constraint on calibration measurement)       │    │
+  │  │  • Cannot increase monitoring cycle for more DAQ    │    │
+  │  │    channels — safety timing takes priority           │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.8 Calibration-Specific Safety Mechanisms</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Safety Mechanism</th><th>ASIL Level</th><th>How It Works</th><th>Calibration Impact</th></tr>
+<tr><td><strong>Range Check</strong></td><td>A-D</td><td>Each calibration parameter has min/max limits in ECU code. If out of range, ECU uses default safe value and sets DTC.</td><td>Must define safe min/max for every calibration parameter. Limits must be reviewed by safety engineer.</td></tr>
+<tr><td><strong>Plausibility Check</strong></td><td>B-D</td><td>Cross-validation between related parameters. If inconsistency detected, ECU enters safe mode.</td><td>Must define plausibility relationships (e.g., spark vs lambda vs load). Thresholds are calibration parameters.</td></tr>
+<tr><td><strong>Checksum Verification</strong></td><td>B-D</td><td>Entire calibration dataset is checksummed. Any corruption detected during flash or runtime.</td><td>Must calculate correct checksum before flashing. CRC algorithm and polynomial are fixed in code.</td></tr>
+<tr><td><strong>Dual-Channel Torque Monitoring</strong></td><td>C-D</td><td>Two independent torque calculations (different algorithms, different cores). If deviation > threshold, torque limiter activates.</td><td>Monitor algorithm is separate from primary. Calibration engineer does NOT tune the monitor — it's a fixed safety function.</td></tr>
+<tr><td><strong>Hardware Watchdog</strong></td><td>C-D</td><td>External watchdog IC monitors ECU heartbeat. If ECU fails to reset watchdog within timeout, safe state is triggered.</td><td>Watchdog timeout is hardware-fixed, not calibration parameter. But calibration must not cause ECU to hang.</td></tr>
+<tr><td><strong>Crash Disconnect</strong></td><td>D</td><td>Airbag ECU sends crash signal → ECU immediately disables fuel and ignition. Contactor opens in EV.</td><td>Crash signal priority is highest. Calibration cannot override crash disconnect. Verify during crash testing.</td></tr>
+<tr><td><strong>Overvoltage/Undervoltage Protection</strong></td><td>B-C</td><td>If battery voltage exceeds or falls below limits, ECU enters safe mode (reduced power or shutdown).</td><td>Voltage thresholds for derating are calibration parameters. Must be tuned for each vehicle electrical system.</td></tr>
+</table></div>
+
+<h2>109.9 Hardware Safety Metrics</h2>
+
+<div class="code-block"><pre><code>  Hardware Metrics for ASIL C and ASIL D:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  ASIL C Requirements:                                       │
+  │  • SPFM (Single-Point Fault Metric) ≥ 97%                  │
+  │  • LFM (Latent Fault Metric) ≥ 90%                         │
+  │  • PMHF (Probabilistic Metric for Hardware Failures)        │
+  │    < 100 FIT                                               │
+  │                                                              │
+  │  ASIL D Requirements:                                       │
+  │  • SPFM ≥ 99%                                               │
+  │  • LFM ≥ 90%                                                │
+  │  • PMHF < 10 FIT                                            │
+  │                                                              │
+  │  What this means for calibration:                           │
+  │                                                              │
+  │  SPFM ≥ 97% (ASIL C):                                      │
+  │  → At least 97% of single-point hardware failures must be  │
+  │    detected by safety mechanisms                            │
+  │  → The remaining 3% must not lead to violation of safety   │
+  │    goal (i.e., must be fault-tolerant)                     │
+  │                                                              │
+  │  LFM ≥ 90%:                                                 │
+  │  → At least 90% of latent (undetected) faults must be      │
+  │    detected by periodic self-test                          │
+  │  → Calibration self-test runs at power-on and periodically │
+  │                                                              │
+  │  PMHF < 100 FIT (ASIL C):                                   │
+  │  → Total probability of hardware failure leading to        │
+  │    hazardous event must be < 100 × 10⁻⁹ per hour          │
+  │  → This drives hardware design (redundant sensors,         │
+  │    dual-core MCUs, ECC memory)                             │
+  │                                                              │
+  │  CALIBRATION IMPACT:                                        │
+  │  • Calibration changes cannot increase hardware failure    │
+  │    probability                                              │
+  │  • Calibration parameters that affect safety mechanisms    │
+  │    (thresholds, limits) are themselves safety-relevant     │
+  │  • Any calibration change must be assessed against these   │
+  │    metrics — especially for ASIL C/D parameters            │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>109.10 Calibration Safety Checklist</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Check</th><th>ASIL A</th><th>ASIL B</th><th>ASIL C</th><th>ASIL D</th></tr>
+<tr><td><strong>Parameter safety classification identified?</strong></td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td><strong>Safety impact analysis completed?</strong></td><td>Basic</td><td>FMEA</td><td>FMEA + FTA</td><td>FMEA + FTA + FMEDA</td></tr>
+<tr><td><strong>Range limits verified in code?</strong></td><td>Yes</td><td>Yes</td><td>Yes + independent check</td><td>Yes + dual check</td></tr>
+<tr><td><strong>Plausibility check defined?</strong></td><td>Optional</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><td><strong>Dyno verification at boundary?</strong></td><td>Standard</td><td>Boundary conditions</td><td>Worst-case</td><td>Worst-case + aged</td></tr>
+<tr><td><strong>Vehicle verification?</strong></td><td>Optional</td><td>Recommended</td><td>Required</td><td>Required + extreme</td></tr>
+<tr><td><strong>Safety case document?</strong></td><td>No</td><td>Basic</td><td>Full</td><td>Complete with evidence</td></tr>
+<tr><td><strong>Safety engineer sign-off?</strong></td><td>No</td><td>Yes</td><td>Yes</td><td>Yes + safety manager</td></tr>
+<tr><td><strong>Regression test suite?</strong></td><td>Recommended</td><td>Required</td><td>Required + boundary</td><td>Required + stress + aging</td></tr>
+<tr><td><strong>Calibration checksum verified?</strong></td><td>Yes</td><td>Yes</td><td>Yes + runtime check</td><td>Yes + runtime + cross-core</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>ISO 26262 applies directly to calibration:</strong> Every calibration parameter has a safety classification (ASIL A-D or QM). Incorrect calibration can lead to hazardous events. Safety assessment is mandatory for every calibration change.</li>
+<li><strong>ASIL = Severity × Exposure × Controllability:</strong> TGI engine calibration parameters range from ASIL A (idle speed) to ASIL D (torque request). The ASIL level determines the required safety process rigor.</li>
+<li><strong>Three safety mechanisms protect calibration:</strong> Range checks (min/max limits), plausibility checks (cross-validation between parameters), and checksum verification (data integrity). These are implemented in ECU code, not in calibration tools.</li>
+<li><strong>ASIL decomposition distributes safety burden:</strong> Instead of requiring a single ASIL D calibration parameter, decompose into two ASIL B elements (calibration + monitoring). This is standard practice for torque and spark safety.</li>
+<li><strong>FTTI constrains calibration timing:</strong> Fault detection + reaction time must be within FTTI (50-100 ms for powertrain). This limits how fast calibration measurements can be acquired — safety timing takes priority.</li>
+<li><strong>Dual-sign-off is mandatory for ASIL B+ changes:</strong> Every calibration change to ASIL B, C, or D parameters requires sign-off from both the calibration engineer and a functional safety engineer. This is not optional.</li>
+<li><strong>Safety metrics (SPFM, LFM, PMHF) constrain hardware design:</strong> Calibration changes cannot increase hardware failure probability. ASIL D requires SPFM ≥ 99%, which drives dual-core MCUs and redundant sensors.</li>
+<li><strong>Functional safety knowledge is a career differentiator:</strong> Understanding ISO 26262 distinguishes senior calibration engineers. Safety analysis, ASIL decomposition, and safety case documentation are high-value skills in the automotive industry.</li>
+</ul></div>
+</div>

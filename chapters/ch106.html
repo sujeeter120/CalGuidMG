@@ -1,0 +1,413 @@
+<div class="chapter" data-chapter="106">
+<h1 id="ch106" data-chapter="106" class="chapter-heading">106. E/E Architecture for TGI Gasoline Engine</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive deep-dive into the Electrical/Electronic (E/E) architecture specific to TGI (Turbocharged Gasoline Injection) engines. Covers the complete ECU topology, sensor/actuator networks, power distribution, signal routing, communication backbone, and diagnostic architecture. Understanding the E/E architecture is foundational for calibration engineers because every sensor signal, actuator command, and communication bus directly impacts how calibration parameters are implemented, measured, and validated.</div>
+
+<h2>106.1 TGI Engine System Overview</h2>
+
+<div class="code-block"><pre><code>  TGI (Turbocharged Gasoline Injection) Engine — Key Subsystems:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    TGI ENGINE SYSTEM                        │
+  │                                                             │
+  │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐   │
+  │  │ INTAKE   │  │ FUEL     │  │ IGNITION │  │ EXHAUST  │   │
+  │  │ SYSTEM   │  │ SYSTEM   │  │ SYSTEM   │  │ SYSTEM   │   │
+  │  │          │  │          │  │          │  │          │   │
+  │  │• Throttle│  │• Injectors│  │• Coils  │  │• Turbo   │   │
+  │  │• MAF/MAP │  │• Fuel Pump│  │• Spark  │  │• Wastegate│  │
+  │  │• VVT     │  │• Rail     │  │  Plugs  │  │• O2 Sensors│ │
+  │  │• Intercooler│ │•低压 Pump│  │• Knock  │  │• Cat/GPF │   │
+  │  │• EGR     │  │          │  │  Sensors│  │• EGT     │   │
+  │  └──────────┘  └──────────┘  └──────────┘  └──────────┘   │
+  │                                                             │
+  │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌──────────┐   │
+  │  │ COOLING  │  │ LUBRICATION│ │ CRANKSHAFT│ │ THERMAL  │   │
+  │  │ SYSTEM   │  │ SYSTEM   │  │ POSITION │  │ MGMT     │   │
+  │  │          │  │          │  │          │  │          │   │
+  │  │• Water   │  │• Oil Pump │  │• CKP     │  │• Coolant │   │
+  │  │  Pump    │  │• Oil Temp │  │• CMP     │  │  Temp    │   │
+  │  │• Thermostat│ │• Oil Press│  │• Trigger │  │• Oil Temp│   │
+  │  │• Radiator│  │          │  │  Wheel   │  │• IAT     │   │
+  │  └──────────┘  └──────────┘  └──────────┘  └──────────┘   │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>106.2 ECU Topology & Network Architecture</h2>
+
+<div class="code-block"><pre><code>  TGI Vehicle E/E Architecture — ECU Topology:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    CENTRAL GATEWAY (CGW)                     │
+  │              (Routes messages between domains)               │
+  │                                                              │
+  │  ┌──────────────────────────────────────────────────────┐   │
+  │  │              POWERTRAIN DOMAIN (CAN FD)              │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  ECU    │  │  TCU    │  │  BMS    │             │   │
+  │  │  │(MG1)    │  │(Trans-  │  │(Battery │             │   │
+  │  │  │Engine   │  │ mission │  │ Mgmt    │             │   │
+  │  │  │Control  │  │ Control)│  │ System) │             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  ABS/   │  │  EPB    │  │  ESP    │             │   │
+  │  │  │  EBD    │  │(Electric│  │(Stability│            │   │
+  │  │  │         │  │ Parking │  │ Control) │             │   │
+  │  │  │         │  │ Brake)  │  │          │             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  └──────────────────────────────────────────────────────┘   │
+  │                                                              │
+  │  ┌──────────────────────────────────────────────────────┐   │
+  │  │              BODY DOMAIN (LIN + CAN)                 │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  BCM    │  │  HVAC   │  │  Gateway │             │   │
+  │  │  │(Body    │  │(Climate │  │  Module  │             │   │
+  │  │  │ Control)│  │ Control)│  │          │             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  └──────────────────────────────────────────────────────┘   │
+  │                                                              │
+  │  ┌──────────────────────────────────────────────────────┐   │
+  │  │              ADAS DOMAIN (Ethernet + CAN FD)        │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  Camera │  │  Radar  │  │  ADAS   │             │   │
+  │  │  │  Module │  │  Module │  │  ECU    │             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  └──────────────────────────────────────────────────────┘   │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Domain</th><th>Bus Type</th><th>Speed</th><th>ECUs</th><th>Calibration Relevance</th></tr>
+<tr><td><strong>Powertrain</strong></td><td>CAN FD</td><td>2-5 Mbit/s</td><td>Engine ECU (MG1), TCU, BMS, ABS/ESP</td><td>Primary domain for calibration — all engine measurements and actuator commands flow here. XCP/CCP runs on this bus.</td></tr>
+<tr><td><strong>Chassis</strong></td><td>CAN FD</td><td>2-5 Mbit/s</td><td>ABS, ESP, EPB, Suspension</td><td>Torque intervention signals — ESP requests torque reduction during stability events. Calibration must coordinate with chassis ECUs.</td></tr>
+<tr><td><strong>Body</strong></td><td>LIN + CAN</td><td>20 kbps (LIN) / 500 kbps (CAN)</td><td>BCM, HVAC, Door modules</td><td>Cabin thermal load affects engine coolant temperature model. HVAC compressor load affects idle speed calibration.</td></tr>
+<tr><td><strong>ADAS</strong></td><td>Ethernet + CAN FD</td><td>100 Mbps (Ethernet) / 5 Mbit/s (CAN FD)</td><td>Camera, Radar, ADAS ECU</td><td>Cruise control torque requests, start-stop inhibit signals. ADAS features demand precise torque response calibration.</td></tr>
+<tr><td><strong>Infotainment</strong></td><td>Ethernet (SOME/IP)</td><td>100 Mbps - 1 Gbps</td><td>Head unit, Display, TCU</td><td>Instrument cluster displays calibration-relevant data (DTC warnings, engine status). OTA update channel.</td></tr>
+</table></div>
+
+<h2>106.3 Sensor Network Architecture</h2>
+
+<div class="code-block"><pre><code>  TGI Engine Sensor Signal Flow:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    ENGINE SENSORS                            │
+  │                                                              │
+  │  AIR PATH SENSORS:                                          │
+  │  ┌──────┐   ┌──────┐   ┌──────┐   ┌──────┐               │
+  │  │ MAF  │──▶│ MAP  │──▶│ IAT  │──▶│ TMAP │               │
+  │  │Sensor│   │Sensor│   │Sensor│   │Sensor│               │
+  │  │(Mass │   │(Mani-│   │(Intake│   │(Temp │               │
+  │  │ Air  │   │ fold │   │ Air   │   │ after│               │
+  │  │Flow) │   │Press)│   │ Temp) │   │ inter│               │
+  │  └──────┘   └──────┘   └──────┘   │ cooler│              │
+  │                                     └──────┘               │
+  │  FUEL PATH SENSORS:                                         │
+  │  ┌──────┐   ┌──────┐   ┌──────┐                           │
+  │  │Fuel  │──▶│ Rail │──▶│ Inject│                          │
+  │  │Press │   │Press │   │  Current│                         │
+  │  │Sensor│   │Sensor│   │(Return │                         │
+  │  │(Low  │   │(High │   │  flow) │                         │
+  │  │Press)│   │Press)│   │        │                         │
+  │  └──────┘   └──────┘   └──────┘                           │
+  │                                                              │
+  │  IGNITION & KNOCK SENSORS:                                  │
+  │  ┌──────┐   ┌──────┐   ┌──────┐                           │
+  │  │Knock │──▶│Ion   │──▶│Spark │                          │
+  │  │Sensor│   │Sense │   │Timing │                          │
+  │  │(Block│   │(via  │   │Feedback│                         │
+  │  │ mount)│   │coils)│   │       │                         │
+  │  └──────┘   └──────┘   └──────┘                           │
+  │                                                              │
+  │  POSITION SENSORS:                                          │
+  │  ┌──────┐   ┌──────┐   ┌──────┐   ┌──────┐               │
+  │  │ CKP  │──▶│ CMP  │──▶│Wheel │──▶│Throt-│               │
+  │  │Sensor│   │Sensor│   │Speed │   │tle   │               │
+  │  │(Crank│   │(Cam  │   │(ABS  │   │Pos   │               │
+  │  │ shaft)│   │shaft)│   │ sense)│   │(TPS) │               │
+  │  └──────┘   └──────┘   └──────┘   └──────┘               │
+  │                                                              │
+  │  EXHAUST SENSORS:                                           │
+  │  ┌──────┐   ┌──────┐   ┌──────┐   ┌──────┐               │
+  │  │Pre-  │──▶│Post- │──▶│EGT   │──▶│Wide- │               │
+  │  │Cat   │   │Cat   │   │Sensor│   │band  │               │
+  │  │O2    │   │O2    │   │(Exh  │   │Lambda│               │
+  │  │Sensor│   │Sensor│   │ Temp)│   │Sensor│               │
+  │  └──────┘   └──────┘   └──────┘   └──────┘               │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Sensor Category</th><th>Sensor</th><th>Signal Type</th><th>Range</th><th>Calibration Impact</th></tr>
+<tr><td rowspan="4"><strong>Air Path</strong></td><td>MAF (Mass Air Flow)</td><td>Analog / Digital</td><td>0-800 kg/h</td><td>Primary input for air charge model. MAF error directly affects fuel injection quantity and lambda. Calibrate MAF correction factor (KFMAFK).</td></tr>
+<tr><td>MAP (Manifold Absolute Pressure)</td><td>Analog</td><td>20-300 kPa</td><td>Boost pressure control feedback. MAP vs MAF cross-check for sensor plausibility. Calibrate MAP filter time constant.</td></tr>
+<tr><td>IAT (Intake Air Temperature)</td><td>NTC Thermistor</td><td>-40 to +150°C</td><td>Air density calculation. IAT affects charge air cooling model and ignition timing. Calibrate IAT correction tables.</td></tr>
+<tr><td>TMAP (Temp after Intercooler)</td><td>NTC Thermistor</td><td>-40 to +80°C</td><td>Charge air temperature after intercooler. Critical for knock prediction and torque model accuracy.</td></tr>
+<tr><td rowspan="3"><strong>Fuel</strong></td><td>Fuel Rail Pressure</td><td>Analog / Digital</td><td>50-350 bar</td><td>Injection quantity calculation. Rail pressure affects spray characteristics and fuel atomization. Calibrate rail pressure setpoint map.</td></tr>
+<tr><td>Fuel Temperature</td><td>NTC Thermistor</td><td>-40 to +120°C</td><td>Fuel density correction. Fuel temperature affects injection duration calculation. Calibrate temperature-density compensation.</td></tr>
+<tr><td>Fuel Quality (Ethanol %)</td><td>Virtual Sensor / Flex-Fuel</td><td>E0-E100</td><td>Fuel composition affects knock resistance and energy content. Calibrate ethanol blend correction tables.</td></tr>
+<tr><td rowspan="2"><strong>Knock</strong></td><td>Block-mounted Knock Sensor</td><td>Piezoelectric</td><td>5-30 kHz bandpass</td><td>Knock detection threshold calibration. Signal processing window, bandpass filter center frequency, and threshold levels are calibration parameters.</td></tr>
+<tr><td>Ion Sense (via ignition coil)</td><td>Current measurement</td><td>0-5 mA</td><td>Cylinder-individual knock detection and misfire detection. Calibrate ion current threshold and timing window.</td></tr>
+<tr><td rowspan="2"><strong>Exhaust</strong></td><td>Wideband Lambda (LSU)</td><td>Analog</td><td>λ 0.65-1.65</td><td>Lambda control feedback. Primary input for closed-loop lambda control. Calibrate lambda sensor aging compensation.</td></tr>
+<tr><td>EGT (Exhaust Gas Temperature)</td><td>Thermocouple</td><td>200-1050°C</td><td>Catalyst protection, turbo protection. Calibrate temperature model and protection thresholds.</td></tr>
+<tr><td><strong>Position</strong></td><td>CKP (Crankshaft Position)</td><td>Hall / VR</td><td>60-2 teeth pattern</td><td>Engine speed measurement, TDC reference. Signal quality affects knock window timing and injection timing accuracy.</td></tr>
+</table></div>
+
+<h2>106.4 Actuator Network & Control</h2>
+
+<div class="code-block"><pre><code>  TGI Engine Actuator Signal Flow:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    ECU (MG1) OUTPUTS                        │
+  │                                                              │
+  │  AIR PATH ACTUATORS:                                        │
+  │  ┌──────────┐   ┌──────────┐   ┌──────────┐               │
+  │  │Electronic│   │ Wastegate│   │  VVT     │               │
+  │  │Throttle  │   │ Actuator │   │ (Variable│               │
+  │  │Body (ETB)│   │ (PWM)    │   │  Valve   │               │
+  │  │          │   │          │   │  Timing) │               │
+  │  │• DC Motor│   │• Pneumatic│  │• Oil     │               │
+  │  │• Position│   │• Electric│   │  Control │               │
+  │  │  Sensor  │   │  Stepper │   │  Valve   │               │
+  │  │• Spring  │   │• Position│   │• Position│               │
+  │  │  Return  │   │  Feedback│   │  Feedback│               │
+  │  └──────────┘   └──────────┘   └──────────┘               │
+  │                                                              │
+  │  FUEL PATH ACTUATORS:                                       │
+  │  ┌──────────┐   ┌──────────┐   ┌──────────┐               │
+  │  │GDI       │   │Fuel Pump │   │Canister  │               │
+  │  │Injectors │   │Controller│   │Purge Valve│              │
+  │  │(High     │   │(低压 LPFP│   │(PWM)     │               │
+  │  │ Pressure)│   │ + 高压 HPFP)│          │               │
+  │  │• Solenoid│   │• Fuel     │  │• Evap     │               │
+  │  │  or Piezo│   │  Pressure │  │  Emission │               │
+  │  │• Cylinder│   │  Regulator│  │  Control  │               │
+  │  │  Individual│ │          │  │           │               │
+  │  └──────────┘   └──────────┘   └──────────┘               │
+  │                                                              │
+  │  IGNITION ACTUATORS:                                        │
+  │  ┌──────────┐   ┌──────────┐                               │
+  │  │Coil-on-  │   │Ignition  │                               │
+  │  │Plug (COP)│   │Timing    │                               │
+  │  │• Cylinder│   │Control   │                               │
+  │  │  Individ.│   │• Dwell   │                               │
+  │  │• Energy  │   │  Time    │                               │
+  │  │  Control │   │• Advance │                               │
+  │  └──────────┘   └──────────┘                               │
+  │                                                              │
+  │  THERMAL ACTUATORS:                                         │
+  │  ┌──────────┐   ┌──────────┐   ┌──────────┐               │
+  │  │Electric  │   │Thermostat│   │Radiator  │               │
+  │  │Water Pump│   │(PWM      │   │Fan       │               │
+  │  │(PWM)     │   │ Electric)│   │(PWM)     │               │
+  │  └──────────┘   └──────────┘   └──────────┘               │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Actuator</th><th>Control Method</th><th>Response Time</th><th>Calibration Parameters</th></tr>
+<tr><td><strong>Electronic Throttle (ETB)</strong></td><td>Closed-loop PID + feedforward</td><td>30-100 ms (0-100%)</td><td>Target position map, PID gains (KP_THROTTLE, KI_THROTTLE, KD_THROTTLE), rate limiter, limp-home spring position.</td></tr>
+<tr><td><strong>Wastegate</strong></td><td>PID + boost model feedforward</td><td>50-200 ms</td><td>Wastegate position vs boost target, PID gains (KP_BOOST, KI_BOOST), duty cycle limits, overrun control position.</td></tr>
+<tr><td><strong>VVT (Intake & Exhaust)</strong></td><td>PID + cam torque model</td><td>100-500 ms (cam-dependent)</td><td>Target cam angle maps (KFWINKS, KFWINKA), PID gains, oil pressure compensation, cam torque prediction.</td></tr>
+<tr><td><strong>GDI Injectors</strong></td><td>Open-loop + trim</td><td>0.5-2 ms (injection duration)</td><td>Injector flow rate (KFINS), injection timing (multiple injection pattern), cylinder individual correction, temperature compensation.</td></tr>
+<tr><td><strong>Ignition Coils</strong></td><td>Open-loop + knock feedback</td><td>0.1-0.5 ms (dwell time)</td><td>Spark advance maps (KFZWOP), dwell time map, cylinder individual correction, knock retard gain.</td></tr>
+<tr><td><strong>Electric Water Pump</strong></td><td>PID + thermal model</td><td>1-5 s</td><td>Pump speed vs coolant temp target, PID gains, engine-off aftercool strategy timing.</td></tr>
+</table></div>
+
+<h2>106.5 Power Distribution Architecture</h2>
+
+<div class="code-block"><pre><code>  TGI Engine E/E Power Distribution:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    BATTERY (12V / 48V)                      │
+  │              ┌──────────────────────┐                       │
+  │              │   Battery Management │                       │
+  │              │   (SOC, SOH, Temp)   │                       │
+  │              └──────────┬───────────┘                       │
+  │                         │                                    │
+  │                    ┌────┴────┐                               │
+  │                    │  Main  │                               │
+  │                    │  Relay │                               │
+  │                    └────┬────┘                               │
+  │                         │                                    │
+  │         ┌───────────────┼───────────────┐                   │
+  │         │               │               │                   │
+  │    ┌────┴────┐    ┌────┴────┐    ┌────┴────┐              │
+  │    │  Fuse   │    │  Fuse   │    │  Fuse   │              │
+  │    │  Box 1  │    │  Box 2  │    │  Box 3  │              │
+  │    │(Power-  │    │(Body)   │    │(ADAS)   │              │
+  │    │ train)  │    │         │    │         │              │
+  │    └────┬────┘    └────┬────┘    └────┬────┘              │
+  │         │               │               │                   │
+  │    ┌────┴────┐    ┌────┴────┐    ┌────┴────┐              │
+  │    │MG1 ECU  │    │  BCM    │    │ Camera  │              │
+  │    │15A max  │    │ 10A     │    │ 5A      │              │
+  │    ├─────────┤    ├─────────┤    ├─────────┤              │
+  │    │TCU      │    │ HVAC    │    │ Radar   │              │
+  │    │10A max  │    │ 15A     │    │ 5A      │              │
+  │    ├─────────┤    ├─────────┤    ├─────────┤              │
+  │    │ABS/ESP  │    │ Door    │    │ ADAS    │              │
+  │    │15A max  │    │ Modules │    │ ECU     │              │
+  │    └─────────┘    └─────────┘    └─────────┘              │
+  │                                                              │
+  │  POWER MODES:                                               │
+  │  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────┐      │
+  │  │  OFF    │  │  ACC    │  │  ON     │  │  START  │      │
+  │  │(Sleep)  │  │(Access- │  │(Ignition│  │(Cranking│      │
+  │  │         │  │ ories)  │  │ ON)     │  │ + Run)  │      │
+  │  │50mA max │  │500mA    │  │5A       │  │30A+     │      │
+  │  └─────────┘  └─────────┘  └─────────┘  └─────────┘      │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Power Mode</th><th>ECU State</th><th>Active Sensors</th><th>Active Actuators</th><th>Calibration Impact</th></tr>
+<tr><td><strong>OFF (Sleep)</strong></td><td>Most ECUs in sleep. Gateway monitors wake-up sources.</td><td>None (wake-up monitoring only)</td><td>None</td><td>Parasitic drain calibration — ensure ECU sleep current < 100 µA. Monitor for unwanted wake-ups.</td></tr>
+<tr><td><strong>ACC (Accessory)</strong></td><td>Body ECUs active. Powertrain ECUs in standby.</td><td>Door switches, key sensor</td><td>Infotainment, interior lights</td><td>Not relevant for engine calibration.</td></tr>
+<tr><td><strong>ON (Ignition ON)</strong></td><td>All ECUs active. Engine not running.</td><td>All sensors powered. CKP provides engine speed = 0.</td><td>Fuel pump priming (2s), throttle self-test, wastegate initialization</td><td>Pre-start sequence calibration: fuel pump prime duration, throttle self-test position, sensor initialization time.</td></tr>
+<tr><td><strong>START (Cranking)</strong></td><td>Engine cranking. Starter motor active.</td><td>CKP, CMP, MAP, IAT, Fuel Pressure</td><td>Injectors (cranking pattern), ignition (retarded timing), throttle (cracking angle)</td><td>Cranking calibration: injection timing during crank, starter fuel quantity, ignition retard for catalyst heating, cranking RPM threshold for run detection.</td></tr>
+<tr><td><strong>RUN (Driving)</strong></td><td>All systems operational.</td><td>All sensors active</td><td>All actuators controlled</td><td>Full calibration active — all maps, models, and control functions operational.</td></tr>
+</table></div>
+
+<h2>106.6 Communication Bus Details for TGI</h2>
+
+<div class="code-block"><pre><code>  TGI Engine CAN FD Message Architecture:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  POWERTRAIN CAN FD BUS (2-5 Mbit/s)                        │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ CAN ID    │  Message Name     │  Cycle  │  DLC     │    │
+  │  ├───────────┼───────────────────┼─────────┼──────────┤    │
+  │  │ 0x100     │  Engine_RPM_Torque│  10 ms  │  8 bytes │    │
+  │  │ 0x101     │  Engine_Temp_Sens │  100 ms │  8 bytes │    │
+  │  │ 0x102     │  Boost_Pressure   │  10 ms  │  8 bytes │    │
+  │  │ 0x103     │  Lambda_Status    │  10 ms  │  4 bytes │    │
+  │  │ 0x104     │  Injection_Data   │  10 ms  │  8 bytes │    │
+  │  │ 0x105     │  Knock_Status     │  10 ms  │  4 bytes │    │
+  │  │ 0x200     │  TCU_Status       │  20 ms  │  8 bytes │    │
+  │  │ 0x201     │  Torque_Request   │  10 ms  │  8 bytes │    │
+  │  │ 0x300     │  ABS_ESP_Status   │  20 ms  │  8 bytes │    │
+  │  │ 0x400     │  DTC_Status       │  1000ms │  8 bytes │    │
+  │  │ 0x500     │  XCP_Response     │  Event  │  8 bytes │    │
+  │  │ 0x501     │  XCP_Command      │  Event  │  8 bytes │    │
+  │  └───────────┴───────────────────┴─────────┴──────────┘    │
+  │                                                              │
+  │  XCP-on-CAN-FD for Calibration:                            │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ • Command/Response: IDs 0x500/0x501 (configurable)  │    │
+  │  │ • DAQ (Measurement): Up to 64 measurement channels  │    │
+  │  │ • STIM (Stimulation): For HIL testing                │    │
+  │  │ • Byte order: Intel (little-endian) for AURIX MCU   │    │
+  │  │ • Max DAQ rate: 1 kHz (at 5 Mbit/s CAN FD)         │    │
+  │  │ • Measurement resolution: 16-bit or 32-bit          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>106.7 Diagnostic Architecture (UDS)</h2>
+
+<div class="code-block"><pre><code>  TGI Engine Diagnostic Communication Stack:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    DIAGNOSTIC STACK                          │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ Application Layer                                   │    │
+  │  │ • UDS Services (0x10, 0x22, 0x2E, 0x31, 0x34, 0x36)│    │
+  │  │ • DTC Management (0x19)                              │    │
+  │  │ • Session Control (0x10)                             │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ Transport Layer                                     │    │
+  │  │ • ISO 14229 (UDS)                                   │    │
+  │  │ • ISO 15765 (CAN Transport Protocol)                │    │
+  │  │ • Multi-frame messaging (SF, FF, CF, FC)            │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ Data Link Layer                                     │    │
+  │  │ • CAN 2.0B / CAN FD                                │    │
+  │  │ • Diagnostic CAN IDs: 0x7E0 (Req), 0x7E8 (Resp)    │    │
+  │  │ • Functional addressing: 0x7DF (broadcast)          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ Physical Layer                                      │    │
+  │  │ • OBD-II connector (16-pin)                         │    │
+  │  │ • CAN_H / CAN_L differential pair                   │    │
+  │  │ • 120Ω termination resistors (2× in bus)            │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>UDS Service</th><th>Hex Code</th><th>Function</th><th>Calibration Relevance</th></tr>
+<tr><td><strong>DiagnosticSessionControl</strong></td><td>0x10</td><td>Switch between sessions (Default, Extended, Programming)</td><td>Must enter Extended Session (0x03) or Programming Session (0x02) before flashing calibration. Default session (0x01) only allows basic reads.</td></tr>
+<tr><td><strong>ReadDataByIdentifier</strong></td><td>0x22</td><td>Read ECU data by DID</td><td>Read calibration version, ECU serial number, software version. Used for verification before and after flash.</td></tr>
+<tr><td><strong>WriteDataByIdentifier</strong></td><td>0x2E</td><td>Write ECU data by DID</td><td>Write VIN, coding data, adaptation values. Some calibration parameters are written via DID in production.</td></tr>
+<tr><td><strong>RequestDownload</strong></td><td>0x34</td><td>Initiate flash download</td><td>First step in calibration flash sequence. Sends memory address, compression/encryption method.</td></tr>
+<tr><td><strong>TransferData</strong></td><td>0x36</td><td>Transfer flash data blocks</td><td>Actual calibration data transfer. Block size, sequence number, and CRC are critical for reliable flashing.</td></tr>
+<tr><td><strong>RequestTransferExit</strong></td><td>0x37</td><td>End flash download</td><td>Finalizes flash. ECU verifies CRC and writes to DFLASH. Calibration becomes active after next power cycle.</td></tr>
+<tr><td><strong>ReadDTCInformation</strong></td><td>0x19</td><td>Read diagnostic trouble codes</td><td>DTCs related to calibration: knock sensor fault, lambda sensor fault, boost pressure deviation. DTC thresholds are calibration parameters.</td></tr>
+<tr><td><strong>RoutineControl</strong></td><td>0x31</td><td>Execute ECU routines</td><td>Flash erase routine, checksum verification routine, adaptation reset routine. Used during calibration flash process.</td></tr>
+</table></div>
+
+<h2>106.8 E/E Architecture Variants by TGI Configuration</h2>
+
+<div class="table-wrap"><table>
+<tr><th>TGI Configuration</th><th>ECU Variant</th><th>Special E/E Features</th><th>Additional Sensors</th></tr>
+<tr><td><strong>Naturally Aspirated (NA)</strong></td><td>MG1CS002</td><td>No turbo control. Simpler air path. Throttle-only load control.</td><td>None (no boost sensor, no wastegate, no EGT)</td></tr>
+<tr><td><strong>Turbocharged (TGDI)</strong></td><td>MG1CS011</td><td>Turbo wastegate control, bypass valve, intercooler. Boost pressure control loop.</td><td>Boost pressure sensor, wastegate position, EGT pre-turbo, boost temperature</td></tr>
+<tr><td><strong>Twin-scroll Turbo</strong></td><td>MG1CS024</td><td>Dual-scroll turbine. Two exhaust runners per bank. wastegate + bypass valve coordination.</td><td>Dual EGT sensors (scroll 1 & 2), twin-scroll pressure sensor</td></tr>
+<tr><td><strong>Variable Geometry Turbo (VGT)</strong></td><td>MG1CP001</td><td>Adjustable turbine vanes. More complex boost control (vane position + wastegate). Higher cost.</td><td>VGT vane position sensor, additional pressure sensors</td></tr>
+<tr><td><strong>48V Mild Hybrid (MHEV)</strong></td><td>MG1CS011 + Belt-Starter-Generator</td><td>48V BSG for start-stop, regenerative braking, electric boost assist. Additional 48V battery and DC-DC converter.</td><td>48V battery voltage/current, BSG speed, 48V-12V DC-DC status</td></tr>
+<tr><td><strong>P2 Hybrid</strong></td><td>MG1CS011 + P2 Motor</td><td>Electric motor between engine and transmission. Engine can decouple. EV mode, regen, torque fill.</td><td>P2 motor position, inverter temperature, clutch position sensor</td></tr>
+</table></div>
+
+<h2>106.9 Signal Routing & Processing Pipeline</h2>
+
+<div class="code-block"><pre><code>  Sensor Signal Processing Pipeline in MG1 ECU:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  RAW SENSOR → DIGITAL VALUE → FILTERED → PHYSICAL → MODEL │
+  │                                                              │
+  │  Example: MAF Sensor Signal Path                            │
+  │                                                              │
+  │  1. RAW ADC: 12-bit value (0-4095)                         │
+  │     → Analog voltage from MAF sensor: 0.5V - 4.5V         │
+  │                                                              │
+  │  2. DIGITAL CONVERSION:                                     │
+  │     MAF_raw = ADC_value × (V_ref / ADC_resolution)         │
+  │     = 2048 × (5.0 / 4096) = 2.5V                          │
+  │                                                              │
+  │  3. CALIBRATION FUNCTION:                                   │
+  │     MAF_cal = KFMAFK(MAF_raw) + MAFKORR                     │
+  │     KFMAFK = transfer function (voltage → kg/h)             │
+  │     MAFKORR = calibration offset correction                  │
+  │                                                              │
+  │  4. DIGITAL FILTER:                                         │
+  │     MAF_filtered = α × MAF_cal + (1-α) × MAF_prev          │
+  │     α = 1 / (1 + 2π × f_c × T_s)                          │
+  │     f_c = cutoff frequency (calibration parameter)          │
+  │     T_s = sample time (1 ms)                                │
+  │                                                              │
+  │  5. PLAUSIBILITY CHECK:                                     │
+  │     IF (MAF < MAF_MIN) OR (MAF > MAF_MAX):                  │
+  │         SET DTC (MAF range error)                           │>
+  │         USE FALLBACK (MAP-based air charge)                 │
+  │                                                              │
+  │  6. MODEL INPUT:                                            │
+  │     MAF_model = MAF_filtered                                │
+  │     → Used in air charge calculation:                       │
+  │     m_air = f(MAF_model, RPM, VVT, EGR%)                   │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>TGI E/E architecture is domain-based:</strong> Powertrain, Chassis, Body, ADAS, and Infotainment domains communicate via CAN FD, with a Central Gateway routing inter-domain messages.</li>
+<li><strong>Every sensor has a calibration-correlated signal chain:</strong> Raw ADC → digital conversion → calibration function → digital filter → plausibility check → model input. Understanding this chain is essential for diagnosing calibration issues.</li>
+<li><strong>Actuators are controlled via closed-loop or feedforward:</strong> Each actuator has specific response times and calibration parameters that must be tuned for TGI-specific behavior (boost control, VVT, injection timing).</li>
+<li><strong>Power distribution affects calibration:</strong> ECU power modes (OFF/ACC/ON/START/RUN) determine which sensors and actuators are active. Pre-start sequences (fuel pump prime, throttle self-test) are calibration-critical.</li>
+<li><strong>UDS diagnostic services are essential for calibration flashing:</strong> Session control (0x10), download (0x34/0x36/0x37), and DTC management (0x19) form the backbone of calibration data management.</li>
+<li><strong>TGI configuration determines E/E complexity:</strong> NA → TGDI → Twin-scroll → VGT → MHEV → P2 Hybrid — each adds sensors, actuators, and communication requirements. Calibration complexity scales with E/E complexity.</li>
+<li><strong>XCP-on-CAN-FD is the calibration communication protocol:</strong> Up to 64 measurement channels at 1 kHz. Understanding the XCP transport layer is critical for measurement setup and data acquisition.</li>
+<li><strong>Signal filtering and plausibility checks are calibration parameters:</strong> Filter cutoff frequencies, plausibility thresholds, and fallback strategies must be calibrated for each TGI variant. These are often overlooked but critical for robust calibration.</li>
+</ul></div>
+</div>

@@ -375,7 +375,31 @@
     "num": 84,
     "title": "Smart Calibration: Automated DoE, Hypercube Sampling & AI-Driven Methods",
     "anchor": "ch84",
-    "part": 9
+    "part": 10
+  },
+  {
+    "num": 106,
+    "title": "E/E Architecture for TGI Gasoline Engine",
+    "anchor": "ch106",
+    "part": 10
+  },
+  {
+    "num": 107,
+    "title": "Electric Vehicle (EV) Powertrain Architecture — Complete System Design",
+    "anchor": "ch107",
+    "part": 10
+  },
+  {
+    "num": 108,
+    "title": "Automotive Communication Protocols — Complete Reference",
+    "anchor": "ch108",
+    "part": 10
+  },
+  {
+    "num": 109,
+    "title": "ISO 26262 Functional Safety — Complete Reference for Calibration Engineers",
+    "anchor": "ch109",
+    "part": 10
   },
   {
     "num": 62,

@@ -1,0 +1,397 @@
+<div class="chapter" data-chapter="107">
+<h1 id="ch107" data-chapter="107" class="chapter-heading">107. Electric Vehicle (EV) Powertrain Architecture — Complete System Design</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive deep-dive into the complete E/E and powertrain architecture of Battery Electric Vehicles (BEVs). Covers the high-voltage system topology, Battery Management System (BMS), electric motor and inverter, power electronics, thermal management, charging systems, Vehicle Control Unit (VCU), and the communication architecture that ties everything together. Understanding EV architecture is critical for calibration engineers transitioning from ICE to electrified powertrains, and for those working on hybrid vehicles where ICE and EV systems must coexist.</div>
+
+<h2>107.1 BEV System Architecture Overview</h2>
+
+<div class="code-block"><pre><code>  Battery Electric Vehicle (BEV) — Complete System Architecture:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    HIGH-VOLTAGE (HV) BUS                     │
+  │              ┌──────────────────────────┐                    │
+  │              │   Battery Pack (400V/800V)│                    │
+  │              │   ┌────────────────────┐  │                    │
+  │              │   │   Battery Mgmt     │  │                    │
+  │              │   │   System (BMS)     │  │                    │
+  │              │   └────────────────────┘  │                    │
+  │              └──────────┬───────────────┘                    │
+  │                         │                                    │
+  │         ┌───────────────┼───────────────┐                   │
+  │         │               │               │                   │
+  │    ┌────┴────┐    ┌────┴────┐    ┌────┴────┐              │
+  │    │ Main   │    │ On-Board│    │  DC-DC  │              │
+  │    │ Contactor│  │ Charger │    │ Converter│              │
+  │    │ (MSD)  │    │ (OBC)   │    │ (HV→LV) │              │
+  │    └────┬───┘    └────┬────┘    └────┬────┘              │
+  │         │              │              │                     │
+  │    ┌────┴────┐    ┌────┴────┐    ┌────┴────┐              │
+  │    │ Inverter│    │ AC Plug │    │ 12V     │              │
+  │    │ (3-Phase│    │ (Type 2)│    │ Battery │              │
+  │    │  IGBT/  │    │         │    │ + Body  │              │
+  │    │ SiC)    │    │         │    │ Loads   │              │
+  │    └────┬───┘    └─────────┘    └─────────┘              │
+  │         │                                                   │
+  │    ┌────┴────┐                                             │
+  │    │ Electric│                                             │
+  │    │ Motor   │                                             │
+  │    │ (PMSM/  │                                             │
+  │    │  IPM)   │                                             │
+  │    └─────────┘                                             │
+  │                                                              │
+  │  ┌──────────────────────────────────────────────────────┐   │
+  │  │              LOW-VOLTAGE (12V/48V) BUS               │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  VCU    │  │  BMS    │  │  MCU    │             │   │
+  │  │  │(Vehicle │  │(Battery │  │(Motor   │             │   │
+  │  │  │ Control)│  │ Mgmt)   │  │ Control)│             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  │                                                      │   │
+  │  │  ┌─────────┐  ┌─────────┐  ┌─────────┐             │   │
+  │  │  │  ABS/   │  │  EPS    │  │  HVAC   │             │   │
+  │  │  │  ESP    │  │(Electric│  │(Heat    │             │   │
+  │  │  │         │  │ Steering│  │ Pump)   │             │   │
+  │  │  │         │  │ Power)  │  │         │             │   │
+  │  │  └─────────┘  └─────────┘  └─────────┘             │   │
+  │  └──────────────────────────────────────────────────────┘   │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>107.2 Battery Management System (BMS) Architecture</h2>
+
+<div class="code-block"><pre><code>  BMS Hierarchical Architecture:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    BMS ARCHITECTURE                          │
+  │                                                              │
+  │  Level 1: CELL MONITORING (per cell or cell group)         │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐    │    │
+  │  │  │Cell  │ │Cell  │ │Cell  │ │Cell  │ │Cell  │    │    │
+  │  │  │Monitor│ │Monitor│ │Monitor│ │Monitor│ │Monitor│   │    │
+  │  │  │ IC 1 │ │ IC 2 │ │ IC 3 │ │ IC 4 │ │ IC 5 │    │    │
+  │  │  │      │ │      │ │      │ │      │ │      │    │    │
+  │  │  │•V_cell│ │•V_cell│ │•V_cell│ │•V_cell│ │•V_cell│   │    │
+  │  │  │•T_cell│ │•T_cell│ │•T_cell│ │•T_cell│ │•T_cell│   │    │
+  │  │  │•Balanc│ │•Balanc│ │•Balanc│ │•Balanc│ │•Balanc│   │    │
+  │  │  └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘ └──┬───┘    │    │
+  │  │     │        │        │        │        │          │    │
+  │  │     └────────┴────────┴────────┴────────┘          │    │
+  │  │                    SPI / ISO-SPI                     │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  Level 2: MODULE CONTROLLER (per battery module)            │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  ┌──────────────────────────────────────────────┐   │    │
+  │  │  │  Module Controller (MCU)                     │   │    │
+  │  │  │  • Collects cell voltages from ICs           │   │    │
+  │  │  │  • Manages cell balancing                    │   │    │
+  │  │  │  • Monitors module temperature               │   │    │
+  │  │  │  • Communicates with BMU via CAN / daisy-chain│  │    │
+  │  │  └──────────────────────────────────────────────┘   │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  Level 3: BATTERY MANAGEMENT UNIT (BMU)                    │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  ┌──────────────────────────────────────────────┐   │    │
+  │  │  │  BMU (Master Controller)                     │   │    │
+  │  │  │  • SOC estimation (Kalman filter)            │   │    │
+  │  │  │  • SOH estimation (capacity + resistance)    │   │    │
+  │  │  │  • SOP (State of Power) calculation          │   │    │
+  │  │  │  • Contactor control                         │   │    │
+  │  │  │  • Pre-charge sequence                       │   │    │
+  │  │  │  • Thermal management coordination           │   │    │
+  │  │  │  • Crash signal handling                     │   │    │
+  │  │  │  • HV interlock monitoring                   │   │    │
+  │  │  └──────────────────────────────────────────────┘   │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>BMS Parameter</th><th>Calibration Method</th><th>Typical Values</th><th>Impact on Vehicle</th></tr>
+<tr><td><strong>SOC (State of Charge)</strong></td><td>Kalman filter fusion: OCV-SOC lookup + Coulomb counting. Calibrate OCV-SOC curve at 0°C, 25°C, 45°C. Tune Kalman gains.</td><td>0-100%. Accuracy target: ±3% (full range), ±1% (30-70% SOC)</td><td>DTE range prediction, charging limits, power derating.</td></tr>
+<tr><td><strong>SOH (State of Health)</strong></td><td>Capacity estimation from full charge cycles. Resistance estimation from current pulse tests. Arrhenius aging model.</td><td>100% (new) → 80% (end of warranty). Typical 8yr/160k km warranty.</td><td>Range degradation over life, warranty decisions, residual value.</td></tr>
+<tr><td><strong>SOP (State of Power)</strong></td><td>Calculate max charge/discharge power from: SOC, temperature, SOH, cell voltage limits. Real-time calculation.</td><td>Varies: 100kW (cold) to 250kW (optimal temp, mid SOC)</td><td>Vehicle performance, acceleration, regen braking limits.</td></tr>
+<tr><td><strong>Cell Balancing</strong></td><td>Passive balancing: dissipate excess charge from high cells. Active balancing: transfer charge between cells. Calibrate balancing threshold and current.</td><td>Passive: 50-200 mA. Active: 1-5 A. Trigger: ΔV > 20 mV.</td><td>Usable capacity, cell longevity, pack-level performance.</td></tr>
+<tr><td><strong>Contactor Pre-charge</strong></td><td>Sequence: close pre-charge relay → wait for DC bus voltage to reach 90% of pack voltage → close main contactors → open pre-charge relay. Calibrate timing and voltage thresholds.</td><td>Pre-charge time: 0.5-2 s. Voltage threshold: 90% of V_pack.</td><td>Inrush current protection, contactor weld prevention.</td></tr>
+</table></div>
+
+<h2>107.3 Electric Motor & Inverter Architecture</h2>
+
+<div class="code-block"><pre><code>  EV Motor + Inverter System Architecture:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    INVERTER + MOTOR                          │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │                 INVERTER                             │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ Gate     │  │ IGBT /  │  │ Current  │          │    │
+  │  │  │ Driver   │  │ SiC     │  │ Sensors  │          │    │
+  │  │  │ (3-phase)│  │ MOSFET  │  │ (3-phase)│          │    │
+  │  │  │          │  │ Bridge  │  │          │          │    │
+  │  │  │• PWM gen │  │          │  │• Hall /  │          │    │
+  │  │  │• Deadtime│  │• U,V,W  │  │  Resolver│          │    │
+  │  │  │• Fault   │  │  output  │  │  sense   │          │    │
+  │  │  │  detect  │  │          │  │          │          │    │
+  │  │  └──────────┘  └──────────┘  └──────────┘          │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ DC Bus   │  │ Brake    │  │ Thermal  │          │    │
+  │  │  │ Voltage  │  │ Chopper  │  │ Monitor  │          │    │
+  │  │  │ Sensor   │  │ (Dump    │  │          │          │    │
+  │  │  │          │  │  Resistor)│ │• IGBT Tj │          │    │
+  │  │  │• 400V/   │  │          │  │• Coolant │          │    │
+  │  │  │  800V    │  │• Overvoltage│ │  Temp   │          │    │
+  │  │  │  measure │  │  protection│ │• Motor  │          │    │
+  │  │  └──────────┘  └──────────┘  │  winding │          │    │
+  │  │                               │  temp    │          │    │
+  │  │                               └──────────┘          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                          │                                   │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │                 ELECTRIC MOTOR                       │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ Stator   │  │ Rotor    │  │ Resolver │          │    │
+  │  │  │ Windings │  │ (IPM /   │  │ / Encoder│          │    │
+  │  │  │ (3-phase)│  │  PMSM)   │  │          │          │    │
+  │  │  │          │  │          │  │• Position│          │    │
+  │  │  │• Ld, Lq  │  │• Magnet  │  │  signal  │          │    │
+  │  │  │  induct. │  │  flux    │  │• Speed   │          │    │
+  │  │  │• Rs      │  │• Pole    │  │  signal  │          │    │
+  │  │  │  (winding│  │  pairs   │  │• Absolute│          │    │
+  │  │  │  resist.)│  │          │  │  position│          │    │
+  │  │  └──────────┘  └──────────┘  └──────────┘          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Motor Parameter</th><th>Calibration Approach</th><th>Impact</th></tr>
+<tr><td><strong>MTPA (Max Torque Per Ampere)</strong></td><td>Sweep Id/Iq ratio at each speed-torque point. Measure efficiency. Build optimal angle map. ICE equivalent: MBT spark timing search.</td><td>Maximum torque at minimum current. Directly affects range and performance.</td></tr>
+<tr><td><strong>Flux Weakening</strong></td><td>Above base speed, inject negative Id to weaken field. Calibrate Id vs speed profile. Balance: too little = torque limited; too much = demagnetization risk.</td><td>High-speed torque capability. Top speed and high-speed overtaking performance.</td></tr>
+<tr><td><strong>Current Regulator (PI)</strong></td><td>Calibrate Kp, Ki for d-axis and q-axis. Gain scheduling vs speed and DC bus voltage. Target: settling time < 2 ms, overshoot < 5%.</td><td>Current tracking accuracy. Torque ripple, NVH, efficiency.</td></tr>
+<tr><td><strong>Dead Time Compensation</strong></td><td>Calibrate dead time vs DC bus voltage and current direction. Characterize voltage distortion. Apply feedforward correction.</td><td>Low-speed torque smoothness, current distortion, audible noise.</td></tr>
+<tr><td><strong>Thermal Derating</strong></td><td>Calibrate max current vs IGBT junction temperature. Linear derating from 100% at 120°C to 0% at 175°C. Include hysteresis.</td><td>Continuous power capability. Track performance vs thermal limits.</td></tr>
+</table></div>
+
+<h2>107.4 Vehicle Control Unit (VCU) Architecture</h2>
+
+<div class="code-block"><pre><code>  VCU Torque / Power Flow Control:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    VCU CONTROL HIERARCHY                     │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  DRIVER INTERFACE                                   │    │
+  │  │  • Accelerator pedal (redundant sensors)            │    │
+  │  │  • Brake pedal (redundant sensors)                  │    │
+  │  │  • Gear selector (P, R, N, D, S)                   │    │
+  │  │  • Mode selector (Eco, Normal, Sport)               │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  TORQUE REQUEST CALCULATION                          │    │
+  │  │  • Pedal map: pedal_position → torque_request       │    │
+  │  │  • Mode scaling: Eco=70%, Normal=100%, Sport=120%   │    │
+  │  │  • Speed limiter: reduce torque at V_max            │    │
+  │  │  • Creep torque: 5-10% at standstill                │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  TORQUE COORDINATION & LIMITATION                   │    │
+  │  │  • BMS power limit (SOP) ← from BMS                 │    │
+  │  │  • Motor torque limit (thermal) ← from MCU          │    │
+  │  │  • Traction control limit ← from ESP                 │    │
+  │  │  • Regen braking limit ← from BMS + ESP             │    │
+  │  │  • Stability control intervention ← from ESP         │    │
+  │  │  • Final torque = min(request, all limits)          │    │
+  │  └──────────────────────┬──────────────────────────────┘    │
+  │                         │                                   │
+  │  ┌──────────────────────▼──────────────────────────────┐    │
+  │  │  MOTOR CONTROL COMMAND                               │    │
+  │  │  • Torque command → MCU (Motor Control Unit)        │    │
+  │  │  • Speed command (for cruise control)               │    │
+  │  │  • Direction command (D/R/N)                        │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>VCU Function</th><th>Calibration Parameters</th><th>Typical Values</th></tr>
+<tr><td><strong>Pedal Map</strong></td><td>Pedal position → torque request lookup table. Multiple maps for Eco/Normal/Sport modes. Non-linear response curves for drivability.</td><td>Eco: 0-70% pedal → 0-100 Nm. Normal: 0-100% → 0-300 Nm. Sport: 0-100% → 0-350 Nm.</td></tr>
+<tr><td><strong>Creep Function</strong></td><td>Low-speed creep torque (simulates torque converter feel). Active when brake released in D gear. Disabled in S mode.</td><td>15-30 Nm. Speed range: 0-10 km/h. Decay: exponential with speed.</td></tr>
+<tr><td><strong>Regenerative Braking</strong></td><td>Max regen torque vs speed and SOC. Blending between regen and friction braking. One-pedal driving mode calibration.</td><td>Max regen: -150 to -250 Nm (motor dependent). Blending strategy: regen first, friction for emergency.</td></tr>
+<tr><td><strong>Traction Control</strong></td><td>Wheel slip threshold, motor torque reduction rate, recovery rate. Different calibrations for snow, wet, dry, sport modes.</td><td>Slip threshold: 5-15%. Torque reduction: 50 ms response. Recovery: 200 ms ramp.</td></tr>
+<tr><td><strong>Launch Control</strong></td><td>Max motor torque at launch, battery pre-conditioning, SOC floor for launch, launch RPM hold.</td><td>Max torque for 2-3 s. SOC floor: > 30%. Pre-conditioning: battery warm to 25°C if cold.</td></tr>
+<tr><td><strong>Range Mode</strong></td><td>Speed limiter, acceleration limiter, HVAC power reduction, regen maximization. DTE optimization.</td><td>Max speed: 90-110 km/h. Max acceleration: 0.15g. HVAC: 50% power.</td></tr>
+</table></div>
+
+<h2>107.5 Thermal Management Architecture</h2>
+
+<div class="code-block"><pre><code>  EV Thermal Management System:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    THERMAL MANAGEMENT                        │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  BATTERY THERMAL CIRCUIT                             │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ Battery  │──│Chiller / │──│ Refriger-│          │    │
+  │  │  │ Pack     │  │ Heat     │  │ ant      │          │    │
+  │  │  │ (Liquid  │  │ Exchanger│  │ Circuit  │          │    │
+  │  │  │  cooled) │  │          │  │          │          │    │
+  │  │  └──────────┘  └──────────┘  └──────────┘          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  MOTOR + INVERTER THERMAL CIRCUIT                    │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ Motor +  │──│ Low-Temp │──│ Radiator │          │    │
+  │  │  │ Inverter │  │ Radiator │  │ + Fan    │          │    │
+  │  │  │ (Liquid  │  │          │  │          │          │    │
+  │  │  │  cooled) │  │          │  │          │          │    │
+  │  │  └──────────┘  └──────────┘  └──────────┘          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  CABIN HVAC + HEAT PUMP                             │    │
+  │  │                                                      │    │
+  │  │  ┌──────────┐  ┌──────────┐  ┌──────────┐          │    │
+  │  │  │ Heat     │──│ Condenser│──│ Cabin    │          │    │
+  │  │  │ Pump     │  │ / Evapor-│  │ Air      │          │    │
+  │  │  │ (Refrig- │  │ ator     │  │ Handler  │          │    │
+  │  │  │  erant)  │  │          │  │          │          │    │
+  │  │  └──────────┘  └──────────┘  └──────────┘          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  THERMAL MANAGEMENT MODES                            │    │
+  │  │                                                      │    │
+  │  │  • Battery Heating (cold start, fast charging)      │    │
+  │  │  • Battery Cooling (fast charging, high power)      │    │
+  │  │  • Motor Cooling (sustained high power)             │    │
+  │  │  • Cabin Heating (heat pump vs PTC heater)          │    │
+  │  │  • Cabin Cooling (AC compressor)                    │    │
+  │  │  • Waste Heat Recovery (motor → cabin)              │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Thermal System</th><th>Key Calibration Parameters</th><th>Impact</th></tr>
+<tr><td><strong>Battery Cooling</strong></td><td>Coolant flow rate vs battery temp. Chiller compressor speed. Target battery temp: 25-35°C for optimal performance. Fan speed vs coolant temp.</td><td>Battery life (every 10°C above 40°C halves life). Fast charge rate capability. Range in hot weather.</td></tr>
+<tr><td><strong>Battery Heating</strong></td><td>PTC heater power vs battery temp. Heat pump vs PTC switching threshold. Pre-conditioning timer (before scheduled departure). Target: warm battery before fast charging.</td><td>Cold weather range (30-50% reduction without heating). Fast charge acceptance in winter. Cabin warm-up time.</td></tr>
+<tr><td><strong>Motor Cooling</strong></td><td>Coolant flow rate vs motor temperature. Derating thresholds: begin derating at 150°C winding temp, full derating at 180°C.</td><td>Continuous power capability. Track performance on sustained climbs or high-speed driving.</td></tr>
+<tr><td><strong>Heat Pump</strong></td><td>COP optimization. Switching thresholds between heat pump and PTC. Defrost cycle timing. Refrigerant charge optimization.</td><td>Cabin heating efficiency (COP 2-4 vs 1.0 for PTC). Winter range improvement 15-30% vs PTC-only.</td></tr>
+</table></div>
+
+<h2>107.6 Charging System Architecture</h2>
+
+<div class="code-block"><pre><code>  EV Charging Architecture:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │                    CHARGING SYSTEMS                          │
+  │                                                              │
+  │  AC CHARGING (Level 1 / Level 2):                          │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  AC Grid ──▶ Type 2 Connector ──▶ OBC ──▶ HV Bus   │    │
+  │  │                                                      │    │
+  │  │  On-Board Charger (OBC):                             │    │
+  │  │  • AC-DC conversion (single-phase or three-phase)   │    │
+  │  │  • Power: 3.7 kW (L1) to 22 kW (L2)                │    │
+  │  │  • Efficiency: 92-95%                               │    │
+  │  │  • Calibration: PFC control, charging profile       │    │
+  │  │    (CC-CV or CCCV), communication with EVSE         │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  DC FAST CHARGING (Level 3 / CCS / CHAdeMO):               │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  DC Station ──▶ CCS Connector ──▶ HV Bus            │    │
+  │  │                                                      │    │
+  │  │  Off-Board Charger:                                  │    │
+  │  │  • Bypasses OBC (direct DC to battery)              │    │
+  │  │  • Power: 50 kW to 350 kW (CCS) / 500 kW (MCS)    │    │
+  │  │  • Communication: CAN via PLC (ISO 15118)           │    │
+  │  │  • Calibration: BMS charging profile, thermal limits│    │
+  │  │    current limits vs SOC, temperature, SOH          │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  CHARGING PROFILE (CC-CV):                                  │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  Current ▲                                          │    │
+  │  │          │ ┌───────────┐                            │    │
+  │  │  I_max   │ │  CC Phase │                            │    │
+  │  │          │ │(Constant  │                            │    │
+  │  │          │ │ Current)  │                            │    │
+  │  │          │ │           │\                           │    │
+  │  │          │ │           │ CV Phase                   │    │
+  │  │          │ │           │(Constant│                  │    │
+  │  │          │ │           │ Voltage)│                  │    │
+  │  │          └─┴───────────┴─────────┴──▶ Voltage      │    │
+  │  │              V_min      V_target  V_max             │    │
+  │  │                                                      │    │
+  │  │  Calibration points:                                │    │
+  │  │  • CC-CV transition SOC: 80-90%                     │    │
+  │  │  • Max current vs SOC, temp, SOH                    │    │
+  │  │  • Charging power vs SOC curve                      │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Charging Parameter</th><th>Calibration Method</th><th>Impact</th></tr>
+<tr><td><strong>Max Charge Current</strong></td><td>Derate based on: SOC (>80% reduce), battery temperature (<10°C or >45°C reduce), SOH (<85% reduce), cell voltage deviation (>50 mV reduce).</td><td>Charging speed, battery degradation rate, user experience.</td></tr>
+<tr><td><strong>CC-CV Transition</strong></td><td>SOC threshold where constant current switches to constant voltage. Calibrate vs temperature: lower threshold in cold (safer), higher in warm.</td><td>Charge time, battery life, end-of-charge accuracy.</td></tr>
+<tr><td><strong>Thermal Pre-conditioning</strong></td><td>Before fast charging, heat battery to 25-35°C. Calibrate: trigger SOC (e.g., < 20% and navigation to fast charger), heating power, target temp.</td><td>Winter fast charge speed (can be 2-3× faster with pre-conditioning).</td></tr>
+<tr><td><strong>Charging Communication</strong></td><td>ISO 15118 (Plug & Charge). Calibrate: supported charging profiles, authentication certificates, V2G (vehicle-to-grid) readiness.</td><td>Seamless charging experience, grid integration.</td></tr>
+</table></div>
+
+<h2>107.7 EV Communication Architecture</h2>
+
+<div class="code-block"><pre><code>  EV CAN FD / Ethernet Communication Map:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  POWERTRAIN CAN FD BUS                                      │
+  │                                                              │
+  │  ┌───────────────┬──────────┬────────┬────────────────┐    │
+  │  │ CAN ID        │ Source   │ Cycle  │ Content        │    │
+  │  ├───────────────┼──────────┼────────┼────────────────┤    │
+  │  │ 0x100         │ VCU      │ 10 ms  │ Torque request │    │
+  │  │ 0x101         │ VCU      │ 10 ms  │ Speed/Mode     │    │
+  │  │ 0x110         │ MCU      │ 10 ms  │ Motor status   │    │
+  │  │ 0x111         │ MCU      │ 10 ms  │ Motor temp     │    │
+  │  │ 0x120         │ BMS      │ 100 ms │ SOC/SOH/SOP    │    │
+  │  │ 0x121         │ BMS      │ 100 ms │ Cell voltages  │    │
+  │  │ 0x122         │ BMS      │ 100 ms │ Battery temp   │    │
+  │  │ 0x130         │ BMS      │ 10 ms  │ Max charge/disp│    │
+  │  │ 0x200         │ OBC      │ 100 ms │ Charging status│    │
+  │  │ 0x210         │ DC-DC    │ 100 ms │ 12V bus status │    │
+  │  │ 0x300         │ ESP      │ 20 ms  │ Wheel speeds   │    │
+  │  │ 0x310         │ EPS      │ 10 ms  │ Steering angle │    │
+  │  │ 0x400         │ HVAC     │ 500 ms │ Cabin temp     │    │
+  │  │ 0x500         │ Gateway  │ 100 ms │ Diagnostics    │    │
+  │  │ 0x600         │ XCP_CMD  │ Event  │ Calibration    │    │
+  │  │ 0x601         │ XCP_RESP │ Event  │ Calibration    │    │
+  │  └───────────────┴──────────┴────────┴────────────────┘    │
+  │                                                              │
+  │  SAFETY-CRITICAL MESSAGES (ASIL-D rated):                  │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │ • Torque request (VCU → MCU): redundant encoding    │    │
+  │  │ • Max torque limits (BMS → VCU): CRC + counter     │    │
+  │  │ • Brake status (ESP → VCU): E2E protection         │    │
+  │  │ • Crash signal: highest priority, lowest latency    │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>BMS is the heart of EV calibration:</strong> SOC, SOH, SOP estimation directly determines range, performance, and battery life. Kalman filter tuning is the primary calibration task for BMS.</li>
+<li><strong>Motor calibration parallels ICE calibration:</strong> MTPA replaces MBT spark timing, flux weakening replaces VVT, current regulator tuning replaces fuel injector calibration. The control concepts are transferable.</li>
+<li><strong>VCU torque coordination is more complex than ICE:</strong> Multiple torque sources (motor, regen, traction control, stability control) must be coordinated in real-time with ASIL-D safety requirements.</li>
+<li><strong>Thermal management is critical for EVs:</strong> Battery temperature affects range (30-50% reduction in cold), fast charge speed, and battery life. Heat pump vs PTC heater selection is a key calibration decision.</li>
+<li><strong>Charging calibration affects user experience:</strong> CC-CV profile, thermal pre-conditioning, and max current derating curves determine charging speed and battery longevity.</li>
+<li><strong>EV communication uses CAN FD + Ethernet:</strong> Higher bandwidth needed for motor control (10 ms cycle), battery monitoring (cell-level data), and safety-critical messages (ASIL-D with E2E protection).</li>
+<li><strong>High-voltage safety is paramount:</strong> Contactor pre-charge sequences, HV interlock monitoring, crash disconnect, and insulation monitoring are all safety-critical calibration parameters.</li>
+<li><strong>EV calibration is efficiency-focused:</strong> Every calibration decision affects range. Optimizing MTPA maps, minimizing switching losses, and maximizing regen recovery are the primary calibration objectives.</li>
+</ul></div>
+</div>

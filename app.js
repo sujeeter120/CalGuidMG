@@ -1683,7 +1683,16 @@
       swiping = false;
       var dx = touchEndX - touchStartX;
       var dy = touchEndY - touchStartY;
-      if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 0.8) return; // too short or vertical
+      // Strict: horizontal swipe must be >100px AND at least 2x the vertical movement
+      if (Math.abs(dx) < 100 || Math.abs(dx) < Math.abs(dy) * 2) return;
+      // Prevent swipe if content is scrollable and not at edge
+      var el = content;
+      var atTop = el.scrollTop <= 0;
+      var atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 5;
+      // Swiping right = prev chapter: only if at top of current chapter
+      if (dx > 0 && !atTop) return;
+      // Swiping left = next chapter: only if at bottom of current chapter
+      if (dx < 0 && !atBottom) return;
       if (dx > 0) {
         nav.prev();
       } else {

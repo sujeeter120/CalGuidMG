@@ -1,0 +1,462 @@
+<div class="chapter" data-chapter="108">
+<h1 id="ch108" data-chapter="108" class="chapter-heading">108. Automotive Communication Protocols — Complete Reference</h1>
+
+<div class="note-box"><strong>SCOPE:</strong> This chapter provides a comprehensive deep-dive into all automotive communication protocols used in modern powertrain systems. Covers CAN, CAN FD, LIN, FlexRay, Automotive Ethernet, SOME/IP, XCP/CCP, UDS diagnostics, and time synchronization protocols. Each protocol is covered from the physical layer through the application layer, with detailed message structures, timing characteristics, and calibration-specific usage. Understanding the full protocol stack is essential for calibration engineers who must configure measurement setups, diagnose communication failures, and implement calibration data exchange.</div>
+
+<h2>108.1 Protocol Stack Overview</h2>
+
+<div class="code-block"><pre><code>  Automotive Communication Protocol Stack:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  OSI LAYER          │  PROTOCOLS                           │
+  ├─────────────────────┼───────────────────────────────────────┤
+  │  7. Application     │  XCP, CCP, UDS, SOME/IP, DoIP, OBD  │
+  │  6. Presentation    │  A2L, DBC, LDF, ARXML               │
+  │  5. Session         │  ISO 15765, ISO 14229               │
+  │  4. Transport       │  TCP, UDP, ISO-TP                   │
+  │  3. Network         │  CAN, CAN FD, LIN, FlexRay, Ethernet│
+  │  2. Data Link       │  CAN frame, LIN frame, FlexRay frame│
+  │  1. Physical        │  CAN_H/L, LIN wire, Fiber, UTP      │
+  └─────────────────────┴───────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>Protocol</th><th>Physical Layer</th><th>Data Rate</th><th>Max Nodes</th><th>Topology</th><th>Primary Use</th></tr>
+<tr><td><strong>CAN 2.0A/B</strong></td><td>Twisted pair (CAN_H, CAN_L)</td><td>125 kbps – 1 Mbps</td><td>32 (1 Mbps) to 128 (125 kbps)</td><td>Bus (linear)</td><td>Powertrain, chassis, body. Primary calibration protocol.</td></tr>
+<tr><td><strong>CAN FD</strong></td><td>Twisted pair (CAN_H, CAN_L)</td><td>Arbitration: 1 Mbps. Data: up to 8 Mbps</td><td>Same as CAN</td><td>Bus (linear)</td><td>High-bandwidth powertrain, ADAS, ECU flashing.</td></tr>
+<tr><td><strong>LIN</strong></td><td>Single wire + ground</td><td>1-20 kbps</td><td>16 (1 master + 15 slaves)</td><td>Bus (single-master)</td><td>Body electronics (windows, mirrors, seats, HVAC).</td></tr>
+<tr><td><strong>FlexRay</strong></td><td>Twisted pair (or fiber)</td><td>10 Mbps per channel</td><td>22 (passive) to 64 (active)</td><td>Bus, star, or hybrid</td><td>Chassis (brake-by-wire, steer-by-wire), powertrain.</td></tr>
+<tr><td><strong>Automotive Ethernet</strong></td><td>UTP (100BASE-T1) / Shielded (1000BASE-T1)</td><td>100 Mbps – 1 Gbps</td><td>Point-to-point (switched)</td><td>Switched star</td><td>ADAS, infotainment, OTA, backbone, diagnostics.</td></tr>
+<tr><td><strong>USB</strong></td><td>USB-C / USB-A</td><td>12 Mbps (USB 2.0) – 10 Gbps (USB 3.1)</td><td>Point-to-point</td><td>Star (hub)</td><td>Calibration tools, data logging, firmware update.</td></tr>
+<tr><td><strong>SPI / I2C</strong></td><td>On-PCB traces</td><td>SPI: 10+ Mbps. I2C: 100-400 kbps</td><td>1 (SPI) to 127 (I2C)</td><td>Bus / point-to-point</td><td>Intra-ECU communication (MCU to ICs, sensors).</td></tr>
+</table></div>
+
+<h2>108.2 CAN Protocol — Complete Detail</h2>
+
+<div class="code-block"><pre><code>  CAN 2.0 Frame Structure:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  CAN 2.0A (Standard Frame — 11-bit ID):                    │
+  │                                                              │
+  │  ┌─────┬───────────┬─────┬───────────┬─────┬─────┬─────┐  │
+  │  │ SOF │ Arbitration│ RTR │ Control   │ Data│ CRC │ ACK │  │
+  │  │ 1b  │ ID: 11b   │ 1b  │ IDE+rsv+  │0-8B │ 15b │ 2b  │  │
+  │  │     │           │     │ DLC: 4b   │     │     │     │  │
+  │  └─────┴───────────┴─────┴───────────┴─────┴─────┴─────┘  │
+  │                                                              │
+  │  SOF (Start of Frame): 1 dominant bit                       │
+  │  Arbitration ID: Determines priority (lower ID = higher)    │
+  │  RTR (Remote Transmission Request): 0=data, 1=remote        │
+  │  IDE (Identifier Extension): 0=standard, 1=extended         │
+  │  DLC (Data Length Code): 0-8 bytes                          │
+  │  Data: 0-8 bytes payload                                   │
+  │  CRC: 15-bit cyclic redundancy check                        │
+  │  ACK: Acknowledge slot (all receivers)                      │
+  │  EOF: 7 recessive bits                                      │
+  │  IFS: 3 recessive bits (inter-frame space)                  │
+  │                                                              │
+  │  CAN 2.0B (Extended Frame — 29-bit ID):                    │
+  │                                                              │
+  │  ┌─────┬─────┬──────────┬─────┬─────────┬─────┬─────┬────┐│
+  │  │ SOF │ ID  │ ID (ext) │ RTR │ Control │ Data│ CRC │ ...││
+  │  │ 1b  │ 11b │ 18b      │ 1b  │ 6b      │0-8B │ 15b │    ││
+  │  └─────┴─────┴──────────┴─────┴─────────┴─────┴─────┴────┘│
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="code-block"><pre><code>  CAN FD Frame Structure:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  CAN FD Frame:                                              │
+  │                                                              │
+  │  ┌─────┬──────────┬─────┬──────┬──────┬────────┬─────┬───┐│
+  │  │ SOF │ Arbitrat.│     │Control│      │  Data  │ CRC │...││
+  │  │ 1b  │ ID: 11b  │ ... │ FDF + │ 0-64 │ 0-64B  │17/21│   ││
+  │  │     │          │     │ BRS + │ Bytes│        │ bits│   ││
+  │  │     │          │     │ ESI + │      │        │     │   ││
+  │  │     │          │     │ DLC   │      │        │     │   ││
+  │  │     │          │     │ : 4b  │      │        │     │   ││
+  │  └─────┴──────────┴─────┴──────┴──────┴────────┴─────┴───┘│
+  │                                                              │
+  │  FDF (FD Format Indicator): 1 = CAN FD frame               │
+  │  BRS (Bit Rate Switch): 1 = data phase at higher bitrate    │
+  │  ESI (Error State Indicator): 1 = node is error passive     │
+  │  DLC: 0-8, 12, 16, 20, 24, 32, 48, 64 bytes               │
+  │                                                              │
+  │  DLC Encoding (CAN FD):                                     │
+  │  ┌──────┬──────────────────────────────────────┐            │
+  │  │ DLC  │ Actual Bytes                          │            │
+  │  ├──────┼──────────────────────────────────────┤            │
+  │  │ 0-8  │ 0-8 bytes (same as CAN)              │            │
+  │  │ 9    │ 12 bytes                              │            │
+  │  │ 10   │ 16 bytes                              │            │
+  │  │ 11   │ 20 bytes                              │            │
+  │  │ 12   │ 24 bytes                              │            │
+  │  │ 13   │ 32 bytes                              │            │
+  │  │ 14   │ 48 bytes                              │            │
+  │  │ 15   │ 64 bytes                              │            │
+  │  └──────┴──────────────────────────────────────┘            │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>CAN Feature</th><th>CAN 2.0</th><th>CAN FD</th><th>Calibration Impact</th></tr>
+<tr><td><strong>Max Data per Frame</strong></td><td>8 bytes</td><td>64 bytes</td><td>CAN FD allows 8× more measurement data per message. More channels at higher rates.</td></tr>
+<tr><td><strong>Arbitration Bit Rate</strong></td><td>Up to 1 Mbps</td><td>Up to 1 Mbps</td><td>Same arbitration speed — CAN FD is backward compatible on the bus.</td></tr>
+<tr><td><strong>Data Bit Rate</strong></td><td>Same as arbitration</td><td>Up to 8 Mbps</td><td>Higher data throughput for calibration measurements. XCP-on-CAN-FD preferred.</td></tr>
+<tr><td><strong>Error Detection</strong></td><td>15-bit CRC</td><td>17-bit or 21-bit CRC</td><td>CAN FD has stronger error detection — critical for safety-critical calibration data.</td></tr>
+<tr><td><strong>Bus Length</strong></td><td>40m at 1 Mbps, 1000m at 125 kbps</td><td>Similar to CAN</td><td>Bus length limits determine ECU placement in vehicle. Calibration tool connection distance.</td></tr>
+</table></div>
+
+<h2>108.3 LIN Protocol — Complete Detail</h2>
+
+<div class="code-block"><pre><code>  LIN Frame Structure:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  LIN 2.x Frame:                                             │
+  │                                                              │
+  │  ┌─────┬──────────┬────────┬───────────┬─────┬─────┐       │
+  │  │Sync │ Protected│ Data   │  Data     │ CRC │     │       │
+  │  │Break│ ID       │ Fields │  (0-8 B)  │     │     │       │
+  │  │13b  │ 6b + 2b  │ parity │           │ 8b  │     │       │
+  │  │dom. │ (ID+parity)│       │           │     │     │       │
+  │  └─────┴──────────┴────────┴───────────┴─────┴─────┘       │
+  │                                                              │
+  │  Sync Break: 13+ bits of dominant (0) — wake-up signal     │
+  │  Sync Field: 0x55 — allows slaves to synchronize clock     │
+  │  Protected ID: 6-bit ID + 2 parity bits                     │
+  │    ID 0-31: Unconditional frames (0-59 used)               │
+  │    ID 60: Event-triggered frame                            │
+  │    ID 61: Diagnostic request                               │
+  │    ID 62: Diagnostic response                              │
+  │    ID 63: User-defined                                     │
+  │  Data: 0-8 bytes (determined by ID table)                   │
+  │  CRC: 8-bit (classic) or 8-bit (enhanced)                 │
+  │                                                              │
+  │  LIN Scheduling:                                            │
+  │  Master defines schedule table (slot times for each ID)     │
+  │  Example:                                                   │
+  │  ┌──────┬────────┬────────┬────────┐                       │
+  │  │ Slot │ ID     │ Period │ Data   │                       │
+  │  ├──────┼────────┼────────┼────────┤                       │
+  │  │ 1    │ 0x10   │ 10 ms  │ Window │                       │
+  │  │ 2    │ 0x11   │ 20 ms  │ Mirror │                       │
+  │  │ 3    │ 0x12   │ 50 ms  │ Seat   │                       │
+  │  │ 4    │ 0x13   │ 100 ms │ HVAC   │                       │
+  │  └──────┴────────┴────────┴────────┘                       │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>LIN Feature</th><th>Specification</th><th>Calibration Relevance</th></tr>
+<tr><td><strong>Data Rate</strong></td><td>1-20 kbps (typical: 19.2 kbps)</td><td>Not used for real-time calibration. Used for body control parameters that affect engine load (HVAC, power steering).</td></tr>
+<tr><td><strong>Master/Slave</strong></td><td>1 master, up to 15 slaves</td><td>Master (BCM) schedules all communication. Calibration tools connect via CAN gateway, not LIN directly.</td></tr>
+<tr><td><strong>Schedule Table</strong></td><td>Master defines slot timing for each ID</td><td>LIN schedule affects body ECU response time. HVAC compressor load request timing affects idle calibration.</td></tr>
+<tr><td><strong>Error Handling</strong></td><td>8-bit CRC (weak error detection)</td><td>Not suitable for safety-critical data. Calibration data must be transmitted on CAN, not LIN.</td></tr>
+</table></div>
+
+<h2>108.4 FlexRay Protocol — Complete Detail</h2>
+
+<div class="code-block"><pre><code>  FlexRay Communication Cycle:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  FlexRay Cycle (typically 1-5 ms):                          │
+  │                                                              │
+  │  ┌──────────────┬────────────┬──────────────────────────┐  │
+  │  │  Static      │  Dynamic   │  Symbol Window │ NIT     │  │
+  │  │  Segment     │  Segment   │  (optional)    │         │  │
+  │  │              │            │                │         │  │
+  │  │  TDMA slots  │  Event-    │  Network       │ Network │  │
+  │  │  (fixed      │  triggered │  Management    │ Idle    │  │
+  │  │   time slots)│  slots     │  Control       │ Time    │  │
+  │  │              │            │                │         │  │
+  │  │  • Slot 1:   │  • Variable│  • CAS symbol │ • Clock │  │
+  │  │    Brake     │    length  │  • MT symbol  │   sync  │  │
+  │  │  • Slot 2:   │  • Flex-   │                │         │  │
+  │  │    Steering  │    ible     │                │         │  │
+  │  │  • Slot 3:   │  priority  │                │         │  │
+  │  │    Torque    │            │                │         │  │
+  │  │  • ...       │            │                │         │  │
+  │  └──────────────┴────────────┴────────────────┴─────────┘  │
+  │                                                              │
+  │  Key Features:                                              │
+  │  • Dual-channel: Channel A and Channel B (redundant)        │
+  │  • Time-triggered (static) + event-triggered (dynamic)      │
+  │  • Clock synchronization: global time base                  │
+  │  • Fault-tolerant: continues on single channel failure      │
+  │  • 10 Mbps per channel (20 Mbps total)                      │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>FlexRay Feature</th><th>Specification</th><th>Calibration Impact</th></tr>
+<tr><td><strong>Data Rate</strong></td><td>10 Mbps per channel (20 Mbps dual)</td><td>High bandwidth for chassis control. Used in BMW, Mercedes for XCP-on-FlexRay.</td></tr>
+<tr><td><strong>Deterministic Timing</strong></td><td>Static segment: guaranteed time slots</td><td>Critical for safety-critical torque commands. Time-triggered ensures deterministic latency.</td></tr>
+<tr><td><strong>Dual Channel</strong></td><td>Channel A + Channel B (redundant)</td><td>High availability. Calibration data can be sent on both channels for redundancy.</td></tr>
+<tr><td><strong>Clock Synchronization</strong></td><td>Global time base across all nodes</td><td>Precise measurement timing. Enables synchronized multi-ECU calibration measurements.</td></tr>
+</table></div>
+
+<h2>108.5 Automotive Ethernet — Complete Detail</h2>
+
+<div class="code-block"><pre><code>  Automotive Ethernet Standards:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  STANDARD         │ PHYSICAL │ DATA RATE  │ USE CASE       │
+  ├────────────────────┼──────────┼────────────┼────────────────┤
+  │  100BASE-T1       │ UTP/STP  │ 100 Mbps   │ ADAS, camera   │
+  │  (IEEE 802.3bw)   │ (1 pair) │            │ diagnostics    │
+  ├────────────────────┼──────────┼────────────┼────────────────┤
+  │  1000BASE-T1      │ STP      │ 1 Gbps     │ Backbone,      │
+  │  (IEEE 802.3bp)   │ (1 pair) │            │ infotainment   │
+  ├────────────────────┼──────────┼────────────┼────────────────┤
+  │  Multi-Gig (2.5/5 │ STP      │ 2.5-10     │ ADAS gen4,     │
+  │  /10 GBASE-T1)    │ (1 pair) │ Gbps       │ sensor fusion  │
+  ├────────────────────┼──────────┼────────────┼────────────────┤
+  │  100BASE-T1 SGMII │ Internal │ 100 Mbps   │ ECU internal   │
+  │                   │ (MAC-PHY)│            │ interfaces     │
+  └────────────────────┴──────────┴────────────┴────────────────┘
+  
+  Automotive Ethernet vs Standard Ethernet:
+  ┌──────────────────┬──────────────────┬──────────────────────┐
+  │ Feature          │ Standard Ethernet│ Automotive Ethernet  │
+  ├──────────────────┼──────────────────┼──────────────────────┤
+  │ Cable            │ 4-pair UTP       │ 1-pair STP/UTP       │
+  │ Weight           │ ~100g/m          │ ~20g/m               │
+  │ EMI              │ Standard shield  │ Enhanced EMC immunity│
+  │ Connector        │ RJ-45            │ Automotive-grade     │
+  │ Latency          │ Variable (store- │ Deterministic (TSN)  │
+  │                  │ and-forward)     │                      │
+  │ Power over data  │ PoE (separate)   │ PoDL (single pair)   │
+  └──────────────────┴──────────────────┴──────────────────────┘</code></pre></div>
+
+<div class="code-block"><pre><code>  SOME/IP (Scalable service-Oriented MiddlewarE over IP):
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  SOME/IP Protocol Stack:                                    │
+  │                                                              │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  Application (Service Interfaces)                   │    │
+  │  │  • Service: EngineStatus, TorqueRequest, SOCData   │    │
+  │  │  • Method: GetTorque(), SetMode(), ReadDTC()       │    │
+  │  │  • Event: OnTorqueChanged(), OnDTCoccurred()       │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  SOME/IP-SD (Service Discovery)                     │    │
+  │  │  • FindService / OfferService                       │    │
+  │  │  • SubscribeEventGroup / StopSubscribeEventGroup    │    │
+  │  │  • Server announces available services              │    │
+  │  │  • Client discovers and connects to services        │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │  ┌─────────────────────────────────────────────────────┐    │
+  │  │  SOME/IP Message Structure                          │    │
+  │  │  ┌──────┬──────┬──────┬──────┬──────┬──────┐      │    │
+  │  │  │Header│Service│Method│Return│Prot.│ Pay- │      │    │
+  │  │  │      │ ID   │ ID   │ Code │ Info│ load │      │    │
+  │  │  │ 16B  │ 16b  │ 16b  │ 8b   │ 8b  │ var. │      │    │
+  │  │  └──────┴──────┴──────┴──────┴──────┴──────┘      │    │
+  │  └─────────────────────────────────────────────────────┘    │
+  │                                                              │
+  │  SOME/IP vs CAN:                                            │
+  │  ┌──────────────────┬──────────────────┬──────────────────┐ │
+  │  │ Feature          │ CAN              │ SOME/IP           │ │
+  │  ├──────────────────┼──────────────────┼──────────────────┤ │
+  │  │ Communication    │ Broadcast        │ Request-response │ │
+  │  │ Data model       │ Signal-based     │ Service-based    │ │
+  │  │ Discovery        │ Static (DBC)     │ Dynamic (SD)     │ │
+  │  │ Serialization    │ Byte-position    │ JSON, protobuf   │ │
+  │  │ Transport        │ CAN frame        │ TCP/UDP           │ │
+  │  │ Bandwidth        │ Low (1 Mbps)     │ High (1 Gbps)    │ │
+  │  └──────────────────┴──────────────────┴──────────────────┘ │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>108.6 XCP (Universal Measurement and Calibration Protocol)</h2>
+
+<div class="code-block"><pre><code>  XCP Protocol Stack for Calibration:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  XCP ARCHITECTURE:                                          │
+  │                                                              │
+  │  ┌───────────────────────┐     ┌───────────────────────┐   │
+  │  │   XCP Master (INCA)   │────▶│   XCP Slave (ECU)     │   │
+  │  │                       │◀────│                       │   │
+  │  │  • Measurement setup  │     │  • A2L description    │   │
+  │  │  • Calibration write  │     │  • Memory access      │   │
+  │  │  • DAQ configuration  │     │  • DAQ processing     │   │
+  │  │  • Flash programming  │     │  • Stimulation (STIM) │   │
+  │  └───────────┬───────────┘     └───────────┬───────────┘   │
+  │              │                               │               │
+  │              └───────────┬───────────────────┘               │
+  │                          │                                   │
+  │              ┌───────────▼───────────┐                       │
+  │              │   XCP Transport Layer │                       │
+  │              │                       │                       │
+  │              │  XCP-on-CAN:          │                       │
+  │              │  • CMD: Master→Slave  │                       │
+  │              │  • RES: Slave→Master  │                       │
+  │              │  • ERR: Error response│                       │
+  │              │  • EV:  Event message │                       │
+  │              │  • SERV: Service req  │                       │
+  │              │  • DAQ:  Data acquis. │                       │
+  │              │  • STIM: Stimulation  │                       │
+  │              │                       │                       │
+  │              │  XCP-on-Ethernet:     │                       │
+  │              │  • UDP for DAQ data   │                       │
+  │              │  • TCP for commands   │                       │
+  │              └───────────────────────┘                       │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>XCP Command</th><th>Function</th><th>Calibration Usage</th></tr>
+<tr><td><strong>CONNECT</strong></td><td>Establish XCP session</td><td>First command when INCA connects to ECU. Sets protocol mode and communication parameters.</td></tr>
+<tr><td><strong>GET_STATUS</strong></td><td>Query ECU state</td><td>Check if ECU is ready for calibration. Verify protection status.</td></tr>
+<tr><td><strong>SET_MTA</strong></td><td>Set memory transfer address</td><td>Point to calibration data memory region. Sets base address for subsequent read/write.</td></tr>
+<tr><td><strong>UPLOAD / SHORT_UPLOAD</strong></td><td>Read ECU memory</td><td>Read calibration parameters and measurements from ECU memory. SHORT_UPLOAD is faster for small data.</td></tr>
+<tr><td><strong>DOWNLOAD / SHORT_DOWNLOAD</strong></td><td>Write to ECU memory</td><td>Write calibration parameter changes to CalRAM. Core of online calibration.</td></tr>
+<tr><td><strong>SET_DAQ_PTR / WRITE_DAQ</strong></td><td>Configure DAQ list</td><td>Define which measurements to acquire, at what rate, from which memory addresses.</td></tr>
+<tr><td><strong>START_STOP_DAQ_LIST</strong></td><td>Start/stop measurement</td><td>Begin or end data acquisition. Timing is critical for synchronized measurements.</td></tr>
+<tr><td><strong>PROGRAM_START / PROGRAM_CLEAR / PROGRAM / PROGRAM_RESET</strong></td><td>Flash programming</td><td>Complete flash sequence: start → clear → write data → finalize. Used for calibration flashing.</td></tr>
+<tr><td><strong>CAL_ACT</strong></td><td>Activate calibration dataset</td><td>Switch between calibration datasets (e.g., base vs variant). Used in multi-dataset ECU.</td></tr>
+</table></div>
+
+<div class="code-block"><pre><code>  XCP-on-CAN vs XCP-on-Ethernet:
+  
+  ┌──────────────────┬────────────────────┬────────────────────┐
+  │ Feature          │ XCP-on-CAN         │ XCP-on-Ethernet    │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Bandwidth        │ 1 Mbps (CAN) or    │ 100 Mbps - 1 Gbps  │
+  │                  │ 8 Mbps (CAN FD)    │                    │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Max DAQ channels │ 16-64              │ 256+               │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Max DAQ rate     │ 1 kHz              │ 10+ kHz            │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Latency          │ ~1 ms              │ ~0.1 ms            │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Cable length     │ Up to 40m          │ Up to 100m         │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Flash time       │ 2-10 min           │ 30-60 sec          │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Cost             │ Low (existing CAN) │ Medium (Ethernet)  │
+  ├──────────────────┼────────────────────┼────────────────────┤
+  │ Standard use     │ Most production ECUs│ High-end, new arch │
+  └──────────────────┴────────────────────┴────────────────────┘</code></pre></div>
+
+<h2>108.7 CCP (Calibration Communication Protocol)</h2>
+
+<div class="code-block"><pre><code>  CCP Protocol Overview:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  CCP (ETAS/AUTOSAR):                                        │
+  │                                                              │
+  │  • Master-Slave protocol (INCA = master, ECU = slave)      │
+  │  • Runs on CAN (not CAN FD or Ethernet)                    │
+  │  • Command-Response model (no DAQ lists — simpler than XCP) │
+  │  • Used in older Bosch ECUs (MED17, early MG1)              │
+  │                                                              │
+  │  CCP vs XCP:                                                │
+  │  ┌──────────────────┬──────────────────┬──────────────────┐ │
+  │  │ Feature          │ CCP              │ XCP              │ │
+  │  ├──────────────────┼──────────────────┼──────────────────┤ │
+  │  │ Transport        │ CAN only         │ CAN, CAN FD,    │ │
+  │  │                  │                  │ Ethernet, FlexRay│ │
+  │  │ Measurement      │ Crop (cyclic)    │ DAQ (event-driven│ │
+  │  │ Calibration      │ Block transfer   │ Byte-level       │ │
+  │  │ Flash support    │ Limited          │ Full (standard)  │ │
+  │  │ Memory model     │ Segment-based    │ Flat memory      │ │
+  │  │ Industry use     │ Legacy (declining)│ Current standard │ │
+  │  └──────────────────┴──────────────────┴──────────────────┘ │
+  │                                                              │
+  │  Migration: CCP → XCP is standard for new ECU platforms.   │
+  │  MG1 uses XCP-on-CAN-FD or XCP-on-Ethernet.               │
+  └─────────────────────────────────────────────────────────────┘</code></pre></div>
+
+<h2>108.8 UDS (Unified Diagnostic Services)</h2>
+
+<div class="code-block"><pre><code>  UDS Service Reference (ISO 14229):
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  SERVICE                │ CODE  │ DESCRIPTION               │
+  ├──────────────────────────┼───────┼───────────────────────────┤
+  │  DiagnosticSessionControl│ 0x10  │ Switch session            │
+  │  ECUReset               │ 0x11  │ Reset ECU                 │
+  │  SecurityAccess         │ 0x27  │ Unlock security            │
+  │  CommunicationControl   │ 0x28  │ Enable/disable CAN msgs   │
+  │  TesterPresent          │ 0x3E  │ Keep session alive         │
+  │  ControlDTCSetting      │ 0x85  │ Enable/disable DTCs        │
+  │  ResponseOnEvent        │ 0x86  │ Event-triggered response   │
+  │  LinkControl            │ 0x87  │ Set baud rate              │
+  │  ReadDataByIdentifier   │ 0x22  │ Read data by DID           │
+  │  ReadMemoryByAddress    │ 0x23  │ Read memory directly       │
+  │  ReadScalingDataById    │ 0x24  │ Read scaling info          │
+  │  ReadDataByPeriodicID   │ 0x2A  │ Periodic data read         │
+  │  DynamicDefineDataID    │ 0x2C  │ Define dynamic DID         │
+  │  WriteDataByIdentifier  │ 0x2E  │ Write data by DID          │
+  │  ClearDiagnosticInfo    │ 0x14  │ Clear DTCs                 │
+  │  ReadDTCInfo            │ 0x19  │ Read DTC information       │
+  │  InputOutputControl     │ 0x2F  │ Control ECU I/O            │
+  │  RoutineControl         │ 0x31  │ Execute ECU routine        │
+  │  RequestDownload        │ 0x34  │ Start download             │
+  │  RequestUpload          │ 0x35  │ Start upload               │
+  │  TransferData           │ 0x36  │ Transfer data block        │
+  │  RequestTransferExit    │ 0x37  │ End transfer               │
+  └──────────────────────────┴───────┴───────────────────────────┘</code></pre></div>
+
+<div class="table-wrap"><table>
+<tr><th>UDS Service</th><th>Session</th><th>Security</th><th>Calibration Relevance</th></tr>
+<tr><td><strong>DiagnosticSessionControl (0x10)</strong></td><td>Default → Extended/Programming</td><td>No security required</td><td>Must switch to Programming Session (0x02) before calibration flash. Extended Session (0x03) for routine control.</td></tr>
+<tr><td><strong>SecurityAccess (0x27)</strong></td><td>Extended / Programming</td><td>Seed-Key exchange</td><td>Required before flash operations. Prevents unauthorized calibration changes. OEM-specific algorithms.</td></tr>
+<tr><td><strong>RequestDownload (0x34)</strong></td><td>Programming</td><td>Security required</td><td>Initiates calibration flash. Sends: memory address, data format, compression type. First step in flash sequence.</td></tr>
+<tr><td><strong>TransferData (0x36)</strong></td><td>Programming</td><td>Security required</td><td>Transfers calibration data blocks. Block size, sequence number, CRC. Main data transfer during flash.</td></tr>
+<tr><td><strong>RequestTransferExit (0x37)</strong></td><td>Programming</td><td>Security required</td><td>Finalizes flash. ECU verifies CRC, writes to DFLASH, activates new calibration.</td></tr>
+<tr><td><strong>RoutineControl (0x31)</strong></td><td>Extended</td><td>Optional</td><td>Execute: erase flash, verify checksum, check programming dependencies, reset adaptation values.</td></tr>
+<tr><td><strong>ReadDTCInformation (0x19)</strong></td><td>Default</td><td>No security</td><td>Read calibration-related DTCs: knock sensor fault, lambda sensor fault, boost deviation, injector fault.</td></tr>
+</table></div>
+
+<h2>108.9 Time Synchronization Protocols</h2>
+
+<div class="code-block"><pre><code>  Automotive Time Synchronization:
+  
+  ┌─────────────────────────────────────────────────────────────┐
+  │  PROTOCOL          │ STANDARD    │ ACCURACY  │ USE CASE    │
+  ├─────────────────────┼─────────────┼───────────┼─────────────┤
+  │  gPTP              │ IEEE 802.1AS│ < 1 µs   │ Ethernet    │
+  │  (generalized      │             │           │ TSN networks│
+  │   Precision Time   │             │           │             │
+  │   Protocol)        │             │           │             │
+  ├─────────────────────┼─────────────┼───────────┼─────────────┤
+  │  CAN Time Sync     │ AUTOSAR     │ ~100 µs  │ CAN/CAN FD  │
+  │  (Global Time)     │             │           │ networks    │
+  ├─────────────────────┼─────────────┼───────────┼─────────────┤
+  │  FlexRay Clock     │ FlexRay     │ ~1 µs    │ FlexRay     │
+  │  Synchronization   │ Spec        │           │ networks    │
+  ├─────────────────────┼─────────────┼───────────┼─────────────┤
+  │  LIN Sync          │ LIN 2.x     │ ~1 ms    │ LIN buses   │
+  │                     │             │           │ (master ref)│
+  └─────────────────────┴─────────────┴───────────┴─────────────┘
+  
+  Calibration Impact:
+  • Synchronized time base enables multi-ECU measurement
+  • XCP DAQ timestamps require accurate time synchronization
+  • ECU-in-the-loop testing requires sub-millisecond sync
+  • OTA calibration updates need timestamp-based versioning</code></pre></div>
+
+<h2>108.10 Protocol Selection Decision Matrix</h2>
+
+<div class="table-wrap"><table>
+<tr><th>Application</th><th>Recommended Protocol</th><th>Why</th></tr>
+<tr><td><strong>Engine Calibration (basic)</strong></td><td>CAN FD + XCP</td><td>Existing infrastructure. 8 Mbps data phase. Sufficient for most measurements.</td></tr>
+<tr><td><strong>Engine Calibration (high-rate)</strong></td><td>Ethernet + XCP</td><td>100+ Mbps. 10+ kHz measurement rate. Required for NVH and transient analysis.</td></tr>
+<tr><td><strong>ECU Flash Programming</strong></td><td>Ethernet + UDS</td><td>100 Mbps. 30-60 second flash time vs 2-10 minutes on CAN.</td></tr>
+<tr><td><strong>ADAS Sensor Data</strong></td><td>Ethernet + SOME/IP</td><td>1 Gbps. Camera/radar data requires high bandwidth. Service-oriented architecture.</td></tr>
+<tr><td><strong>Chassis Control</strong></td><td>FlexRay</td><td>Deterministic timing. Dual-channel redundancy. Safety-critical applications.</td></tr>
+<tr><td><strong>Body Control</strong></td><td>LIN + CAN</td><td>Low cost. Sufficient for window, mirror, seat functions. No real-time requirements.</td></tr>
+<tr><td><strong>Diagnostics (OBD)</strong></td><td>CAN + UDS</td><td>Regulation-mandated. Universal tool compatibility. OBD-II connector standard.</td></tr>
+<tr><td><strong>Fleet Data Logging</strong></td><td>CAN FD + Ethernet gateway</td><td>CAN FD for powertrain, Ethernet for backbone. Gateway aggregates and logs data.</td></tr>
+</table></div>
+
+<div class="key-takeaways"><h3>Key Takeaways</h3><ul>
+<li><strong>CAN FD is the current standard for powertrain calibration:</strong> 8× more bandwidth than CAN 2.0 (64 bytes vs 8 bytes per frame). XCP-on-CAN-FD supports 64+ measurement channels at 1 kHz.</li>
+<li><strong>Automotive Ethernet is the future:</strong> 100 Mbps to 1 Gbps. Required for high-bandwidth applications (ADAS, OTA, data logging). SOME/IP enables service-oriented architecture.</li>
+<li><strong>XCP replaces CCP for all new platforms:</strong> XCP supports CAN, CAN FD, Ethernet, FlexRay. DAQ lists, STIM, and flash programming are standardized. CCP is legacy only.</li>
+<li><strong>UDS is mandatory for calibration flashing:</strong> Session control (0x10) → Security access (0x27) → Request download (0x34) → Transfer data (0x36) → Request transfer exit (0x37) is the standard flash sequence.</li>
+<li><strong>Protocol selection depends on bandwidth and timing requirements:</strong> Basic calibration: CAN FD. High-rate measurement: Ethernet. Safety-critical: FlexRay. Body: LIN. Diagnostics: CAN + UDS.</li>
+<li><strong>Time synchronization enables multi-ECU calibration:</strong> gPTP (< 1 µs accuracy) on Ethernet, CAN time sync (~100 µs) on CAN. Required for synchronized measurements across ECU domains.</li>
+<li><strong>DBC files describe CAN messages, A2L files describe calibration data:</strong> DBC = message structure (IDs, signals, scaling). A2L = measurement/calibration parameter descriptions (memory addresses, conversion formulas).</li>
+<li><strong>Understanding the full protocol stack distinguishes calibration engineers:</strong> Physical layer (wiring, connectors) → Data link (frames, CRC) → Network (routing, gateway) → Application (XCP, UDS) — all layers affect calibration setup and diagnostics.</li>
+</ul></div>
+</div>
