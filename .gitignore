@@ -1,0 +1,9 @@
+*.docx
+*.docx.tmp
+~$*
+*.tex
+resume.*
+Sujeet_*
+test_output.html
+__pycache__/
+*.pyc
