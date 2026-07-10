@@ -367,73 +367,399 @@ body {
 .tc-welcome { padding: 2rem; text-align: center; color: var(--text-muted); font-size: 0.82rem; }
 
 /* ─── System Diagrams ─── */
+/* ─── Diagram System ─── */
 .diagram-view { flex: 1; overflow-y: auto; }
 .diagram-view::-webkit-scrollbar { width: 6px; }
 .diagram-view::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
 
-.diagram-container { padding: 0.75rem; position: relative; }
-.diagram-header { margin-bottom: 0.75rem; }
-.diagram-header h3 { font-size: 0.95rem; font-weight: 600; color: var(--text-primary); margin: 0; }
-.diagram-subtitle { font-size: 0.72rem; color: var(--text-muted); margin: 0.1rem 0 0; }
-
-.diagram-grid { display: grid; gap: 6px; position: relative; z-index: 2; }
-
-.diagram-node {
-  padding: 6px 10px; border-radius: 6px; border: 1.5px solid var(--diagram-node-border);
-  background: var(--diagram-node-bg); font-size: 0.68rem; line-height: 1.3;
-  text-align: center; cursor: default; transition: all 0.15s;
+.diagram-container {
+  padding: 0.75rem;
+  position: relative;
 }
-.diagram-node-label { font-weight: 500; color: var(--text-primary); white-space: pre-line; }
-.diagram-node-params { margin-top: 2px; display: flex; flex-wrap: wrap; gap: 2px; justify-content: center; }
+
+.diagram-header {
+  margin-bottom: 0.5rem;
+}
+.diagram-header h3 {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 0.15rem 0;
+}
+.diagram-subtitle {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.diagram-grid {
+  display: grid;
+  gap: 0;
+  position: relative;
+  z-index: 2;
+}
+
+/* ─── Diagram Nodes ─── */
+.diagram-node {
+  padding: 5px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--diagram-node-border);
+  background: var(--diagram-node-bg);
+  font-size: 0.62rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: default;
+  transition: box-shadow 0.15s;
+}
+
+.diagram-node-label {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: pre-line;
+  font-size: 0.62rem;
+}
+
+.diagram-node-params {
+  margin-top: 2px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+  justify-content: center;
+}
 
 .diagram-param {
-  font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.6rem;
-  padding: 0 3px; background: var(--surface); border-radius: 2px;
-  color: var(--accent); white-space: nowrap;
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 0.5rem;
+  padding: 0px 3px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  color: var(--accent);
+  white-space: nowrap;
 }
 
 .diagram-clickable { cursor: pointer; }
-.diagram-clickable:hover { transform: scale(1.03); box-shadow: 0 0 0 2px var(--accent-dim); }
+.diagram-clickable:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
 
-.diagram-node-input { background: var(--diagram-input-bg); border-color: var(--diagram-input-border); }
-.diagram-node-calc { background: var(--diagram-calc-bg); border-color: var(--diagram-calc-border); }
-.diagram-node-logic { background: var(--diagram-logic-bg); border-color: var(--diagram-logic-border); }
-.diagram-node-output { background: var(--diagram-output-bg); border-color: var(--diagram-output-border); }
-.diagram-node-actuator { background: var(--diagram-actuator-bg); border-color: var(--diagram-actuator-border); }
-.diagram-node-sensor { background: var(--diagram-sensor-bg); border-color: var(--diagram-sensor-border); }
+/* Node type variants */
+.diagram-node-input {
+  background: var(--diagram-input-bg);
+  border-color: var(--diagram-input-border);
+}
+.diagram-node-process {
+  background: var(--diagram-node-bg);
+  border-color: var(--diagram-node-border);
+}
+.diagram-node-calc {
+  background: var(--diagram-calc-bg);
+  border-color: var(--diagram-calc-border);
+}
+.diagram-node-logic, .diagram-node-decision {
+  background: var(--diagram-logic-bg);
+  border-color: var(--diagram-logic-border);
+}
+.diagram-node-output {
+  background: var(--diagram-output-bg);
+  border-color: var(--diagram-output-border);
+}
+.diagram-node-actuator {
+  background: var(--diagram-actuator-bg);
+  border-color: var(--diagram-actuator-border);
+}
+.diagram-node-sensor {
+  background: var(--diagram-sensor-bg);
+  border-color: var(--diagram-sensor-border);
+}
+.diagram-node-processing {
+  background: var(--diagram-node-bg);
+  border-color: var(--diagram-node-border);
+}
 
-.diagram-icon { font-size: 0.8rem; }
+.diagram-icon { font-size: 0.75rem; }
+
+/* ─── SVG Arrows ─── */
+.diagram-arrows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+  overflow: visible;
+}
+.diagram-arrows path {
+  stroke-width: 1.5;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.diagram-arrows text {
+  font-size: 8px;
+  fill: var(--text-muted);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
 
 /* ─── Diagram Modal ─── */
-/* ─── Diagram Modal Node & Arrow Styles ─── */
-.diagram-modal-body .diagram-container { padding: 1.5rem; position: relative; width: 100%; max-width: 1100px; margin: 0 auto; }
-.diagram-modal-body .diagram-header h3 { font-size: 1.15rem; }
-.diagram-modal-body .diagram-subtitle { font-size: 0.82rem; }
-.diagram-modal-body .diagram-grid { gap: 10px; }
+.diagram-modal-body .diagram-container {
+  padding: 1rem;
+  position: relative;
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+.diagram-modal-body .diagram-header h3 { font-size: 0.95rem; }
+.diagram-modal-body .diagram-subtitle { font-size: 0.75rem; }
+.diagram-modal-body .diagram-grid { gap: 0; }
 .diagram-modal-body .diagram-node {
-  padding: 10px 14px; border-radius: 8px; border-width: 2px;
-  font-size: 0.78rem; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  padding: 8px 10px;
+  border-radius: 6px;
+  border-width: 1px;
+  font-size: 0.7rem;
 }
-.diagram-modal-body .diagram-node-label { font-size: 0.82rem; }
-.diagram-modal-body .diagram-node-params { margin-top: 4px; gap: 3px; }
+.diagram-modal-body .diagram-node-label { font-size: 0.75rem; }
+.diagram-modal-body .diagram-node-params { margin-top: 3px; gap: 2px; }
 .diagram-modal-body .diagram-param {
-  font-size: 0.65rem; padding: 1px 4px; border-radius: 3px;
+  font-size: 0.55rem;
+  padding: 1px 4px;
+  border-radius: 2px;
 }
-.diagram-modal-body .diagram-clickable:hover { transform: scale(1.05); box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+.diagram-modal-body .diagram-clickable:hover {
+  box-shadow: 0 0 0 2px var(--accent);
+}
 
-/* SVG arrows in modal */
-.diagram-modal-body .diagram-arrows line,
-.diagram-modal-body .diagram-arrows path { transition: stroke-opacity 0.2s; }
-.diagram-modal-body .diagram-arrows path:hover { stroke-opacity: 1; stroke-width: 2.5; }
+.diagram-modal-body .diagram-arrows path {
+  transition: stroke-opacity 0.2s;
+}
+.diagram-modal-body .diagram-arrows path:hover {
+  stroke-opacity: 1;
+  stroke-width: 2.5;
+}
 
 /* ─── Sidebar diagram view toggle ─── */
 .diagram-expand-btn {
-  display: block; width: 100%; padding: 0.4rem; margin-top: 0.25rem;
-  background: var(--accent-bg); border: 1px dashed var(--accent); border-radius: 4px;
-  color: var(--accent); font-size: 0.72rem; cursor: pointer; text-align: center;
-  transition: all 0.15s;
+  display: block;
+  width: 100%;
+  padding: 0.5rem;
+  margin-top: 0.75rem;
+  background: var(--accent-bg);
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
 }
-.diagram-expand-btn:hover { background: var(--accent-dim); color: var(--text-on-accent); }
+.diagram-expand-btn:hover {
+  background: var(--accent-dim);
+  color: var(--text-on-accent);
+  border-style: solid;
+}
+
+.diagram-header {
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+.diagram-header h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 0.25rem 0;
+  letter-spacing: -0.01em;
+}
+.diagram-subtitle {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin: 0;
+  line-height: 1.4;
+}
+
+.diagram-grid {
+  display: grid;
+  gap: 8px;
+  position: relative;
+  z-index: 2;
+}
+
+/* ─── Diagram Nodes ─── */
+.diagram-node {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--diagram-node-border);
+  background: var(--diagram-node-bg);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: center;
+  cursor: default;
+  transition: all 0.2s ease;
+  position: relative;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.diagram-node-label {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: pre-line;
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+}
+
+.diagram-node-params {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  justify-content: center;
+}
+
+.diagram-param {
+  font-family: 'SF Mono', 'Consolas', monospace;
+  font-size: 0.6rem;
+  padding: 2px 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--accent);
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.diagram-clickable { cursor: pointer; }
+.diagram-clickable:hover {
+  transform: translateY(-2px) scale(1.02);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+
+/* Node type variants */
+.diagram-node-input {
+  background: var(--diagram-input-bg);
+  border-color: var(--diagram-input-border);
+  border-left-width: 4px;
+}
+.diagram-node-process {
+  background: var(--diagram-node-bg);
+  border-color: var(--diagram-node-border);
+}
+.diagram-node-calc {
+  background: var(--diagram-calc-bg);
+  border-color: var(--diagram-calc-border);
+}
+.diagram-node-logic, .diagram-node-decision {
+  background: var(--diagram-logic-bg);
+  border-color: var(--diagram-logic-border);
+}
+.diagram-node-output {
+  background: var(--diagram-output-bg);
+  border-color: var(--diagram-output-border);
+  border-right-width: 4px;
+}
+.diagram-node-actuator {
+  background: var(--diagram-actuator-bg);
+  border-color: var(--diagram-actuator-border);
+}
+.diagram-node-sensor {
+  background: var(--diagram-sensor-bg);
+  border-color: var(--diagram-sensor-border);
+  border-style: dashed;
+}
+.diagram-node-processing {
+  background: var(--diagram-node-bg);
+  border-color: var(--diagram-node-border);
+}
+.diagram-node-processing {
+  background: var(--diagram-node-bg);
+  border-color: var(--diagram-node-border);
+}
+
+.diagram-icon { font-size: 0.85rem; }
+
+/* ─── SVG Arrows ─── */
+.diagram-arrows {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+  overflow: visible;
+}
+.diagram-arrows path {
+  stroke-width: 2;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.diagram-arrows text {
+  font-size: 10px;
+  fill: var(--text-muted);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+/* ─── Diagram Modal ─── */
+.diagram-modal-body .diagram-container {
+  padding: 2rem;
+  position: relative;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+.diagram-modal-body .diagram-header h3 { font-size: 1.25rem; }
+.diagram-modal-body .diagram-subtitle { font-size: 0.85rem; }
+.diagram-modal-body .diagram-grid { gap: 12px; }
+.diagram-modal-body .diagram-node {
+  padding: 14px 18px;
+  border-radius: 12px;
+  border-width: 2px;
+  font-size: 0.82rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.diagram-modal-body .diagram-node-label { font-size: 0.88rem; }
+.diagram-modal-body .diagram-node-params { margin-top: 6px; gap: 4px; }
+.diagram-modal-body .diagram-param {
+  font-size: 0.68rem;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.diagram-modal-body .diagram-clickable:hover {
+  transform: translateY(-3px) scale(1.03);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.diagram-modal-body .diagram-arrows path {
+  transition: stroke-opacity 0.2s;
+}
+.diagram-modal-body .diagram-arrows path:hover {
+  stroke-opacity: 1;
+  stroke-width: 2.5;
+}
+
+/* ─── Sidebar diagram view toggle ─── */
+.diagram-expand-btn {
+  display: block;
+  width: 100%;
+  padding: 0.5rem;
+  margin-top: 0.75rem;
+  background: var(--accent-bg);
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s ease;
+}
+.diagram-expand-btn:hover {
+  background: var(--accent-dim);
+  color: var(--text-on-accent);
+  border-style: solid;
+}
 
 /* ─── DTC Browser ─── */
 .dtc-item { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.75rem; cursor: pointer; border-bottom: 1px solid var(--border); transition: background 0.1s; font-size: 0.78rem; }
@@ -529,6 +855,8 @@ kbd { background: var(--surface); border: 1px solid var(--border); border-radius
 }
 
 @media (max-width: 768px) {
+  html { overflow: hidden; touch-action: pan-y; }
+  body { overflow: hidden; }
   #sidebar { display: none; }
 
   #hamburger-btn {

@@ -28,6 +28,7 @@
     caseSensitive: false,
     findMatches: [],
     findMatchIndex: -1,
+    currentDiagram: null,
     testCases: [],
     testCaseFilter: 'all',
     diagrams: [],
@@ -199,10 +200,13 @@
   // ─── Search Engine ──────────────────────────────────────────
   var searchEngine = {
     index: [],
+    loaded: false,
     loadIndex: function () {
+      if (searchEngine.loaded) return Promise.resolve();
       return loadFile(SEARCH_INDEX_FILE).then(function (text) {
         searchEngine.index = JSON.parse(text);
-      }).catch(function () { searchEngine.index = []; });
+        searchEngine.loaded = true;
+      }).catch(function () { searchEngine.index = []; searchEngine.loaded = true; });
     },
     query: function (q) {
       if (!q.trim()) { state.searchResults = []; state.searchResultIndex = -1; return []; }
@@ -233,11 +237,25 @@
   };
 
   // ─── Chapter Loader ─────────────────────────────────────────
+  var MAX_CACHE = 5;
   var loader = {
     loadChapter: function (chNum) {
       if (state.contentCache[chNum]) return Promise.resolve(state.contentCache[chNum]);
       var fn = 'ch' + String(chNum).padStart(2, '0') + '.html';
       return loadFile(CHAPTERS_DIR + fn).then(function (text) {
+        // Evict oldest cached chapters if over limit
+        var keys = Object.keys(state.contentCache);
+        if (keys.length >= MAX_CACHE) {
+          // Remove the chapter that is NOT current, prev, or next
+          var keep = new Set();
+          keep.add(state.currentChapter);
+          var idx = nav.getChIndex(state.currentChapter);
+          if (idx > 0) keep.add(state.chapters[idx - 1].num);
+          if (idx < state.chapters.length - 1) keep.add(state.chapters[idx + 1].num);
+          for (var i = 0; i < keys.length; i++) {
+            if (!keep.has(+keys[i])) { delete state.contentCache[keys[i]]; break; }
+          }
+        }
         state.contentCache[chNum] = text;
         return text;
       }).catch(function () {
@@ -288,6 +306,10 @@
         updateScrollHeading();
         addCopyButtons();
         hideFind();
+        // Preload adjacent chapters in background (non-blocking)
+        var cIdx = nav.getChIndex(chNum);
+        if (cIdx > 0) loader.loadChapter(state.chapters[cIdx - 1].num);
+        if (cIdx < state.chapters.length - 1) loader.loadChapter(state.chapters[cIdx + 1].num);
       });
     },
   };
@@ -480,12 +502,18 @@
     }
     dom.searchResults.classList.add('hidden');
     dom.tocTree.classList.remove('hidden');
-    if (tab === 'test-cases') {
-      if (testCases.all.length === 0) {
-        dom.tcList.innerHTML = '<div class="search-result-empty">Loading...</div>';
-      } else {
-        testCases.renderList();
-      }
+    // Lazy load data on first tab click
+    if (tab === 'test-cases' && testCases.all.length === 0) {
+      dom.tcList.innerHTML = '<div class="search-result-empty">Loading...</div>';
+      testCases.load().then(function () { testCases.renderList(); });
+    } else if (tab === 'test-cases') {
+      testCases.renderList();
+    } else if (tab === 'diagrams' && diagrams.all.length === 0) {
+      diagrams.load();
+    } else if (tab === 'dtc' && dtcBrowser.all.length === 0) {
+      dtcBrowser.load();
+    } else if (tab === 'params' && paramSearch.all.length === 0) {
+      paramSearch.load();
     }
   }
 
@@ -932,6 +960,7 @@
       var d = null, i;
       for (i = 0; i < diagrams.all.length; i++) { if (diagrams.all[i].id === id) { d = diagrams.all[i]; break; } }
       if (!d) { dom.diagramView.innerHTML = '<div class="search-result-empty">Diagram not found.</div>'; return; }
+      state.currentDiagram = id;
 
       updateBreadcrumbs('diagram', id, d.title);
 
@@ -976,12 +1005,14 @@
       }
       var rows = maxRow + 1, cols = maxCol + 1;
       var modClass = modal ? ' diagram-modal-body' : '';
+      var colSize = modal ? 'minmax(140px, 1fr)' : 'minmax(100px, 1fr)';
       var html = '<div class="diagram-container' + modClass + '">';
       html += '<div class="diagram-header"><h3>' + escapeHtml(d.title) + '</h3><p class="diagram-subtitle">' + escapeHtml(d.subtitle) + '</p></div>';
-      html += '<div class="diagram-grid" style="grid-template-columns: repeat(' + cols + ', 1fr); grid-template-rows: repeat(' + rows + ', auto);">';
+      html += '<div class="diagram-grid" style="grid-template-columns: repeat(' + cols + ', ' + colSize + '); grid-template-rows: repeat(' + rows + ', auto);">';
       for (i = 0; i < d.nodes.length; i++) {
         n = d.nodes[i];
-        var cls = 'diagram-node diagram-node-' + n.type;
+        var typeClass = 'diagram-node-' + n.type;
+        var cls = 'diagram-node ' + typeClass;
         var extra = '';
         if (n.chapter) { cls += ' diagram-clickable'; extra += ' data-chapter="' + n.chapter + '"'; }
         html += '<div class="' + cls + '" style="grid-row: ' + (n.row + 1) + '; grid-column: ' + (n.col + 1) + ';" data-node-id="' + n.id + '" data-row="' + n.row + '" data-col="' + n.col + '"' + extra + '>';
@@ -999,117 +1030,110 @@
       var containerRect = container.getBoundingClientRect();
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 'diagram-arrows');
-      svg.style.position = 'absolute';
-      svg.style.top = '0';
-      svg.style.left = '0';
-      svg.style.width = '100%';
-      svg.style.height = '100%';
-      svg.style.pointerEvents = 'none';
-      svg.style.zIndex = '5';
+
       var defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
       var marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
-      marker.setAttribute('id', 'arrowhead-' + d.id);
-      marker.setAttribute('markerWidth', '10');
-      marker.setAttribute('markerHeight', '7');
-      marker.setAttribute('refX', '10');
-      marker.setAttribute('refY', '3.5');
+      marker.setAttribute('id', 'ah-' + d.id);
+      marker.setAttribute('markerWidth', '6');
+      marker.setAttribute('markerHeight', '5');
+      marker.setAttribute('refX', '6');
+      marker.setAttribute('refY', '2.5');
       marker.setAttribute('orient', 'auto');
       var poly = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-      poly.setAttribute('points', '0 0, 10 3.5, 0 7');
+      poly.setAttribute('points', '0 0, 6 2.5, 0 5');
       poly.setAttribute('fill', 'var(--accent)');
       marker.appendChild(poly);
       defs.appendChild(marker);
       svg.appendChild(defs);
 
-      var i, conn, fromEl, toEl, fromRect, toRect, x1, y1, x2, y2, cx1, cy1, cx2, cy2, path;
+      function edge(el, side) {
+        var r = el.getBoundingClientRect();
+        var mx = r.left + r.width / 2 - containerRect.left;
+        var my = r.top + r.height / 2 - containerRect.top;
+        if (side === 'right') return { x: r.right - containerRect.left, y: my };
+        if (side === 'left') return { x: r.left - containerRect.left, y: my };
+        if (side === 'bottom') return { x: mx, y: r.bottom - containerRect.top };
+        return { x: mx, y: r.top - containerRect.top };
+      }
+
+      var i, conn, fromEl, toEl;
       for (i = 0; i < d.connections.length; i++) {
         conn = d.connections[i];
         fromEl = grid.querySelector('[data-node-id="' + conn[0] + '"]');
         toEl = grid.querySelector('[data-node-id="' + conn[1] + '"]');
         if (!fromEl || !toEl) continue;
-        fromRect = fromEl.getBoundingClientRect();
-        toRect = toEl.getBoundingClientRect();
 
-        var fCol = fromEl.dataset.col ? parseInt(fromEl.dataset.col, 10) : 0;
-        var tCol = toEl.dataset.col ? parseInt(toEl.dataset.col, 10) : 0;
+        var fr = parseInt(fromEl.dataset.row, 10);
+        var fc = parseInt(fromEl.dataset.col, 10);
+        var tr = parseInt(toEl.dataset.row, 10);
+        var tc = parseInt(toEl.dataset.col, 10);
 
-        if (tCol > fCol) {
-          // Rightward flow: exit right edge of source, enter left edge of target
-          x1 = fromRect.right - containerRect.left;
-          y1 = fromRect.top + fromRect.height / 2 - containerRect.top;
-          x2 = toRect.left - containerRect.left;
-          y2 = toRect.top + toRect.height / 2 - containerRect.top;
-        } else if (tCol < fCol) {
-          // Leftward flow: exit left edge of source, enter right edge of target
-          x1 = fromRect.left - containerRect.left;
-          y1 = fromRect.top + fromRect.height / 2 - containerRect.top;
-          x2 = toRect.right - containerRect.left;
-          y2 = toRect.top + toRect.height / 2 - containerRect.top;
+        var es, ee;
+        if (tc > fc) { es = 'right'; ee = 'left'; }
+        else if (tc < fc) { es = 'left'; ee = 'right'; }
+        else if (tr > fr) { es = 'bottom'; ee = 'top'; }
+        else { es = 'top'; ee = 'bottom'; }
+
+        var p1 = edge(fromEl, es);
+        var p2 = edge(toEl, ee);
+        var dx = p2.x - p1.x;
+        var dy = p2.y - p1.y;
+        var dStr;
+
+        if (es === 'right' && ee === 'left' && dx > 0) {
+          var c = Math.max(15, dx * 0.4);
+          dStr = 'M' + p1.x + ',' + p1.y + ' C' + (p1.x + c) + ',' + p1.y + ' ' + (p2.x - c) + ',' + p2.y + ' ' + p2.x + ',' + p2.y;
+        } else if (es === 'left' && ee === 'right' && dx < 0) {
+          var c2 = Math.max(15, Math.abs(dx) * 0.4);
+          dStr = 'M' + p1.x + ',' + p1.y + ' C' + (p1.x - c2) + ',' + p1.y + ' ' + (p2.x + c2) + ',' + p2.y + ' ' + p2.x + ',' + p2.y;
+        } else if (es === 'bottom' && ee === 'top') {
+          var c3 = Math.max(10, dy * 0.4);
+          dStr = 'M' + p1.x + ',' + p1.y + ' C' + p1.x + ',' + (p1.y + c3) + ' ' + p2.x + ',' + (p2.y - c3) + ' ' + p2.x + ',' + p2.y;
+        } else if (es === 'top' && ee === 'bottom') {
+          var c4 = Math.max(10, Math.abs(dy) * 0.4);
+          dStr = 'M' + p1.x + ',' + p1.y + ' C' + p1.x + ',' + (p1.y - c4) + ' ' + p2.x + ',' + (p2.y + c4) + ' ' + p2.x + ',' + p2.y;
         } else {
-          // Same column: vertical connection
-          var sameRow = fromEl.dataset.row === toEl.dataset.row;
-          if (sameRow) {
-            x1 = fromRect.right - containerRect.left;
-            y1 = fromRect.top + fromRect.height / 2 - containerRect.top;
-            x2 = toRect.left - containerRect.left;
-            y2 = toRect.top + toRect.height / 2 - containerRect.top;
+          var mx2 = (p1.x + p2.x) / 2;
+          var my2 = (p1.y + p2.y) / 2;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            dStr = 'M' + p1.x + ',' + p1.y + ' L' + mx2 + ',' + p1.y + ' L' + mx2 + ',' + p2.y + ' L' + p2.x + ',' + p2.y;
           } else {
-            x1 = fromRect.left + fromRect.width / 2 - containerRect.left;
-            y1 = fromRect.bottom - containerRect.top;
-            x2 = toRect.left + toRect.width / 2 - containerRect.left;
-            y2 = toRect.top - containerRect.top;
+            dStr = 'M' + p1.x + ',' + p1.y + ' L' + p1.x + ',' + my2 + ' L' + p2.x + ',' + my2 + ' L' + p2.x + ',' + p2.y;
           }
         }
 
-        var dx = Math.abs(x2 - x1) * 0.45;
-        var dy = Math.abs(y2 - y1) * 0.3;
-        if (dx < 30) dx = 30;
-        if (tCol > fCol) {
-          cx1 = x1 + dx; cy1 = y1;
-          cx2 = x2 - dx; cy2 = y2;
-        } else if (tCol < fCol) {
-          cx1 = x1 - dx; cy1 = y1;
-          cx2 = x2 + dx; cy2 = y2;
-        } else {
-          cx1 = x1; cy1 = y1 + dy;
-          cx2 = x2; cy2 = y2 - dy;
-        }
-
-        path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        path.setAttribute('d', 'M' + x1.toFixed(1) + ',' + y1.toFixed(1) + ' C' + cx1.toFixed(1) + ',' + cy1.toFixed(1) + ' ' + cx2.toFixed(1) + ',' + cy2.toFixed(1) + ' ' + x2.toFixed(1) + ',' + y2.toFixed(1));
+        var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', dStr);
         path.setAttribute('stroke', 'var(--accent)');
-        path.setAttribute('stroke-width', '2');
+        path.setAttribute('stroke-width', '1.2');
         path.setAttribute('fill', 'none');
-        path.setAttribute('stroke-linecap', 'round');
-        path.setAttribute('stroke-opacity', '0.7');
-        path.setAttribute('marker-end', 'url(#arrowhead-' + d.id + ')');
+        path.setAttribute('stroke-opacity', '0.6');
+        path.setAttribute('marker-end', 'url(#ah-' + d.id + ')');
         svg.appendChild(path);
 
-        // Connection label
         if (conn[2]) {
-          var mx = (x1 + 3*cx1 + 3*cx2 + x2) / 8;
-          var my = (y1 + 3*cy1 + 3*cy2 + y2) / 8;
-          var bg = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-          bg.setAttribute('x', mx.toFixed(1));
-          bg.setAttribute('y', my.toFixed(1));
-          bg.setAttribute('text-anchor', 'middle');
-          bg.setAttribute('dominant-baseline', 'middle');
-          bg.setAttribute('fill', 'var(--surface, #fff)');
-          bg.setAttribute('stroke', 'var(--surface, #fff)');
-          bg.setAttribute('stroke-width', '4');
-          bg.setAttribute('stroke-linejoin', 'round');
-          bg.setAttribute('font-size', '10');
-          bg.setAttribute('font-family', "'SF Mono','Consolas',monospace");
-          bg.textContent = conn[2];
-          svg.appendChild(bg);
+          var lx = (p1.x + p2.x) / 2;
+          var ly = (p1.y + p2.y) / 2;
+          var tw = conn[2].length * 4.2 + 6;
+          var rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          rect.setAttribute('x', lx - tw / 2);
+          rect.setAttribute('y', ly - 5);
+          rect.setAttribute('width', tw);
+          rect.setAttribute('height', 10);
+          rect.setAttribute('rx', 2);
+          rect.setAttribute('fill', 'var(--surface)');
+          rect.setAttribute('stroke', 'var(--border)');
+          rect.setAttribute('stroke-width', '0.5');
+          svg.appendChild(rect);
+
           var txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-          txt.setAttribute('x', mx.toFixed(1));
-          txt.setAttribute('y', my.toFixed(1));
+          txt.setAttribute('x', lx);
+          txt.setAttribute('y', ly + 1);
           txt.setAttribute('text-anchor', 'middle');
           txt.setAttribute('dominant-baseline', 'middle');
-          txt.setAttribute('fill', 'var(--text-secondary)');
-          txt.setAttribute('font-size', '10');
-          txt.setAttribute('font-family', "'SF Mono','Consolas',monospace");
+          txt.setAttribute('fill', 'var(--text-muted)');
+          txt.setAttribute('font-size', '7');
+          txt.setAttribute('font-family', "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif");
           txt.textContent = conn[2];
           svg.appendChild(txt);
         }
@@ -1757,21 +1781,34 @@
     // Touch swipe
     setupSwipe();
 
-    // Window resize: close sidebar drawer on resize to desktop
+    // Window resize: close sidebar drawer on resize to desktop + redraw diagrams
     var resizeTimer;
     window.addEventListener('resize', function () {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(function () {
         if (window.innerWidth > 768) closeSidebar();
-      }, 200);
+        // Redraw diagram arrows if visible
+        var diagContainer = dom.diagramView.querySelector('.diagram-container');
+        if (diagContainer && state.currentDiagram) {
+          var svgOld = diagContainer.querySelector('.diagram-arrows');
+          if (svgOld) svgOld.remove();
+          diagContainer.appendChild(diagrams.buildSVGArrows(
+            diagrams.all.find(function (x) { return x.id === state.currentDiagram; }),
+            diagContainer
+          ));
+        }
+      }, 300);
     });
     dom.searchInput.addEventListener('input', function () {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(function () {
         var q = dom.searchInput.value; state.query = q;
         if (q.trim()) {
-          searchEngine.query(q); showSearchResults(); refreshSearchResultsList();
-          if (state.currentChapter !== null) { dom.contentArea.innerHTML = ''; loader.showChapter(state.currentChapter, q); }
+          // Lazy load search index on first search
+          searchEngine.loadIndex().then(function () {
+            searchEngine.query(q); showSearchResults(); refreshSearchResultsList();
+            if (state.currentChapter !== null) { dom.contentArea.innerHTML = ''; loader.showChapter(state.currentChapter, q); }
+          });
         } else {
           hideSearchResults(); state.searchResults = []; dom.searchCount.textContent = '';
           dom.contentArea.innerHTML = ''; if (state.currentChapter !== null) loader.showChapter(state.currentChapter);
@@ -1870,21 +1907,11 @@
       state.chapters = JSON.parse(text);
       buildTOC();
       dom.loading.classList.add('hidden');
-      return searchEngine.loadIndex();
-    }).then(function () {
-      return testCases.load();
-    }).then(function () {
-      return diagrams.load();
-    }).then(function () {
-      return dtcBrowser.load();
-    }).then(function () {
-      return paramSearch.load();
-    }).then(function () {
       bookmarks.load();
       // Build cross-reference
       xref.build();
 
-      dom.statusText.textContent = state.chapters.length + ' chapters, ' + testCases.all.length + ' test cases, ' + dtcBrowser.all.length + ' DTCs, ' + paramSearch.all.length + ' params loaded';
+      dom.statusText.textContent = state.chapters.length + ' chapters loaded';
 
       // Check hash
       if (window.location.hash) {
